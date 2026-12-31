@@ -3,7 +3,6 @@
 use dotaoss_scenarios::helpers::prelude::*;
 
 #[test]
-#[ignore = "pv3 RED: Minotaur Horn's immunity wears Black King Bar's name and icon, where Dota's has its own (live act modifier_minotaur_horn_immune; dotaoss modifier_black_king_bar_immune)"]
 fn minotaur_horn_wears_its_own_name() {
     let (mut s, [axe, _]) = duel(
         Seat::rad(Hero::AXE).neutral(4, "item_minotaur_horn", None),

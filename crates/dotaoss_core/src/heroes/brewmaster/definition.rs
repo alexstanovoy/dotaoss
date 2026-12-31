@@ -170,7 +170,7 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }),
-    buff(EffectId::LIQUID_COURAGE.0, "modifier_brewmaster_liquid_courage", crate::EffectPolicy {
+    buff(EffectId::LIQUID_COURAGE.0, "modifier_brewmaster_liquid_courage_passive", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,
@@ -210,7 +210,7 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::wind_walk),
-    buff(EffectId::PERMANENT_PHASE.0, "modifier_brewmaster_fire_phase", crate::EffectPolicy {
+    buff(EffectId::PERMANENT_PHASE.0, "modifier_brewmaster_primal_split_fire_phase", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Endless,

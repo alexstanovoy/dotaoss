@@ -59,7 +59,7 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::spirit_lance_slow),
-    buff(EffectId::DOPPELGANGER_PHASE.0, "modifier_phantom_lancer_doppelwalk_phase", crate::EffectPolicy {
+    buff(EffectId::DOPPELGANGER_PHASE.0, "modifier_phantomlancer_dopplewalk_phase", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,

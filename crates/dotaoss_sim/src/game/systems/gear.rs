@@ -1933,7 +1933,8 @@ impl World {
             self.fell_tree(tree, user);
         }
         let per_tick = dotaoss_core::mend_per_tick(total, ticks);
-        let (per_tick, ticks) = if pool == Pool::Health && !eats_a_tree {
+        let is_polliwog = with == Inflictor::Item(ItemId::POLLIWOG_CHARM);
+        let (per_tick, ticks) = if pool == Pool::Health && !eats_a_tree && !is_polliwog {
             self.resolve_salve_mend(on, per_tick, ticks)
         } else {
             (per_tick, ticks)
@@ -1942,6 +1943,8 @@ impl World {
             Pool::Health => ModifierKind::Mending {
                 effect: if eats_a_tree {
                     dotaoss_proto::EffectId::TANGO_HEAL
+                } else if is_polliwog {
+                    dotaoss_proto::EffectId::POLLIWOG_CHARM_BUFF
                 } else {
                     dotaoss_proto::EffectId::MENDING
                 },

@@ -17,7 +17,6 @@ fn told(s: &TestServer, seat: SeatHandle) -> Vec<&'static str> {
 }
 
 #[test]
-#[ignore = "pv3 RED: Nihilism is told under the names of Greater Lightning Storm, which no tooltip has: live Dota 7029 shows modifier_leshrac_decrepify_aura and modifier_leshrac_decrepify, dotaoss modifier_leshrac_greater_lightning_storm and modifier_leshrac_greater_lightning_storm_debuff"]
 fn nihilism_goes_by_the_names_its_tooltips_have() {
     let (mut s, [leshrac, sven]) = TestServer::arena([
         Seat::rad(HeroId::LESHRAC).level(12).scepter(),

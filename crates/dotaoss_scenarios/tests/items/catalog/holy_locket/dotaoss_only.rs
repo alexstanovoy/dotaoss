@@ -20,8 +20,6 @@ fn holy_locket_tells_how_long_its_next_charge_takes() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the row of the heal amplification has a key without a name or tooltip: live \
-            modifier_holy_locket_active_buff, Rust modifier_item_holy_locket_buff"]
 fn holy_locket_amplification_is_told_under_its_own_name() {
     let (mut s, [sven, ally, _]) = arena_passive([
         Seat::rad(Hero::SVEN).item("item_holy_locket"),

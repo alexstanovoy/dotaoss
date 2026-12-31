@@ -53,7 +53,6 @@ fn rip_tide_shows_the_hits_it_has_counted() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Mirror Image's split buff goes by an invented name (live: modifier_naga_siren_mirror_image; dotaoss: modifier_naga_siren_mirror_image_invuln)"]
 fn mirror_image_split_wears_the_name_of_dota() {
     let (mut s, [naga, _]) = TestServer::arena([
         Seat::rad(HeroId::NAGA_SIREN)

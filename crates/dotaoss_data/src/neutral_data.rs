@@ -57,9 +57,6 @@
 //! - frogmen_water_bubble_medium: AbilityCastBackswing 1.1: Liquipedia, the article of the creep carrying it (read 2026-10-18): the ability scripts carry no backswing
 //! - frogmen_water_bubble_large: AbilityCastBackswing 1.1: Liquipedia, the article of the creep carrying it (read 2026-10-18): the ability scripts carry no backswing
 //! - retired berserker_troll_break, frozen: Dota 7.41f, the script row of berserker_troll_break, a passive that breaks the target of an attack; Dota 7.42 removed it from the Hill Troll Berserker ("Removed Break Ability") and reused the key for another ability
-//! - retired kobold_disarm, frozen: Dota 7.41f, the script row of kobold_disarm, a passive that disarms on the third blow (its `hits` is Liquipedia's Kobold Soldier article, read 2026-10-18: the row holds none); Dota 7.42 reworked the ability into a cast and kept the key
-//! - retired warpine_raider_seed_shot, frozen: Seed Shot's former cast timing and cost. Snowball Shot uses a separate identity.
-//! - retired black_dragon_fireball, frozen: Fireball's former cast timing and cost. Searing Swoop uses a separate identity.
 
 use crate::{
     AbilityData, Behavior as B, Dec as D, Ms, NeutralUnitData, ScriptData, TargetFlags as F,
@@ -89,7 +86,7 @@ pub const NPC_DOTA_NEUTRAL_KOBOLD: NeutralUnitData = NeutralUnitData {
 
 pub const NPC_DOTA_NEUTRAL_KOBOLD_TUNNELER: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_kobold_tunneler",
-    abilities: &["bota_kobold_steal_weapon", "neutral_upgrade"],
+    abilities: &["kobold_disarm", "neutral_upgrade"],
     armor: 1,
     bounty_gold: (11, 13),
     bounty_xp: 17,
@@ -576,7 +573,7 @@ pub const NPC_DOTA_NEUTRAL_DARK_TROLL_WARLORD: NeutralUnitData = NeutralUnitData
 pub const NPC_DOTA_NEUTRAL_WARPINE_RAIDER: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_warpine_raider",
     creep_level: 5,
-    abilities: &["bota_odobenus_snowball_shot", "neutral_upgrade"],
+    abilities: &["warpine_raider_seed_shot", "neutral_upgrade"],
     armor: 6,
     bounty_gold: (43, 45),
     bounty_xp: 76,
@@ -618,7 +615,7 @@ pub const NPC_DOTA_NEUTRAL_BLACK_DRAGON: NeutralUnitData = NeutralUnitData {
     creep_level: 6,
     attack: UnitAttack::Ranged,
     abilities: &[
-        "bota_black_dragon_searing_swoop",
+        "black_dragon_fireball",
         "black_dragon_splash_attack",
         "black_dragon_dragonhide_aura",
         "neutral_upgrade",
@@ -1039,7 +1036,7 @@ pub const NPC_DOTA_NEUTRAL_ODOBENUS_FOOTMAN: NeutralUnitData = NeutralUnitData {
 pub const NPC_DOTA_NEUTRAL_ODOBENUS_FROSTMAGE: NeutralUnitData = NeutralUnitData {
     key: "npc_dota_neutral_odobenus_frostmage",
     creep_level: 5,
-    abilities: &["bota_odobenus_snowball_shot", "neutral_upgrade"],
+    abilities: &["warpine_raider_seed_shot", "neutral_upgrade"],
     armor: 3,
     bounty_gold: (32, 34),
     bounty_xp: 60,
@@ -1128,7 +1125,7 @@ pub const NPC_DOTA_NEUTRAL_KOBOLD_TUNNELER_GOLD: NeutralUnitData = NeutralUnitDa
     key: "npc_dota_neutral_kobold_tunneler_gold",
     offered: false,
     abilities: &[
-        "bota_kobold_steal_weapon",
+        "kobold_disarm",
         "neutral_upgrade",
         "neutral_gold_upgrade_ability",
     ],
@@ -1257,14 +1254,12 @@ pub const NPC_DOTA_NEUTRAL_POLAR_FURBOLG_CHAMPION_GOLD: NeutralUnitData = Neutra
 };
 
 ability! { KOBOLD_TUNNELER_PROSPECTING = "kobold_tunneler_prospecting", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("IsBreakable", [1000]),
     ("gpm_aura", [20000, 25000, 30000, 40000]),
     ("radius", [1200000]),
 }
 
 ability! { NEUTRAL_UPGRADE = "neutral_upgrade", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [1000]),
     ("max_level", [30000]),
     ("increase_time", [450000]),
@@ -1277,8 +1272,7 @@ ability! { NEUTRAL_UPGRADE = "neutral_upgrade", B::PASSIVE;
     ("IsBreakable", [0]),
 }
 
-ability! { BOTA_KOBOLD_STEAL_WEAPON = "bota_kobold_steal_weapon", B::POINT;
-    ("MaxLevel", [1000]),
+ability! { KOBOLD_DISARM = "kobold_disarm", B::POINT;
     ("IsBreakable", [1000]),
     ("AbilityCastRange", [500000]),
     ("AbilityCastPoint", [1000]),
@@ -1295,7 +1289,6 @@ ability! { BOTA_KOBOLD_STEAL_WEAPON = "bota_kobold_steal_weapon", B::POINT;
 }
 
 ability! { KOBOLD_TASKMASTER_SPEED_AURA = "kobold_taskmaster_speed_aura", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [1000]),
     ("IsBreakable", [1000]),
     ("bonus_movement_speed", [12000, 13000, 14000, 16000]),
@@ -1303,7 +1296,6 @@ ability! { KOBOLD_TASKMASTER_SPEED_AURA = "kobold_taskmaster_speed_aura", B::PAS
 }
 
 ability! { CREEP_PIERCING = "creep_piercing", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("creep_damage_bonus", [50000]),
     ("hero_damage_penalty", [-50000]),
     ("heavy_damage_penalty", [-50000]),
@@ -1311,7 +1303,6 @@ ability! { CREEP_PIERCING = "creep_piercing", B::PASSIVE;
 }
 
 ability! { FOREST_TROLL_HIGH_PRIEST_HEAL = "forest_troll_high_priest_heal", B::UNIT_TARGET.and(B::DONT_RESUME_ATTACK).and(B::AUTOCAST);
-    ("MaxLevel", [1000]),
     ("AbilityCastRange", [350000, 375000, 400000, 450000]),
     ("AbilityCastPoint", [500]),
     ("AbilityCooldown", [10000, 9000, 8000, 6000]),
@@ -1325,14 +1316,12 @@ ability! { FOREST_TROLL_HIGH_PRIEST_HEAL = "forest_troll_high_priest_heal", B::U
 }
 
 ability! { FOREST_TROLL_HIGH_PRIEST_HEAL_AMP_AURA = "forest_troll_high_priest_heal_amp_aura", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("IsBreakable", [1000]),
     ("heal_amp", [15000]),
     ("radius", [1200000]),
 }
 
 ability! { GNOLL_ASSASSIN_ENVENOMED_WEAPON = "gnoll_assassin_envenomed_weapon", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [1000]),
     ("IsBreakable", [1000]),
     ("damage_per_second", [0, 20000, 40000, 80000]),
@@ -1342,7 +1331,6 @@ ability! { GNOLL_ASSASSIN_ENVENOMED_WEAPON = "gnoll_assassin_envenomed_weapon", 
 }
 
 ability! { FEL_BEAST_HAUNT = "fel_beast_haunt", B::UNIT_TARGET;
-    ("MaxLevel", [1000]),
     ("AbilityCastRange", [600000]),
     ("AbilityCooldown", [15000, 13000, 11000, 7000]),
     ("AbilityManaCost", [75000]),
@@ -1355,7 +1343,6 @@ ability! { FEL_BEAST_HAUNT = "fel_beast_haunt", B::UNIT_TARGET;
 }
 
 ability! { GHOST_FROST_ATTACK = "ghost_frost_attack", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [1000]),
     ("IsBreakable", [1000]),
     ("movespeed_slow", [-25000, -28000, -31000, -37000]),
@@ -1364,7 +1351,6 @@ ability! { GHOST_FROST_ATTACK = "ghost_frost_attack", B::PASSIVE;
 }
 
 ability! { HARPY_SCOUT_TAKE_OFF = "harpy_scout_take_off", B::NO_TARGET.and(B::TOGGLE).and(B::IGNORE_CHANNEL);
-    ("MaxLevel", [1000]),
     ("AbilityCastPoint", [1500]),
     ("AbilityCooldown", [10000]),
     ("AbilityManaCost", [20000]),
@@ -1377,7 +1363,6 @@ ability! { HARPY_SCOUT_TAKE_OFF = "harpy_scout_take_off", B::NO_TARGET.and(B::TO
 }
 
 ability! { HARPY_STORM_CHAIN_LIGHTNING = "harpy_storm_chain_lightning", B::UNIT_TARGET;
-    ("MaxLevel", [1000]),
     ("AbilityCastRange", [900000]),
     ("AbilityCastPoint", [300]),
     ("AbilityCooldown", [4000]),
@@ -1395,7 +1380,6 @@ ability! { HARPY_STORM_CHAIN_LIGHTNING = "harpy_storm_chain_lightning", B::UNIT_
 }
 
 ability! { MUDGOLEM_CLOAK_AURA = "mudgolem_cloak_aura", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [1000]),
     ("IsBreakable", [1000]),
     ("bonus_magical_armor", [10000, 12000, 14000, 16000]),
@@ -1404,7 +1388,6 @@ ability! { MUDGOLEM_CLOAK_AURA = "mudgolem_cloak_aura", B::PASSIVE;
 }
 
 ability! { CENTAUR_KHAN_WAR_STOMP = "centaur_khan_war_stomp", B::NO_TARGET;
-    ("MaxLevel", [1000]),
     ("AbilityCastPoint", [400]),
     ("AbilityCooldown", [12000]),
     ("AbilityDamage", [25000, 50000, 75000, 150000]),
@@ -1421,7 +1404,6 @@ ability! { CENTAUR_KHAN_WAR_STOMP = "centaur_khan_war_stomp", B::NO_TARGET;
 }
 
 ability! { GIANT_WOLF_INTIMIDATE = "giant_wolf_intimidate", B::NO_TARGET;
-    ("MaxLevel", [1000]),
     ("AbilityCastPoint", [200]),
     ("AbilityCooldown", [16000]),
     ("AbilityManaCost", [50000]),
@@ -1437,7 +1419,6 @@ ability! { GIANT_WOLF_INTIMIDATE = "giant_wolf_intimidate", B::NO_TARGET;
 }
 
 ability! { ALPHA_WOLF_CRITICAL_STRIKE = "alpha_wolf_critical_strike", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [1000]),
     ("IsBreakable", [1000]),
     ("crit_chance", [20000]),
@@ -1445,7 +1426,6 @@ ability! { ALPHA_WOLF_CRITICAL_STRIKE = "alpha_wolf_critical_strike", B::PASSIVE
 }
 
 ability! { ALPHA_WOLF_COMMAND_AURA = "alpha_wolf_command_aura", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("IsBreakable", [1000]),
     ("AbilityCastAnimationSlot", [2000]),
     ("bonus_damage_pct", [20000]),
@@ -1453,7 +1433,6 @@ ability! { ALPHA_WOLF_COMMAND_AURA = "alpha_wolf_command_aura", B::PASSIVE;
 }
 
 ability! { SATYR_TRICKSTER_PURGE = "satyr_trickster_purge", B::UNIT_TARGET;
-    ("MaxLevel", [1000]),
     ("AbilityCastRange", [400000, 450000, 500000, 600000]),
     ("AbilityCastPoint", [200]),
     ("AbilityCooldown", [8000]),
@@ -1470,7 +1449,6 @@ ability! { SATYR_TRICKSTER_PURGE = "satyr_trickster_purge", B::UNIT_TARGET;
 }
 
 ability! { SATYR_SOULSTEALER_MANA_BURN = "satyr_soulstealer_mana_burn", B::UNIT_TARGET;
-    ("MaxLevel", [1000]),
     ("AbilityCastRange", [600000]),
     ("AbilityCastPoint", [300]),
     ("AbilityCooldown", [18000]),
@@ -1483,7 +1461,6 @@ ability! { SATYR_SOULSTEALER_MANA_BURN = "satyr_soulstealer_mana_burn", B::UNIT_
 }
 
 ability! { FOREST_TROLL_HIGH_PRIEST_MANA_AURA = "forest_troll_high_priest_mana_aura", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [2000]),
     ("IsBreakable", [1000]),
     ("mana_regen", [1750]),
@@ -1492,7 +1469,6 @@ ability! { FOREST_TROLL_HIGH_PRIEST_MANA_AURA = "forest_troll_high_priest_mana_a
 }
 
 ability! { SATYR_HELLCALLER_SHOCKWAVE = "satyr_hellcaller_shockwave", B::UNIT_TARGET.and(B::POINT);
-    ("MaxLevel", [1000]),
     ("AbilityCastRange", [700000]),
     ("AbilityCastPoint", [500]),
     ("AbilityCooldown", [8000]),
@@ -1510,7 +1486,6 @@ ability! { SATYR_HELLCALLER_SHOCKWAVE = "satyr_hellcaller_shockwave", B::UNIT_TA
 }
 
 ability! { SATYR_HELLCALLER_UNHOLY_AURA = "satyr_hellcaller_unholy_aura", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [2000]),
     ("IsBreakable", [1000]),
     ("health_regen", [3000, 5000, 7000, 11000]),
@@ -1518,7 +1493,6 @@ ability! { SATYR_HELLCALLER_UNHOLY_AURA = "satyr_hellcaller_unholy_aura", B::PAS
 }
 
 ability! { OGRE_BRUISER_OGRE_SMASH = "ogre_bruiser_ogre_smash", B::POINT.and(B::CAN_SELF_CAST).and(B::DONT_RESUME_MOVEMENT);
-    ("MaxLevel", [1000]),
     ("AbilityCastPoint", [2800]),
     ("AbilityCooldown", [12000]),
     ("AbilityManaCost", [0]),
@@ -1537,7 +1511,6 @@ ability! { OGRE_BRUISER_OGRE_SMASH = "ogre_bruiser_ogre_smash", B::POINT.and(B::
 }
 
 ability! { OGRE_MAGI_FROST_ARMOR = "ogre_magi_frost_armor", B::UNIT_TARGET.and(B::DONT_RESUME_ATTACK);
-    ("MaxLevel", [1000]),
     ("AbilityCastRange", [800000]),
     ("AbilityCastPoint", [560]),
     ("AbilityCooldown", [5000]),
@@ -1571,7 +1544,6 @@ ability! { MUD_GOLEM_HURL_BIG_BOULDER = "mud_golem_hurl_big_boulder", B::POINT.a
 }
 
 ability! { MUD_GOLEM_ROCK_DESTROY = "mud_golem_rock_destroy", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("IsBreakable", [1000]),
     ("AbilityCastAnimationSlot", [2000]),
     ("radius", [250000]),
@@ -1584,7 +1556,6 @@ ability! { MUD_GOLEM_ROCK_DESTROY = "mud_golem_rock_destroy", B::PASSIVE;
 }
 
 ability! { MUD_GOLEM_HURL_BOULDER = "mud_golem_hurl_boulder", B::UNIT_TARGET;
-    ("MaxLevel", [1000]),
     ("AbilityCastRange", [800000]),
     ("AbilityCooldown", [30000]),
     ("AbilityCastPoint", [300]),
@@ -1599,7 +1570,6 @@ ability! { MUD_GOLEM_HURL_BOULDER = "mud_golem_hurl_boulder", B::UNIT_TARGET;
 }
 
 ability! { CENTAUR_KHAN_ENDURANCE_AURA = "centaur_khan_endurance_aura", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [2000]),
     ("IsBreakable", [1000]),
     ("bonus_attack_speed", [15000, 18000, 21000, 27000]),
@@ -1607,7 +1577,6 @@ ability! { CENTAUR_KHAN_ENDURANCE_AURA = "centaur_khan_endurance_aura", B::PASSI
 }
 
 ability! { FURBOLG_ENRAGE_ATTACK_SPEED = "furbolg_enrage_attack_speed", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("IsBreakable", [1000]),
     ("bonus_aspd", [120000]),
     ("duration", [5000]),
@@ -1615,7 +1584,6 @@ ability! { FURBOLG_ENRAGE_ATTACK_SPEED = "furbolg_enrage_attack_speed", B::PASSI
 }
 
 ability! { POLAR_FURBOLG_URSA_WARRIOR_THUNDER_CLAP = "polar_furbolg_ursa_warrior_thunder_clap", B::NO_TARGET;
-    ("MaxLevel", [1000]),
     ("AbilityCastPoint", [400]),
     ("AbilityCooldown", [12000, 11000, 10000, 9000]),
     ("AbilityDamage", [150000, 200000, 250000, 350000]),
@@ -1633,7 +1601,6 @@ ability! { POLAR_FURBOLG_URSA_WARRIOR_THUNDER_CLAP = "polar_furbolg_ursa_warrior
 }
 
 ability! { FURBOLG_ENRAGE_DAMAGE = "furbolg_enrage_damage", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("IsBreakable", [1000]),
     ("bonus_dmg_pct", [60000]),
     ("duration", [5000]),
@@ -1641,7 +1608,6 @@ ability! { FURBOLG_ENRAGE_DAMAGE = "furbolg_enrage_damage", B::PASSIVE;
 }
 
 ability! { ENRAGED_WILDKIN_TORNADO = "enraged_wildkin_tornado", B::POINT.and(B::CHANNELLED).and(B::UNIT_TARGET);
-    ("MaxLevel", [1000]),
     ("AbilityCastRange", [500000]),
     ("AbilityCastPoint", [400]),
     ("AbilityCooldown", [40000, 36000, 32000, 26000]),
@@ -1658,7 +1624,6 @@ ability! { ENRAGED_WILDKIN_TORNADO = "enraged_wildkin_tornado", B::POINT.and(B::
 }
 
 ability! { ENRAGED_WILDKIN_HURRICANE = "enraged_wildkin_hurricane", B::UNIT_TARGET.and(B::VECTOR_TARGETING).and(B::DONT_RESUME_MOVEMENT).and(B::ROOT_DISABLES);
-    ("MaxLevel", [1000]),
     ("AbilityCastRange", [400000, 500000, 600000, 750000]),
     ("AbilityCastPoint", [0]),
     ("AbilityCooldown", [30000, 28000, 26000, 22000]),
@@ -1673,7 +1638,6 @@ ability! { ENRAGED_WILDKIN_HURRICANE = "enraged_wildkin_hurricane", B::UNIT_TARG
 }
 
 ability! { ENRAGED_WILDKIN_TOUGHNESS_AURA = "enraged_wildkin_toughness_aura", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [2000]),
     ("IsBreakable", [1000]),
     ("bonus_armor", [3000]),
@@ -1681,7 +1645,6 @@ ability! { ENRAGED_WILDKIN_TOUGHNESS_AURA = "enraged_wildkin_toughness_aura", B:
 }
 
 ability! { DARK_TROLL_WARLORD_ENSNARE = "dark_troll_warlord_ensnare", B::UNIT_TARGET;
-    ("MaxLevel", [1000]),
     ("AbilityCastRange", [550000, 625000, 700000, 825000]),
     ("AbilityCastPoint", [300]),
     ("AbilityCooldown", [15000]),
@@ -1696,7 +1659,6 @@ ability! { DARK_TROLL_WARLORD_ENSNARE = "dark_troll_warlord_ensnare", B::UNIT_TA
 }
 
 ability! { DARK_TROLL_WARLORD_RAISE_DEAD = "dark_troll_warlord_raise_dead", B::NO_TARGET;
-    ("MaxLevel", [1000]),
     ("AbilityCastPoint", [300]),
     ("AbilityCooldown", [20000]),
     ("AbilityManaCost", [50000]),
@@ -1712,7 +1674,7 @@ ability! { DARK_TROLL_WARLORD_RAISE_DEAD = "dark_troll_warlord_raise_dead", B::N
     ("IsBreakable", [0]),
 }
 
-ability! { BOTA_ODOBENUS_SNOWBALL_SHOT = "bota_odobenus_snowball_shot", B::UNIT_TARGET.and(B::IGNORE_BACKSWING);
+ability! { WARPINE_RAIDER_SEED_SHOT = "warpine_raider_seed_shot", B::UNIT_TARGET.and(B::IGNORE_BACKSWING);
     ("AbilityCooldown", [15000]),
     ("AbilityCastRange", [575000]),
     ("AbilityCastPoint", [200]),
@@ -1731,15 +1693,13 @@ ability! { BOTA_ODOBENUS_SNOWBALL_SHOT = "bota_odobenus_snowball_shot", B::UNIT_
 }
 
 ability! { BLACK_DRAKE_MAGIC_AMPLIFICATION_AURA = "black_drake_magic_amplification_aura", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("IsBreakable", [1000]),
     ("AbilityCastAnimationSlot", [2000]),
     ("spell_amp", [5000, 6000, 7000, 9000]),
     ("radius", [1200000]),
 }
 
-ability! { BOTA_BLACK_DRAGON_SEARING_SWOOP = "bota_black_dragon_searing_swoop", B::POINT.and(B::AOE);
-    ("MaxLevel", [1000]),
+ability! { BLACK_DRAGON_FIREBALL = "black_dragon_fireball", B::POINT.and(B::AOE);
     ("AbilityCastRange", [1000000]),
     ("AbilityCastPoint", [600]),
     ("AbilityCooldown", [15000]),
@@ -1762,7 +1722,6 @@ ability! { BOTA_BLACK_DRAGON_SEARING_SWOOP = "bota_black_dragon_searing_swoop", 
 }
 
 ability! { BLACK_DRAGON_SPLASH_ATTACK = "black_dragon_splash_attack", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("IsBreakable", [1000]),
     ("AbilityCastAnimationSlot", [2000]),
     ("range", [250000]),
@@ -1770,7 +1729,6 @@ ability! { BLACK_DRAGON_SPLASH_ATTACK = "black_dragon_splash_attack", B::PASSIVE
 }
 
 ability! { BLACK_DRAGON_DRAGONHIDE_AURA = "black_dragon_dragonhide_aura", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [3000]),
     ("IsBreakable", [1000]),
     ("bonus_armor", [3000]),
@@ -1778,7 +1736,6 @@ ability! { BLACK_DRAGON_DRAGONHIDE_AURA = "black_dragon_dragonhide_aura", B::PAS
 }
 
 ability! { ANCIENT_ROCK_GOLEM_WEAKENING_AURA = "ancient_rock_golem_weakening_aura", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("IsBreakable", [1000]),
     ("AbilityCastAnimationSlot", [2000]),
     ("armor_reduction", [3000, 4000, 5000, 6000]),
@@ -1786,7 +1743,6 @@ ability! { ANCIENT_ROCK_GOLEM_WEAKENING_AURA = "ancient_rock_golem_weakening_aur
 }
 
 ability! { GRANITE_GOLEM_HP_AURA = "granite_golem_hp_aura", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [1000]),
     ("bonus_hp", [16000, 17000, 18000, 19000]),
     ("radius", [1200000]),
@@ -1794,7 +1750,6 @@ ability! { GRANITE_GOLEM_HP_AURA = "granite_golem_hp_aura", B::PASSIVE;
 }
 
 ability! { BIG_THUNDER_LIZARD_WARDRUMS_AURA = "big_thunder_lizard_wardrums_aura", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [2000]),
     ("IsBreakable", [1000]),
     ("speed_bonus", [25000]),
@@ -1803,7 +1758,6 @@ ability! { BIG_THUNDER_LIZARD_WARDRUMS_AURA = "big_thunder_lizard_wardrums_aura"
 }
 
 ability! { BIG_THUNDER_LIZARD_SLAM = "big_thunder_lizard_slam", B::NO_TARGET;
-    ("MaxLevel", [1000]),
     ("AbilityCastPoint", [300]),
     ("AbilityCooldown", [15000]),
     ("AbilityDamage", [175000]),
@@ -1823,7 +1777,6 @@ ability! { BIG_THUNDER_LIZARD_SLAM = "big_thunder_lizard_slam", B::NO_TARGET;
 }
 
 ability! { BIG_THUNDER_LIZARD_FRENZY = "big_thunder_lizard_frenzy", B::UNIT_TARGET;
-    ("MaxLevel", [1000]),
     ("AbilityCastRange", [900000]),
     ("AbilityCastPoint", [0]),
     ("AbilityCooldown", [8000]),
@@ -1836,7 +1789,6 @@ ability! { BIG_THUNDER_LIZARD_FRENZY = "big_thunder_lizard_frenzy", B::UNIT_TARG
 }
 
 ability! { FROSTBITTEN_GOLEM_TIME_WARP_AURA = "frostbitten_golem_time_warp_aura", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("IsBreakable", [1000]),
     ("AbilityCastAnimationSlot", [2000]),
     ("bonus_cdr", [8000, 9000, 10000, 11000]),
@@ -1860,7 +1812,6 @@ ability! { ICE_SHAMAN_INCENDIARY_BOMB = "ice_shaman_incendiary_bomb", B::UNIT_TA
 }
 
 ability! { SPAWNLORD_AURA = "spawnlord_aura", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [1000]),
     ("IsBreakable", [1000]),
     ("lifesteal", [9000, 10000, 11000, 12000]),
@@ -1869,7 +1820,6 @@ ability! { SPAWNLORD_AURA = "spawnlord_aura", B::PASSIVE;
 }
 
 ability! { SPAWNLORD_MASTER_STOMP = "spawnlord_master_stomp", B::NO_TARGET;
-    ("MaxLevel", [1000]),
     ("AbilityCastPoint", [400]),
     ("AbilityCooldown", [12000]),
     ("AbilityManaCost", [100000]),
@@ -1886,7 +1836,6 @@ ability! { SPAWNLORD_MASTER_STOMP = "spawnlord_master_stomp", B::NO_TARGET;
 }
 
 ability! { SPAWNLORD_MASTER_FREEZE = "spawnlord_master_freeze", B::UNIT_TARGET.and(B::AUTOCAST).and(B::ATTACK);
-    ("MaxLevel", [1000]),
     ("AbilityCooldown", [15000]),
     ("AbilityCastRange", [150000]),
     ("AbilityCastAnimationSlot", [2000]),
@@ -1898,7 +1847,6 @@ ability! { SPAWNLORD_MASTER_FREEZE = "spawnlord_master_freeze", B::UNIT_TARGET.a
 }
 
 ability! { FROGMEN_RIVERBORN_AURA = "frogmen_riverborn_aura", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [1000]),
     ("IsBreakable", [1000]),
     ("bonus_movement_speed", [10000, 12000, 14000, 16000]),
@@ -2010,14 +1958,12 @@ ability! { FROGMEN_WATER_BUBBLE_LARGE = "frogmen_water_bubble_large", B::UNIT_TA
 }
 
 ability! { HILL_TROLL_RALLY = "hill_troll_rally", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("IsBreakable", [1000]),
     ("radius", [1200000]),
     ("damage_bonus", [2000]),
 }
 
 ability! { TORNADO_TEMPEST = "tornado_tempest", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [1000]),
     ("far_radius", [600000]),
     ("movespeed_slow", [-15000]),
@@ -2053,14 +1999,12 @@ ability! { RADIGULL_EGGSTREMISM = "radigull_eggstremism", B::POINT.and(B::UNIT_T
 }
 
 ability! { ODOBENUS_BLIGHT = "odobenus_blight", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("IsBreakable", [1000]),
     ("armor_reduction", [2000, 3000, 4000, 5000]),
     ("armor_reduction_duration", [4000]),
 }
 
 ability! { EIMERMOLE_MINERS_AURA = "eimermole_miners_aura", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("IsBreakable", [1000]),
     ("AbilityCastAnimationSlot", [2000]),
     ("restoration_reduction", [20000]),
@@ -2068,7 +2012,6 @@ ability! { EIMERMOLE_MINERS_AURA = "eimermole_miners_aura", B::PASSIVE;
 }
 
 ability! { EIMERMOLE_MINERS_SLAM = "eimermole_miners_slam", B::POINT.and(B::CAN_SELF_CAST).and(B::DONT_RESUME_MOVEMENT);
-    ("MaxLevel", [1000]),
     ("AbilityCastPoint", [1000]),
     ("AbilityCooldown", [12000]),
     ("AbilityManaCost", [50000]),
@@ -2087,7 +2030,6 @@ ability! { EIMERMOLE_MINERS_SLAM = "eimermole_miners_slam", B::POINT.and(B::CAN_
 }
 
 ability! { OGRE_SEAL_FLOP = "ogre_seal_flop", B::NO_TARGET.and(B::ROOT_DISABLES);
-    ("MaxLevel", [1000]),
     ("AbilityCastPoint", [600]),
     ("AbilityCooldown", [25000]),
     ("AbilityManaCost", [25000]),
@@ -2110,14 +2052,12 @@ ability! { OGRE_SEAL_FLOP = "ogre_seal_flop", B::NO_TARGET.and(B::ROOT_DISABLES)
 }
 
 ability! { OGRE_SEAL_PUP_DISAPPROVAL_AURA = "ogre_seal_pup_disapproval_aura", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("IsBreakable", [1000]),
     ("movespeed_slow", [15000, 17000, 19000, 21000]),
     ("radius", [1200000]),
 }
 
 ability! { NEUTRAL_GOLD_UPGRADE_ABILITY = "neutral_gold_upgrade_ability", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("AbilityCastAnimationSlot", [1000]),
     ("damage_pct", [200000]),
     ("hp_pct", [200000]),
@@ -2128,34 +2068,9 @@ ability! { NEUTRAL_GOLD_UPGRADE_ABILITY = "neutral_gold_upgrade_ability", B::PAS
 }
 
 ability! { RETIRED_BERSERKER_TROLL_BREAK = "berserker_troll_break", B::PASSIVE;
-    ("MaxLevel", [1000]),
     ("AbilityCooldown", [10000, 9000, 8000, 6000]),
     ("IsBreakable", [1000]),
     ("duration", [3000]),
-}
-
-ability! { RETIRED_KOBOLD_DISARM = "kobold_disarm", B::PASSIVE;
-    ("MaxLevel", [1000]),
-    ("IsBreakable", [1000]),
-    ("AbilityCooldown", [9000]),
-    ("duration", [3000, 3500, 4000, 5000]),
-    ("hits", [3000]),
-}
-
-ability! { RETIRED_WARPINE_RAIDER_SEED_SHOT = "warpine_raider_seed_shot", B::UNIT_TARGET;
-    ("AbilityManaCost", [100000]),
-    ("AbilityCooldown", [15000]),
-    ("AbilityCastRange", [575000]),
-    ("AbilityCastPoint", [200]),
-    ("AbilityCastBackswing", [0]),
-}
-
-ability! { RETIRED_BLACK_DRAGON_FIREBALL = "black_dragon_fireball", B::POINT;
-    ("AbilityManaCost", [200000]),
-    ("AbilityCooldown", [15000]),
-    ("AbilityCastRange", [1000000]),
-    ("AbilityCastPoint", [300]),
-    ("AbilityCastBackswing", [1100]),
 }
 
 /// Cast definitions from the same rows as the neutral spell mechanics.
@@ -2171,8 +2086,8 @@ pub const CAST_ROWS: &[AbilityData] = &[
         ..AbilityData::DEFAULT
     },
     AbilityData {
-        key: BOTA_KOBOLD_STEAL_WEAPON.key,
-        behavior: BOTA_KOBOLD_STEAL_WEAPON.behavior,
+        key: KOBOLD_DISARM.key,
+        behavior: KOBOLD_DISARM.behavior,
         cast_point: &[Ms(1000)],
         cast_range: &[500],
         cooldown: &[Ms(9000)],
@@ -2446,8 +2361,8 @@ pub const CAST_ROWS: &[AbilityData] = &[
         ..AbilityData::DEFAULT
     },
     AbilityData {
-        key: BOTA_ODOBENUS_SNOWBALL_SHOT.key,
-        behavior: BOTA_ODOBENUS_SNOWBALL_SHOT.behavior,
+        key: WARPINE_RAIDER_SEED_SHOT.key,
+        behavior: WARPINE_RAIDER_SEED_SHOT.behavior,
         cast_point: &[Ms(200)],
         cast_range: &[575],
         cooldown: &[Ms(15000)],
@@ -2462,8 +2377,8 @@ pub const CAST_ROWS: &[AbilityData] = &[
         ..AbilityData::DEFAULT
     },
     AbilityData {
-        key: BOTA_BLACK_DRAGON_SEARING_SWOOP.key,
-        behavior: BOTA_BLACK_DRAGON_SEARING_SWOOP.behavior,
+        key: BLACK_DRAGON_FIREBALL.key,
+        behavior: BLACK_DRAGON_FIREBALL.behavior,
         cast_point: &[Ms(600)],
         cast_range: &[1000],
         cooldown: &[Ms(15000)],
@@ -2762,7 +2677,7 @@ pub const UNIT_ROWS: &[&NeutralUnitData] = &[
 pub const ABILITY_ROWS: &[&ScriptData] = &[
     &KOBOLD_TUNNELER_PROSPECTING,
     &NEUTRAL_UPGRADE,
-    &BOTA_KOBOLD_STEAL_WEAPON,
+    &KOBOLD_DISARM,
     &KOBOLD_TASKMASTER_SPEED_AURA,
     &CREEP_PIERCING,
     &FOREST_TROLL_HIGH_PRIEST_HEAL,
@@ -2796,9 +2711,9 @@ pub const ABILITY_ROWS: &[&ScriptData] = &[
     &ENRAGED_WILDKIN_TOUGHNESS_AURA,
     &DARK_TROLL_WARLORD_ENSNARE,
     &DARK_TROLL_WARLORD_RAISE_DEAD,
-    &BOTA_ODOBENUS_SNOWBALL_SHOT,
+    &WARPINE_RAIDER_SEED_SHOT,
     &BLACK_DRAKE_MAGIC_AMPLIFICATION_AURA,
-    &BOTA_BLACK_DRAGON_SEARING_SWOOP,
+    &BLACK_DRAGON_FIREBALL,
     &BLACK_DRAGON_SPLASH_ATTACK,
     &BLACK_DRAGON_DRAGONHIDE_AURA,
     &ANCIENT_ROCK_GOLEM_WEAKENING_AURA,
@@ -2828,9 +2743,6 @@ pub const ABILITY_ROWS: &[&ScriptData] = &[
     &OGRE_SEAL_PUP_DISAPPROVAL_AURA,
     &NEUTRAL_GOLD_UPGRADE_ABILITY,
     &RETIRED_BERSERKER_TROLL_BREAK,
-    &RETIRED_KOBOLD_DISARM,
-    &RETIRED_WARPINE_RAIDER_SEED_SHOT,
-    &RETIRED_BLACK_DRAGON_FIREBALL,
 ];
 
 /// Retired placeholder slot 89 preserved in wire order.

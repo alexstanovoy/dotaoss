@@ -1979,7 +1979,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             debuff_immune: true,
             fixed_duration: true,
             ..ItemModifier::buff(
-                crate::ITEM_DEBUFF_IMMUNITY_EFFECT,
+                EffectId::MINOTAUR_HORN_IMMUNE,
                 Buff::of(
                     Stat::MagicResistPct,
                     [int(&ITEM_MINOTAUR_HORN, "magic_resist"); 4],
@@ -2644,7 +2644,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ticks: ticks(&ITEM_ABYSSAL_BLADE, "stun_duration"),
             pierces_immunity: true,
             control: Some(Control::Stun),
-            ..ItemModifier::buff(EffectId::ABYSSAL_BLADE_STUN, Buff::many(&[]))
+            ..ItemModifier::buff(EffectId::BASHED, Buff::many(&[]))
         }],
         effect: UseSpec::TargetEffect(TargetEffectSpec {
             pierces_immunity: true,
@@ -2714,7 +2714,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 ticks: ticks(&ITEM_ETHEREAL_BLADE, "duration"),
                 basic_dispel: true,
                 ethereal_pct: Some(-int(&ITEM_ETHEREAL_BLADE, "ethereal_damage_bonus")),
-                ..ItemModifier::buff(EffectId::GHOST_FORM, Buff::many(&[]))
+                ..ItemModifier::buff(EffectId::ETHEREAL_BLADE_ETHEREAL, Buff::many(&[]))
             },
             ItemModifier {
                 ticks: ticks(&ITEM_ETHEREAL_BLADE, "duration"),
@@ -2729,7 +2729,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 ticks: ticks(&ITEM_ETHEREAL_BLADE, "duration_ally"),
                 basic_dispel: true,
                 ethereal_pct: Some(-int(&ITEM_ETHEREAL_BLADE, "ethereal_damage_bonus")),
-                ..ItemModifier::buff(EffectId::GHOST_FORM, Buff::many(&[]))
+                ..ItemModifier::buff(EffectId::ETHEREAL_BLADE_ETHEREAL, Buff::many(&[]))
             },
         ],
         effect: UseSpec::TargetEffect(TargetEffectSpec {
@@ -2908,7 +2908,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..bonuses(&ITEM_DEVASTATOR, &[Armor, AttackSpeed, ManaRegen])
         },
         on_attack: Some(OnAttack {
-            effect: EffectId::DEVASTATOR_SLOW,
+            effect: EffectId::WITCH_BLADE_SLOW,
             ticks: ticks(&ITEM_DEVASTATOR, "slow_duration"),
             beat_ticks: rules::TICKS_PER_SECOND,
             slow_pct: int(&ITEM_DEVASTATOR, "slow"),

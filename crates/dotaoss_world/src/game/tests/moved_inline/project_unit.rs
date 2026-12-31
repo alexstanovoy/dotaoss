@@ -191,7 +191,10 @@ mod unit_projection_tests {
         world.put_modifier(
             creep,
             crate::game::Modifier::new(
-                ModifierKind::Ethereal { pct: 40 },
+                ModifierKind::Ethereal {
+                    effect: dotaoss_proto::EffectId::GHOST_FORM,
+                    pct: 40,
+                },
                 Some(muerta),
                 None,
                 Some(60),

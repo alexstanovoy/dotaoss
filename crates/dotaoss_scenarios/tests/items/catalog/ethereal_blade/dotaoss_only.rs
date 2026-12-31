@@ -16,7 +16,6 @@ fn told(s: &TestServer, seat: SeatHandle) -> Vec<&'static str> {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ether Blast is told as the Ghost Form of a Ghost Scepter: live Dota 7029 shows modifier_item_ethereal_blade_ethereal, dotaoss modifier_ghost_state"]
 fn ether_blast_is_not_told_as_the_ghost_form_of_a_ghost_scepter() {
     let (mut s, [lina, sven]) = TestServer::arena([
         Seat::rad(HeroId::LINA)

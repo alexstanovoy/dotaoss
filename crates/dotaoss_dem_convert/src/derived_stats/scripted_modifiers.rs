@@ -379,7 +379,6 @@ fn effect_named(name: &str, by_itself: bool, by_foe: bool) -> Option<EffectId> {
         "modifier_bounty_hunter_wind_walk_ally" => "modifier_bounty_hunter_wind_walk",
         // Dota lays one modifier on friend and foe alike, and it slows the foe alone.
         "modifier_shadow_demon_purge_slow" if !by_foe => return None,
-        "modifier_pugna_decrepify" if !by_foe => "modifier_pugna_decrepify_ally",
         // Source 2 applies modifier_bex_eldritch_grasp on enemy victims too; latch carries the slow.
         "modifier_bex_eldritch_grasp" if by_foe => "modifier_bex_eldritch_grasp_latch",
         // Whoever faces Medusa wears both, and is slowed by one of them.
@@ -492,7 +491,9 @@ fn in_known_form<'a>(
     let of_side = |allied, hostile| either(ally, allied, hostile);
     let of_wearer = |owners, others| either(own, owners, others);
     Some(match effect {
-        EffectId::PHASE_BOOTS_ACTIVE | EffectId::UNHOLY_STRENGTH => either(
+        EffectId::PHASE_BOOTS_ACTIVE
+        | EffectId::UNHOLY_STRENGTH
+        | EffectId::BERSERKERS_SABATONS_ACTIVE => either(
             !context.counts_as_melee,
             laying.with_form(PhaseBootsForm::Ranged),
             laying.with_form(PhaseBootsForm::Melee),
@@ -518,9 +519,10 @@ fn in_known_form<'a>(
             laying.with_form(PrecisionAuraForm::Owner),
             laying.with_form(PrecisionAuraForm::Ally),
         ),
-        EffectId::TOMBSTONE_ZOMBIE_DEATHLUST => of_wearer(
-            laying.with_form(DeathlustForm::Frenzy),
-            laying.with_form(DeathlustForm::Chill),
+        EffectId::TOMBSTONE_ZOMBIE_DEATHLUST => laying.with_form(DeathlustForm::Chill),
+        EffectId::PUGNA_DECREPIFY => of_side(
+            laying.with_form(dotaoss_core::heroes::pugna::stats::DecrepifyForm::Ally),
+            laying.with_form(dotaoss_core::heroes::pugna::stats::DecrepifyForm::Enemy),
         ),
         EffectId::MIST_COIL_EFFECT => of_side(
             laying.with_form(MistCoilForm::Ally),
@@ -1048,10 +1050,12 @@ impl ActiveStats {
             EffectId::TAILWIND => stat.delta.move_speed_bp = 0,
             EffectId::MOONLIGHT_SHADOW if !context.faded => stat.delta.move_speed_bp = 0,
             // Armlet ramps bonus armor over its initial 0.6s; Sabatons scales slow resist by HP%.
-            EffectId::UNHOLY_STRENGTH => {
+            EffectId::UNHOLY_STRENGTH | EffectId::BERSERKERS_SABATONS_ACTIVE => {
                 let item = match modifier.inflictor {
                     Some(dotaoss_proto::Inflictor::Item(item)) => item,
-                    _ if modifier.name == "modifier_item_berserkers_sabatons_active" => {
+                    _ if effect == EffectId::BERSERKERS_SABATONS_ACTIVE
+                        || modifier.name == "modifier_item_berserkers_sabatons_active" =>
+                    {
                         ItemId::BERSERKERS_SABATONS
                     }
                     _ => ItemId::ARMLET,
@@ -1138,6 +1142,7 @@ impl ActiveStats {
             stat.delta
         };
         self.add_delta(delta);
+        self.vision += i32::from(stat.vision);
         self.attack_speed_fraction += stat.attack_speed;
         self.slow_resist = resist_both(self.slow_resist, stat.slow_resist_bp);
         self.add_armor(if self.illusion {

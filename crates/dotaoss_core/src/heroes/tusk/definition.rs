@@ -83,7 +83,7 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::bitter_chill_slow),
-    dispellable_debuff(EffectId::TUSK_ICE_SHARDS_SLOW.0, "modifier_tusk_ice_shards_slow", crate::EffectPolicy {
+    dispellable_debuff(EffectId::TUSK_ICE_SHARDS_SLOW.0, "modifier_tusk_frozen_sigil", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Aura { linger: dotaoss_proto::Ticks::new(15) },

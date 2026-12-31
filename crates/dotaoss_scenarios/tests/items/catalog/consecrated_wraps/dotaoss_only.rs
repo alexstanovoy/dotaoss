@@ -54,7 +54,6 @@ fn consecrated_wraps_barrier_row_has_no_stack_count() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the barrier of Consecrated Wraps goes by a name that no modifier of Dota has (live: modifier_item_consecrated_wraps_auto_barrier; dotaoss: modifier_item_consecrated_wraps_barrier)"]
 fn consecrated_wraps_barrier_has_the_name_of_dota() {
     let (mut s, [lion, lina]) = wrapped();
     s.hero(lina).hit(lion, 50, DamageKind::Pure);

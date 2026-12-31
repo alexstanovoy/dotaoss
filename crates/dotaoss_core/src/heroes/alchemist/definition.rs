@@ -102,7 +102,7 @@ pub const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::chemical_rage),
-    gathered(EffectId::ALCHEMIST_SCEPTER_SYNTH.0, "modifier_alchemist_scepter_synth", crate::EffectPolicy {
+    gathered(EffectId::ALCHEMIST_SCEPTER_SYNTH.0, "modifier_alchemist_scepter_bonus_damage", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::Stacks { most: u16::MAX },
     clock: crate::Clock::Endless,
@@ -111,7 +111,7 @@ pub const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stat(stats::scepter_bonus_damage),
 ];
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::ALCHEMIST,

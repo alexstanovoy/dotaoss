@@ -706,6 +706,24 @@ const SYSTEM_ABILITIES: &[AbilityDef] = &[
         retired: true,
         ..BARE_ABILITY
     },
+    AbilityDef {
+        id: AbilityId(97),
+        key: "bota_kobold_steal_weapon",
+        retired: true,
+        ..BARE_ABILITY
+    },
+    AbilityDef {
+        id: AbilityId(98),
+        key: "bota_odobenus_snowball_shot",
+        retired: true,
+        ..BARE_ABILITY
+    },
+    AbilityDef {
+        id: AbilityId(99),
+        key: "bota_black_dragon_searing_swoop",
+        retired: true,
+        ..BARE_ABILITY
+    },
 ];
 
 const _: () = {
@@ -1146,16 +1164,9 @@ impl AbilityDef {
         self
     }
 
-    /// Canonical Dota 2 script key for this ability, matching the client/Lua KV registry even when
-    /// the append-only wire key differs.
+    /// Canonical Dota 2 script key for this ability.
     pub const fn dota_key(&self) -> &'static str {
-        if crate::item_data::str_eq(self.key, "bota_odobenus_snowball_shot") {
-            "warpine_raider_seed_shot"
-        } else if crate::item_data::str_eq(self.key, "bota_kobold_steal_weapon") {
-            "kobold_disarm"
-        } else {
-            self.key
-        }
+        self.key
     }
 
     #[must_use]

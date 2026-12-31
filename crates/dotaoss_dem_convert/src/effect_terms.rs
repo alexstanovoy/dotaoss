@@ -22,7 +22,8 @@ fn untold_cause(modifier: &str) -> Option<Inflictor> {
                 | "modifier_broodmother_spawn_spiderite_debuff" => AbilityId::SPAWN_SPIDERLINGS,
                 "modifier_dazzle_nothl_projection_soul_debuff" => AbilityId::NOTHL_PROJECTION,
                 "modifier_elder_titan_natural_order_magic_resistance" => AbilityId::NATURAL_ORDER,
-                "modifier_undying_tombstone_zombie_modifier" => AbilityId::TOMBSTONE,
+                "modifier_undying_tombstone_zombie_deathstrike_slow_counter"
+                | "modifier_undying_tombstone_zombie_deathlust" => AbilityId::TOMBSTONE,
                 "modifier_warlock_golem_permanent_immolation" => AbilityId::CHAOTIC_OFFERING,
                 _ => return None,
             }));
@@ -145,7 +146,7 @@ fn is_told_without_count(effect: &str) -> bool {
     matches!(
         effect,
         "modifier_abyssal_underlord_atrophy_aura_dmg_buff_counter"
-            | "modifier_chaos_knight_armageddon_speed"
+            | "modifier_chaos_knight_armageddon"
             | "modifier_faceless_void_time_dilation_slow"
             | "modifier_frogmen_water_bubble"
             | "modifier_grimstroke_ink_creature_debuff"
@@ -153,7 +154,7 @@ fn is_told_without_count(effect: &str) -> bool {
             | "modifier_gyrocopter_flak_cannon"
             | "modifier_hoodwink_sharpshooter_windup"
             | "modifier_keeper_of_the_light_radiant_bind"
-            | "modifier_kez_kazurai_katana_bleed"
+            | "modifier_kez_katana_bleed"
             | "modifier_marci_unleash_flurry"
             | "modifier_monkey_king_quadruple_tap_bonuses"
             | "modifier_naga_siren_eelskin"

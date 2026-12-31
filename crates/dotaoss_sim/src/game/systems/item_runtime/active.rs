@@ -303,7 +303,10 @@ impl World {
             }
             UseSpec::Grenade(_) => self.throw_grenade(user, target, item),
             UseSpec::Ethereal { ticks, magic_pct } => {
-                let ghost = ModifierKind::Ethereal { pct: magic_pct };
+                let ghost = ModifierKind::Ethereal {
+                    effect: dotaoss_proto::EffectId::GHOST_FORM,
+                    pct: magic_pct,
+                };
                 self.put_item_modifier(user, item, user, ghost, ticks);
                 // In force from the use on: the tick's blows and missiles, felt after the use,
                 // already meet a ghost.

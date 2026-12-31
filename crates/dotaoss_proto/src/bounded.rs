@@ -741,7 +741,8 @@ mod tests {
 
     #[test]
     fn appended_effect_ids_match_contract() {
-        assert_eq!(EffectId::MANA_DRAUGHT, EffectId(1071));
+        assert_eq!(EffectId::MANA_DRAUGHT, EffectId(1168));
+        assert!(EffectId(1071).is_retired());
         assert_eq!(EffectId::HARPY_TAKE_OFF, EffectId(1072));
     }
 

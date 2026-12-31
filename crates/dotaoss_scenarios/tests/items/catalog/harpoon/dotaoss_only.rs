@@ -10,7 +10,6 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 /// A client finds the tooltip, the icon and the particles of an effect by its name.
 #[test]
-#[ignore = "pv3 RED: an effect of Harpoon goes by a name that Dota gives to an Echo Sabre (live: modifier_item_harpoon_slow; dotaoss: modifier_echo_sabre_debuff)"]
 fn harpoon_slow_has_the_name_of_dota() {
     let (mut s, [sven, lion]) = TestServer::arena([
         Seat::rad(HeroId::SVEN).item("item_harpoon"),

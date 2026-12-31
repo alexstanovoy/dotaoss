@@ -271,7 +271,10 @@ impl ItemModifier {
 
     pub const fn kind(self, item: ItemId, index: u8, since: u32, illusion: bool) -> ModifierKind {
         if let Some(pct) = self.ethereal_pct {
-            return ModifierKind::Ethereal { pct };
+            return ModifierKind::Ethereal {
+                effect: self.effect,
+                pct,
+            };
         }
         let amount = match (self.barrier, self.pulse) {
             (Some(barrier), _) => barrier.amount,

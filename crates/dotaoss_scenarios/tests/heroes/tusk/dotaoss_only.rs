@@ -62,7 +62,6 @@ fn tag_team_counts_down_on_tusk_himself() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ice Shards L25 pocket slow uses an invented key (live 7029 modifier_tusk_frozen_sigil, dotaoss modifier_tusk_ice_shards_slow)"]
 fn ice_shards_l25_pocket_slow_has_the_name_of_dota() {
     let (mut s, [tusk, pudge]) = TestServer::arena([
         Seat::rad(HeroId::TUSK)

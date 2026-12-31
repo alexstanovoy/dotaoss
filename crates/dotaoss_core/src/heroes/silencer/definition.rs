@@ -92,7 +92,7 @@ pub const EFFECTS: &[EffectDef] = &[
 }),
     EffectDef {
     kept_through_death: true,
-    ..debuff(EffectId::BRAIN_DRAIN_LOSS.0, "modifier_silencer_brain_drain_loss", crate::EffectPolicy {
+    ..debuff(EffectId::BRAIN_DRAIN_LOSS.0, "modifier_silencer_brain_drain_permanent_debuff", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::Stacks { most: u16::MAX },
     clock: crate::Clock::Endless,

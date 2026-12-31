@@ -15,7 +15,6 @@ fn told(s: &TestServer, seat: SeatHandle) -> Vec<&'static str> {
 }
 
 #[test]
-#[ignore = "pv3 RED: consuming Eldwurm's Edda lays invented key modifier_winter_wyvern_eldwurms_edda instead of Dota's modifier_item_eldwurms_edda"]
 fn eldwurms_edda_goes_by_the_name_of_dota() {
     // Live Dota 7029 (`libserver.so`: `CDOTA_Modifier_EldwurmsEdda`): consuming Eldwurm's Edda
     // lays `modifier_item_eldwurms_edda`, not the invented `modifier_winter_wyvern_eldwurms_edda`.

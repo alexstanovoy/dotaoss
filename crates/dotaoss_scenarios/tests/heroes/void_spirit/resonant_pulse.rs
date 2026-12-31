@@ -155,9 +155,7 @@ fn void_spirit_resonant_pulse_scepter_vs_bkb_reduced_magic_and_no_silence() {
             "R4 Resonant Pulse reduced Magic through BKB (~62)",
             55..=70,
         ));
-    s.observe(bkb_foe)
-        .has_effect(Ef::RESONANT_PULSE_SILENCE)
-        .assert_false();
+    s.observe(bkb_foe).has_effect(Ef::SILENCED).assert_false();
 }
 
 #[test]

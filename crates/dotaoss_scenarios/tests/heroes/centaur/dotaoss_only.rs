@@ -48,10 +48,6 @@ fn mount_takes_the_place_of_work_horse_while_the_cart_is_hitched_up() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Work Horse and Mount put invented effect names on Centaur and his passenger: \
-            live Dota 7029 puts modifier_centaur_hitched_into_cart on Centaur and \
-            modifier_centaur_mounted on the ally, dotaoss puts modifier_centaur_work_horse and \
-            modifier_centaur_cart"]
 fn work_horse_and_mount_effects_go_by_their_dota_names() {
     let (mut s, [centaur, ally, _foe]) = arena_of([
         Seat::rad(Hero::CENTAUR)

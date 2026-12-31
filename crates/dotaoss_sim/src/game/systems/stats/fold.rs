@@ -493,7 +493,7 @@ fn fold_modifier(
             );
             sums.pace.change(pct.max(0));
         }
-        ModifierKind::Ethereal { pct } => {
+        ModifierKind::Ethereal { pct, .. } => {
             sums.ethereal_pct = Some(sums.ethereal_pct.map_or(pct, |had| had.max(pct)));
         }
         ModifierKind::Control {
@@ -656,6 +656,7 @@ fn fold_modifier(
         ModifierKind::EchoSabreSlow {
             slow_pct,
             attack_slow,
+            ..
         } => {
             sums.pace.change(-slow_pct);
             now.attack_speed -= Fixed::from_int(attack_slow);
@@ -908,9 +909,6 @@ fn fold_stat_mod(
             let amp = -i32::from(delta.magic_resist_pct);
             sums.ethereal_pct = Some(sums.ethereal_pct.map_or(amp, |had| had.max(amp)));
             delta.magic_resist_pct = 0;
-        }
-        EffectId::PUGNA_DECREPIFY_ALLY => {
-            sums.ethereal_pct = Some(sums.ethereal_pct.unwrap_or(0));
         }
         EffectId::MOONLIGHT_SHADOW => {
             let bonus =

@@ -60,11 +60,9 @@ fn acid_spray_reach_includes_an_aether_lens() {
     assert_eq!(s.view(alch).ability(Ab::ACID_SPRAY).range(), Some(1100));
 }
 
-/// Live Dota 7.42a (`build 7029`): gifting Aghanim's Scepter places
-/// `modifier_alchemist_scepter_bonus_damage` (stack count 1) on Alchemist, and its tooltip table
-/// carries the bonus attack damage (+25) and spell amplification (+5%).
+/// Live Dota: gifting Aghanim's Scepter places `modifier_alchemist_scepter_bonus_damage`
+/// (stack count 1) on Alchemist, and its tooltip table carries the bonus attack damage (+20).
 #[test]
-#[ignore = "pv3 RED: Alchemist's Scepter gift buff uses invented key modifier_alchemist_scepter_synth with no effect_stat row: live shows modifier_alchemist_scepter_bonus_damage (st=1)"]
 fn alchemist_scepter_bonus_damage_uses_its_dota_name_and_stat_row() {
     let (mut s, [alch, ally]) = TestServer::arena([
         Seat::rad(HeroId::ALCHEMIST)

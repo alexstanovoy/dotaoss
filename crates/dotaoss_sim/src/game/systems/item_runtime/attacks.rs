@@ -539,7 +539,13 @@ impl World {
             return;
         };
         if !self.is_spell_blocked(target, false) {
+            let effect = if item == ItemId::HARPOON {
+                EffectId::HARPOON_SLOW
+            } else {
+                EffectId::ECHO_SABRE_SLOW
+            };
             let kind = ModifierKind::EchoSabreSlow {
+                effect,
                 slow_pct: spec.slow_pct,
                 attack_slow: spec.attack_slow,
             };

@@ -84,7 +84,7 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_states(crate::StateRow::always(crate::State::PHASED)),
-    buff(EffectId::ARMAGEDDON_SPEED.0, "modifier_chaos_knight_armageddon_speed", crate::EffectPolicy {
+    buff(EffectId::ARMAGEDDON_SPEED.0, "modifier_chaos_knight_armageddon", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Endless,

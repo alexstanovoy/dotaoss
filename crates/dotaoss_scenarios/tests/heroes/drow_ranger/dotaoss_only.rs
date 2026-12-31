@@ -17,7 +17,6 @@ fn told(s: &TestServer, seat: SeatHandle) -> Vec<&'static str> {
 }
 
 #[test]
-#[ignore = "pv3 RED: the aura of Marksmanship is told under a name no tooltip has: live Dota 7029 shows modifier_drow_ranger_marksmanship_aura_bonus, dotaoss modifier_drow_ranger_trueshot_aura"]
 fn precision_aura_goes_by_the_name_its_tooltip_has() {
     let (mut s, [drow, sven]) = TestServer::arena([
         Seat::rad(HeroId::DROW_RANGER).level(1),
@@ -70,7 +69,6 @@ fn precision_aura_is_told_in_her_agility() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Glacier's hilltop buff goes by an invented name (live: modifier_drow_ranger_glacier_hilltop; dotaoss: modifier_drow_ranger_glacier_hilltop_buff)"]
 fn glacier_hilltop_wears_the_name_of_dota() {
     let (mut s, [drow, _]) = TestServer::arena([
         Seat::rad(HeroId::DROW_RANGER).level(15).shard(),

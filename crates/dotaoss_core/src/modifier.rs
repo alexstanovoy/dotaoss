@@ -585,8 +585,9 @@ macro_rules! with_modifier_kinds {
                 potency: $crate::ItemPotency,
             },
             51 =>
-            /// Ethereal form (Dota's Ghost Form, `modifier_ghost_state`).
+            /// Ethereal form (`modifier_ghost_state` or `modifier_item_ethereal_blade_ethereal`).
             Ethereal {
+                effect: EffectId,
                 pct: i32,
             },
             52 =>
@@ -867,8 +868,9 @@ macro_rules! with_modifier_kinds {
                 move_pct: i32,
             },
             120 =>
-            /// Echo Sabre / Harpoon melee double-strike slow (`modifier_echo_sabre_debuff`).
+            /// Echo Sabre / Harpoon melee double-strike slow.
             EchoSabreSlow {
+                effect: EffectId,
                 slow_pct: i32,
                 attack_slow: i32,
             },
@@ -922,8 +924,9 @@ macro_rules! with_modifier_kinds {
                 overlord: bool,
             },
             130 =>
-            /// Meteor Hammer / Starforge burn and slow debuff (`modifier_meteor_hammer_burn`).
+            /// Meteor Hammer / Fallen Sky burn and slow debuff.
             MeteorBurn {
+                effect: EffectId,
                 dps: i32,
                 slow_pct: u8,
                 building_pct: u8,
@@ -1713,7 +1716,8 @@ impl ModifierKind {
             ModifierKind::Shadowraze { .. } => EffectId::SHADOWRAZE,
             ModifierKind::Rot { .. } | ModifierKind::Rotting { .. } => EffectId::ROT,
             ModifierKind::BloodGrenade { .. } => EffectId::BLOOD_GRENADE,
-            ModifierKind::Broken | ModifierKind::SilverEdgeBreak => EffectId::BROKEN,
+            ModifierKind::Broken => EffectId::BROKEN,
+            ModifierKind::SilverEdgeBreak => EffectId::SILVER_EDGE_DEBUFF,
             ModifierKind::NeutralUpgrade { .. } => EffectId::NEUTRAL_UPGRADE,
             ModifierKind::VisionGrant { .. } => EffectId::VISION_GRANT,
             ModifierKind::FleshHeap { .. } => EffectId::FLESH_HEAP,
@@ -1734,7 +1738,7 @@ impl ModifierKind {
                 Some(laid) => laid.effect,
                 None => panic!("an item that lays nothing laid a modifier"),
             },
-            ModifierKind::Ethereal { .. } => EffectId::GHOST_FORM,
+            ModifierKind::Ethereal { effect, .. } => effect,
             ModifierKind::EarthSpikeStun { .. } => EffectId::LION_IMPALE,
             ModifierKind::SpikeStun { effect, .. } => effect,
             ModifierKind::ManaDrain { .. } => EffectId::LION_MANA_DRAIN,
@@ -1775,15 +1779,21 @@ impl ModifierKind {
             ModifierKind::SmokeOfDeceit { .. } => EffectId::RUNE_DISGUISE,
             ModifierKind::CaduceusSlow { effect, .. } => effect,
             ModifierKind::CaduceusHaste { .. } => EffectId::CADUCEUS_HASTE,
-            ModifierKind::EchoSabreSlow { .. } => EffectId::ECHO_SABRE_SLOW,
+            ModifierKind::EchoSabreSlow { effect, .. } => effect,
             ModifierKind::SoulHeal { effect, .. }
             | ModifierKind::SoulDamage { effect, .. }
             | ModifierKind::HealAmpBuff { effect, .. } => effect,
             ModifierKind::BloodslingerDebuff { .. } => EffectId::BLOODSLINGER_DEBUFF,
             ModifierKind::ConsecratedBarrier { .. } => EffectId::CONSECRATED_WRAPS_BARRIER,
-            ModifierKind::UnholyStrength { .. } => EffectId::UNHOLY_STRENGTH,
+            ModifierKind::UnholyStrength { item, .. } => {
+                if item.0 == ItemId::BERSERKERS_SABATONS.0 {
+                    EffectId::BERSERKERS_SABATONS_ACTIVE
+                } else {
+                    EffectId::UNHOLY_STRENGTH
+                }
+            }
             ModifierKind::Dominated { .. } => EffectId::DOMINATED,
-            ModifierKind::MeteorBurn { .. } => EffectId::METEOR_HAMMER_BURN,
+            ModifierKind::MeteorBurn { effect, .. } => effect,
             ModifierKind::StaticCharge { .. } => EffectId::MJOLLNIR_STATIC,
             ModifierKind::ConsecratedSpeed { .. } => EffectId::CONSECRATED_WRAPS_SPEED_BUFF,
             ModifierKind::StarforgeFrostfireBurn { .. } => EffectId::STARFORGE_FROSTFIRE_BURN,

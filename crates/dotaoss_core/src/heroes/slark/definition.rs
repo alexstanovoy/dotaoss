@@ -63,7 +63,7 @@ pub const HERO: HeroEntry = HeroEntry {
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }),
-        buff(283, "modifier_slark_essence_shift_buff", crate::EffectPolicy {
+        buff(dotaoss_proto::EffectId::ESSENCE_SHIFT_BUFF.0, "modifier_slark_essence_shift", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
     count: crate::Count::Rows,
     clock: crate::Clock::Timed,

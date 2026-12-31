@@ -33,7 +33,7 @@ fn on_attack_item_move_slows_take_maximum_without_stacking() {
 
         if with_ooc {
             let ooc_it = demo.give_dire_item(30, 0, "item_orb_of_corrosion");
-            let ooc_name = demo.add_modifier_name("modifier_item_orb_of_corrosion_debuff");
+            let ooc_name = demo.add_modifier_name("modifier_orb_of_corrosion_debuff");
             let mut m = ModSpec::new(rad_h, 0, ooc_name);
             m.caster_handle = Some(dire_h);
             m.ability_handle = Some(ooc_it);

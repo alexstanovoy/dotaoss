@@ -726,20 +726,23 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         },
     )
     .with_states(StateRow::always(State::BROKEN)),
-    debuff(
-        25,
-        "modifier_kobold_disarm",
-        EffectPolicy {
-            stack: StackPolicy::PerSource,
-            count: Count::None,
-            clock: Clock::Unverified,
-            illusions: Inherit::No,
-            breaks: BreakPolicy::GateTrigger,
-            resist: Resist::Scaled,
-            immunity: ImmunityPolicy::AsInflictor,
-            beat: TickSchedule::AfterInterval,
-        },
-    ),
+    EffectDef {
+        retired: true,
+        ..buff(
+            25,
+            "modifier_kobold_disarm",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
     buff(
         26,
         "modifier_kobold_taskmaster_speed_aura_bonus",
@@ -1874,22 +1877,23 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         },
     )
     .with_stat(crate::item_stats::headdress_aura),
-    buff(
-        102,
-        "modifier_item_ring_of_basilius_aura",
-        EffectPolicy {
-            stack: StackPolicy::Replace,
-            count: Count::None,
-            clock: Clock::Aura {
-                linger: dotaoss_proto::Ticks::new(15),
+    EffectDef {
+        retired: true,
+        ..buff(
+            102,
+            "modifier_item_ring_of_basilius_aura",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
             },
-            illusions: Inherit::No,
-            breaks: BreakPolicy::GateTrigger,
-            resist: Resist::Scaled,
-            immunity: ImmunityPolicy::AsInflictor,
-            beat: TickSchedule::AfterInterval,
-        },
-    ),
+        )
+    },
     buff(
         103,
         "modifier_item_buckler_effect",
@@ -2045,23 +2049,23 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             beat: TickSchedule::AfterInterval,
         },
     ),
-    buff(
-        113,
-        "modifier_item_assault_positive_armor",
-        EffectPolicy {
-            stack: StackPolicy::Replace,
-            count: Count::None,
-            clock: Clock::Aura {
-                linger: dotaoss_proto::Ticks::new(15),
+    EffectDef {
+        retired: true,
+        ..buff(
+            113,
+            "modifier_item_assault_positive_armor",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
             },
-            illusions: Inherit::No,
-            breaks: BreakPolicy::GateTrigger,
-            resist: Resist::Scaled,
-            immunity: ImmunityPolicy::AsInflictor,
-            beat: TickSchedule::AfterInterval,
-        },
-    )
-    .with_stat(crate::item_stats::assault_positive_armor),
+        )
+    },
     debuff(
         114,
         "modifier_item_assault_negative_armor",
@@ -2433,20 +2437,23 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             },
         )
     },
-    dispellable_debuff(
-        171,
-        "modifier_item_orb_of_corrosion_debuff",
-        EffectPolicy {
-            stack: StackPolicy::Replace,
-            count: Count::None,
-            clock: Clock::Timed,
-            illusions: Inherit::No,
-            breaks: BreakPolicy::GateTrigger,
-            resist: Resist::Scaled,
-            immunity: ImmunityPolicy::AsInflictor,
-            beat: TickSchedule::AfterInterval,
-        },
-    ),
+    EffectDef {
+        retired: true,
+        ..buff(
+            171,
+            "modifier_item_orb_of_corrosion_debuff",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
     buff(
         172,
         "modifier_item_satanic_unholy",
@@ -2664,20 +2671,23 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             beat: TickSchedule::AfterInterval,
         },
     ),
-    strong_debuff(
-        187,
-        "modifier_abyssal_blade_stun",
-        EffectPolicy {
-            stack: StackPolicy::Replace,
-            count: Count::None,
-            clock: Clock::Timed,
-            illusions: Inherit::No,
-            breaks: BreakPolicy::GateTrigger,
-            resist: Resist::Scaled,
-            immunity: ImmunityPolicy::AsInflictor,
-            beat: TickSchedule::AfterInterval,
-        },
-    ),
+    EffectDef {
+        retired: true,
+        ..buff(
+            187,
+            "modifier_abyssal_blade_stun",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
     dispellable_debuff(
         188,
         "modifier_orchid_malevolence_debuff",
@@ -2818,34 +2828,40 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             beat: TickSchedule::AfterInterval,
         },
     ),
-    dispellable_debuff(
-        198,
-        "modifier_item_devastator_slow",
-        EffectPolicy {
-            stack: StackPolicy::Replace,
-            count: Count::None,
-            clock: Clock::Timed,
-            illusions: Inherit::No,
-            breaks: BreakPolicy::GateTrigger,
-            resist: Resist::Scaled,
-            immunity: ImmunityPolicy::AsInflictor,
-            beat: TickSchedule::AfterInterval,
-        },
-    ),
-    dispellable_debuff(
-        199,
-        "modifier_item_devastator_reduce_magic_resistance",
-        EffectPolicy {
-            stack: StackPolicy::Replace,
-            count: Count::None,
-            clock: Clock::Timed,
-            illusions: Inherit::No,
-            breaks: BreakPolicy::GateTrigger,
-            resist: Resist::Scaled,
-            immunity: ImmunityPolicy::AsInflictor,
-            beat: TickSchedule::AfterInterval,
-        },
-    ),
+    EffectDef {
+        retired: true,
+        ..buff(
+            198,
+            "modifier_item_devastator_slow",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            199,
+            "modifier_item_devastator_reduce_magic_resistance",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
     dispellable_debuff(
         200,
         "modifier_item_hydras_breath_poison",
@@ -3175,22 +3191,23 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         },
     )
     .with_stat(crate::item_stats::spirit_vessel_damage),
-    fleeting(
-        222,
-        "modifier_item_holy_locket_buff",
-        EffectPolicy {
-            stack: StackPolicy::Replace,
-            count: Count::None,
-            clock: Clock::Aura {
-                linger: dotaoss_proto::Ticks::new(15),
+    EffectDef {
+        retired: true,
+        ..buff(
+            222,
+            "modifier_item_holy_locket_buff",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
             },
-            illusions: Inherit::No,
-            breaks: BreakPolicy::GateTrigger,
-            resist: Resist::Scaled,
-            immunity: ImmunityPolicy::AsInflictor,
-            beat: TickSchedule::AfterInterval,
-        },
-    ),
+        )
+    },
     dispellable_debuff(
         223,
         "modifier_item_phylactery_slow",
@@ -3250,20 +3267,23 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         },
     )
     .with_caster_sight(200, true),
-    fleeting(
-        227,
-        "modifier_item_consecrated_wraps_barrier",
-        EffectPolicy {
-            stack: StackPolicy::Replace,
-            count: Count::None,
-            clock: Clock::Timed,
-            illusions: Inherit::No,
-            breaks: BreakPolicy::GateTrigger,
-            resist: Resist::Scaled,
-            immunity: ImmunityPolicy::AsInflictor,
-            beat: TickSchedule::AfterInterval,
-        },
-    ),
+    EffectDef {
+        retired: true,
+        ..buff(
+            227,
+            "modifier_item_consecrated_wraps_barrier",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
     // The split: the caster leaves the world for a moment, stunned, and comes back among its images.
     buff(
         228,
@@ -3332,20 +3352,23 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         },
     )
     .with_stat(crate::item_stats::dominated),
-    dispellable_debuff(
-        232,
-        "modifier_meteor_hammer_burn",
-        EffectPolicy {
-            stack: StackPolicy::Replace,
-            count: Count::None,
-            clock: Clock::Timed,
-            illusions: Inherit::No,
-            breaks: BreakPolicy::GateTrigger,
-            resist: Resist::Scaled,
-            immunity: ImmunityPolicy::AsInflictor,
-            beat: TickSchedule::AfterInterval,
-        },
-    ),
+    EffectDef {
+        retired: true,
+        ..buff(
+            232,
+            "modifier_meteor_hammer_burn",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
     fleeting(
         233,
         "modifier_item_mjollnir_static",
@@ -3477,14 +3500,14 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     )
     .with_stat(crate::item_stats::balmhook_protection),
     EffectDef {
-        kept_through_death: true,
+        retired: true,
         ..buff(
             1042,
             "modifier_royale_with_cheese",
             EffectPolicy {
                 stack: StackPolicy::Replace,
                 count: Count::None,
-                clock: Clock::Timed,
+                clock: Clock::Unverified,
                 illusions: Inherit::No,
                 breaks: BreakPolicy::GateTrigger,
                 resist: Resist::Scaled,
@@ -3564,23 +3587,6 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             beat: TickSchedule::AfterInterval,
         },
     ),
-    EffectDef {
-        kept_through_death: true,
-        ..debuff(
-            1048,
-            "modifier_silencer_brain_drain_permanent_debuff",
-            EffectPolicy {
-                stack: StackPolicy::Replace,
-                count: Count::None,
-                clock: Clock::Unverified,
-                illusions: Inherit::Yes,
-                breaks: BreakPolicy::GateTrigger,
-                resist: Resist::Scaled,
-                immunity: ImmunityPolicy::AsInflictor,
-                beat: TickSchedule::AfterInterval,
-            },
-        )
-    },
     gathered(
         1049,
         "modifier_ringmaster_dark_carnival_souvenirs",
@@ -3904,20 +3910,23 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         },
     )
     .with_stat(crate::neutral_stats::necronomicon_archer_aura),
-    fleeting(
-        1071,
-        "modifier_item_mana_draught_regeneration",
-        EffectPolicy {
-            stack: StackPolicy::Replace,
-            count: Count::None,
-            clock: Clock::Timed,
-            illusions: Inherit::No,
-            breaks: BreakPolicy::GateTrigger,
-            resist: Resist::Scaled,
-            immunity: ImmunityPolicy::AsInflictor,
-            beat: TickSchedule::AfterInterval,
-        },
-    ),
+    EffectDef {
+        retired: true,
+        ..buff(
+            1071,
+            "modifier_item_mana_draught_regeneration",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
     buff(
         1072,
         "modifier_harpy_scout_take_off",
@@ -4219,6 +4228,996 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             beat: TickSchedule::AfterInterval,
         },
     ),
+    EffectDef {
+        retired: true,
+        ..buff(
+            169,
+            "modifier_witchdoctor_voodoo_switcheroo",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            246,
+            "modifier_necrolyte_reapers_scythe_kill_counter",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            248,
+            "modifier_necrolyte_death_seeker",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            283,
+            "modifier_slark_essence_shift_buff",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            358,
+            "modifier_mars_dauntless",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            359,
+            "modifier_mars_arena_of_blood_regen",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            398,
+            "modifier_undying_tombstone_zombie_modifier",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            418,
+            "modifier_chaos_knight_armageddon_speed",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            446,
+            "modifier_drow_ranger_glacier_hilltop_buff",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            447,
+            "modifier_drow_ranger_trueshot_aura",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            475,
+            "modifier_tusk_ice_shards_slow",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            531,
+            "modifier_centaur_work_horse",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            532,
+            "modifier_centaur_cart",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            544,
+            "modifier_leshrac_greater_lightning_storm",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            545,
+            "modifier_leshrac_greater_lightning_storm_debuff",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            549,
+            "modifier_bristleback_bristleback_active",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            564,
+            "modifier_alchemist_scepter_synth",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            599,
+            "modifier_disruptor_thunder_strike_slow",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            610,
+            "modifier_hoodwink_boomerang_mark",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            639,
+            "modifier_pugna_decrepify_ally",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            663,
+            "modifier_shredder_reactive_armor_stack",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            675,
+            "modifier_silencer_brain_drain_loss",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            688,
+            "modifier_winter_wyvern_eldwurms_edda",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            723,
+            "modifier_rattletrap_overclocking_debuff",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            726,
+            "modifier_rattletrap_armor_power_chainmail",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            785,
+            "modifier_void_spirit_resonant_pulse_silence",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            817,
+            "modifier_grimstroke_dark_portrait_buff",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            834,
+            "modifier_troll_warlord_fervor_stacks",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            838,
+            "modifier_phantom_lancer_doppelwalk_phase",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            849,
+            "modifier_naga_siren_mirror_image_invuln",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            901,
+            "modifier_keeper_of_the_light_will_o_wisp_beacon",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            904,
+            "modifier_elder_titan_ancestral_spirit_immunity",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            952,
+            "modifier_earth_spirit_stone_caller_buff",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            965,
+            "modifier_earth_spirit_petrify_enemy",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            982,
+            "modifier_kez_sai_stance",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            983,
+            "modifier_kez_switch_weapons_katana_bonus",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            984,
+            "modifier_kez_switch_weapons_sai_bonus",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            986,
+            "modifier_kez_grappling_claw_debuff",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            987,
+            "modifier_kez_kazurai_katana_bleed",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            988,
+            "modifier_kez_raptor_dance",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            1006,
+            "modifier_arc_warden_magnetic_field",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            1030,
+            "modifier_brewmaster_liquid_courage",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    EffectDef {
+        retired: true,
+        ..buff(
+            1034,
+            "modifier_brewmaster_fire_phase",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Unverified,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    buff(
+        EffectId::RING_OF_BASILIUS_AURA.0,
+        "modifier_item_ring_of_basilius_effect",
+        EffectPolicy {
+            stack: StackPolicy::Replace,
+            count: Count::None,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
+            illusions: Inherit::No,
+            breaks: BreakPolicy::GateTrigger,
+            resist: Resist::Scaled,
+            immunity: ImmunityPolicy::AsInflictor,
+            beat: TickSchedule::AfterInterval,
+        },
+    ),
+    buff(
+        EffectId::ASSAULT_POSITIVE_ARMOR.0,
+        "modifier_item_assault_positive",
+        EffectPolicy {
+            stack: StackPolicy::Replace,
+            count: Count::None,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
+            illusions: Inherit::No,
+            breaks: BreakPolicy::GateTrigger,
+            resist: Resist::Scaled,
+            immunity: ImmunityPolicy::AsInflictor,
+            beat: TickSchedule::AfterInterval,
+        },
+    )
+    .with_stat(crate::item_stats::assault_positive_armor),
+    dispellable_debuff(
+        EffectId::ORB_OF_CORROSION_DEBUFF.0,
+        "modifier_orb_of_corrosion_debuff",
+        EffectPolicy {
+            stack: StackPolicy::Replace,
+            count: Count::None,
+            clock: Clock::Timed,
+            illusions: Inherit::No,
+            breaks: BreakPolicy::GateTrigger,
+            resist: Resist::Scaled,
+            immunity: ImmunityPolicy::AsInflictor,
+            beat: TickSchedule::AfterInterval,
+        },
+    ),
+    dispellable_debuff(
+        EffectId::DEVASTATOR_MAGIC_RESIST.0,
+        "modifier_devastator_debuff",
+        EffectPolicy {
+            stack: StackPolicy::Replace,
+            count: Count::None,
+            clock: Clock::Timed,
+            illusions: Inherit::No,
+            breaks: BreakPolicy::GateTrigger,
+            resist: Resist::Scaled,
+            immunity: ImmunityPolicy::AsInflictor,
+            beat: TickSchedule::AfterInterval,
+        },
+    ),
+    fleeting(
+        EffectId::HOLY_LOCKET_BUFF.0,
+        "modifier_holy_locket_active_buff",
+        EffectPolicy {
+            stack: StackPolicy::Replace,
+            count: Count::None,
+            clock: Clock::Aura {
+                linger: dotaoss_proto::Ticks::new(15),
+            },
+            illusions: Inherit::No,
+            breaks: BreakPolicy::GateTrigger,
+            resist: Resist::Scaled,
+            immunity: ImmunityPolicy::AsInflictor,
+            beat: TickSchedule::AfterInterval,
+        },
+    ),
+    fleeting(
+        EffectId::CONSECRATED_WRAPS_BARRIER.0,
+        "modifier_item_consecrated_wraps_auto_barrier",
+        EffectPolicy {
+            stack: StackPolicy::Replace,
+            count: Count::None,
+            clock: Clock::Timed,
+            illusions: Inherit::No,
+            breaks: BreakPolicy::GateTrigger,
+            resist: Resist::Scaled,
+            immunity: ImmunityPolicy::AsInflictor,
+            beat: TickSchedule::AfterInterval,
+        },
+    ),
+    dispellable_debuff(
+        EffectId::METEOR_HAMMER_BURN.0,
+        "modifier_item_meteor_hammer_burn",
+        EffectPolicy {
+            stack: StackPolicy::Replace,
+            count: Count::None,
+            clock: Clock::Timed,
+            illusions: Inherit::No,
+            breaks: BreakPolicy::GateTrigger,
+            resist: Resist::Scaled,
+            immunity: ImmunityPolicy::AsInflictor,
+            beat: TickSchedule::AfterInterval,
+        },
+    ),
+    EffectDef {
+        kept_through_death: true,
+        ..buff(
+            EffectId::ROYALE_WITH_CHEESE_SHIELD.0,
+            "modifier_item_royale_with_cheese",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Timed,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    },
+    fleeting(
+        EffectId::MANA_DRAUGHT.0,
+        "modifier_mana_draught_regeneration",
+        EffectPolicy {
+            stack: StackPolicy::Replace,
+            count: Count::None,
+            clock: Clock::Timed,
+            illusions: Inherit::No,
+            breaks: BreakPolicy::GateTrigger,
+            resist: Resist::Scaled,
+            immunity: ImmunityPolicy::AsInflictor,
+            beat: TickSchedule::AfterInterval,
+        },
+    ),
+    EffectDef {
+        dynamic_allegiance: true,
+        ..fleeting(
+            EffectId::ETHEREAL_BLADE_ETHEREAL.0,
+            "modifier_item_ethereal_blade_ethereal",
+            EffectPolicy {
+                stack: StackPolicy::Replace,
+                count: Count::None,
+                clock: Clock::Timed,
+                illusions: Inherit::No,
+                breaks: BreakPolicy::GateTrigger,
+                resist: Resist::Scaled,
+                immunity: ImmunityPolicy::AsInflictor,
+                beat: TickSchedule::AfterInterval,
+            },
+        )
+    }
+    .with_stat(crate::item_stats::ghost_form),
+    gathered(
+        EffectId::FORAGERS_NUTS_CONSUMED.0,
+        "modifier_item_foragers_nuts_consumed",
+        EffectPolicy {
+            stack: StackPolicy::Multiple,
+            count: Count::Stacks { most: u16::MAX },
+            clock: Clock::Endless,
+            illusions: Inherit::No,
+            breaks: BreakPolicy::GateTrigger,
+            resist: Resist::Scaled,
+            immunity: ImmunityPolicy::AsInflictor,
+            beat: TickSchedule::AfterInterval,
+        },
+    )
+    .with_stat(crate::item_stats::foragers_stats),
+    buff(
+        EffectId::BERSERKERS_SABATONS_ACTIVE.0,
+        "modifier_item_berserkers_sabatons_active",
+        EffectPolicy {
+            stack: StackPolicy::Replace,
+            count: Count::None,
+            clock: Clock::Endless,
+            illusions: Inherit::Yes,
+            breaks: BreakPolicy::GateTrigger,
+            resist: Resist::Scaled,
+            immunity: ImmunityPolicy::AsInflictor,
+            beat: TickSchedule::AfterInterval,
+        },
+    )
+    .with_stat(crate::item_stats::unholy_strength),
+    fleeting(
+        EffectId::POLLIWOG_CHARM_BUFF.0,
+        "modifier_item_polliwog_charm_buff",
+        EffectPolicy {
+            stack: StackPolicy::Replace,
+            count: Count::None,
+            clock: Clock::Timed,
+            illusions: Inherit::No,
+            breaks: BreakPolicy::GateTrigger,
+            resist: Resist::Scaled,
+            immunity: ImmunityPolicy::AsInflictor,
+            beat: TickSchedule::AfterInterval,
+        },
+    ),
+    dispellable_debuff(
+        EffectId::HARPOON_SLOW.0,
+        "modifier_item_harpoon_slow",
+        EffectPolicy {
+            stack: StackPolicy::Replace,
+            count: Count::None,
+            clock: Clock::Timed,
+            illusions: Inherit::No,
+            breaks: BreakPolicy::GateTrigger,
+            resist: Resist::Scaled,
+            immunity: ImmunityPolicy::AsInflictor,
+            beat: TickSchedule::AfterInterval,
+        },
+    )
+    .with_stat(crate::item_stats::echo_sabre_slow),
+    dispellable_debuff(
+        EffectId::FALLEN_SKY_BURN.0,
+        "modifier_item_fallen_sky_burn",
+        EffectPolicy {
+            stack: StackPolicy::Replace,
+            count: Count::None,
+            clock: Clock::Timed,
+            illusions: Inherit::No,
+            breaks: BreakPolicy::GateTrigger,
+            resist: Resist::Scaled,
+            immunity: ImmunityPolicy::AsInflictor,
+            beat: TickSchedule::AfterInterval,
+        },
+    ),
+    buff(
+        EffectId::MINOTAUR_HORN_IMMUNE.0,
+        "modifier_minotaur_horn_immune",
+        EffectPolicy {
+            stack: StackPolicy::Replace,
+            count: Count::None,
+            clock: Clock::Timed,
+            illusions: Inherit::No,
+            breaks: BreakPolicy::GateTrigger,
+            resist: Resist::Fixed,
+            immunity: ImmunityPolicy::AsInflictor,
+            beat: TickSchedule::AfterInterval,
+        },
+    )
+    .with_states(StateRow::always(
+        State::DEBUFF_IMMUNE.union(State::MAGIC_IMMUNE),
+    )),
+    debuff(
+        EffectId::SILVER_EDGE_DEBUFF.0,
+        "modifier_silver_edge_debuff",
+        EffectPolicy {
+            stack: StackPolicy::Replace,
+            count: Count::None,
+            clock: Clock::Timed,
+            illusions: Inherit::No,
+            breaks: BreakPolicy::GateTrigger,
+            resist: Resist::Scaled,
+            immunity: ImmunityPolicy::AsInflictor,
+            beat: TickSchedule::AfterInterval,
+        },
+    )
+    .with_states(StateRow::always(State::BROKEN)),
 ];
 
 const fn hero_effect_count() -> usize {

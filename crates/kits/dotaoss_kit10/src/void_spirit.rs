@@ -726,7 +726,7 @@ impl World {
                 victim,
                 Modifier::new(
                     ModifierKind::Marker {
-                        effect: EffectId::RESONANT_PULSE_SILENCE,
+                        effect: EffectId::SILENCED,
                     },
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::RESONANT_PULSE)),

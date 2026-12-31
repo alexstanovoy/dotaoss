@@ -157,14 +157,9 @@ fn slots<'a>(unit: &str, block: &'a Kv) -> Result<Vec<&'a str>, String> {
     Ok(listed)
 }
 
-/// A replacement ability can share a script key with the old spell. Keep distinct catalogue keys.
+/// Keep the script key as the canonical catalogue identity.
 fn ability_identity(script_key: &str) -> &str {
-    match script_key {
-        "kobold_disarm" => "bota_kobold_steal_weapon",
-        "warpine_raider_seed_shot" => "bota_odobenus_snowball_shot",
-        "black_dragon_fireball" => "bota_black_dragon_searing_swoop",
-        _ => script_key,
-    }
+    script_key
 }
 
 /// Whether `key` names one of a unit's ability slots.
@@ -744,7 +739,9 @@ pub const ABILITY_POLICY: Policy = Policy {
         ("AbilityDamage", Fate::Read),
         ("AbilityManaCost", Fate::Read),
         ("IsBreakable", Fate::Read),
-        ("MaxLevel", Fate::Read),
+        // Scripts say `MaxLevel 1` even on 4-level neutral abilities; `ability_neutral.rs`
+        // models the 4-level timed neutral upgrade progression directly.
+        ("MaxLevel", Fate::LeftOut(Reason::ModelledElsewhere)),
         ("AbilityCastAnimation", Fate::Read),
         ("AbilityBehavior", Fate::Read),
         (

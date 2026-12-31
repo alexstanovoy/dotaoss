@@ -131,7 +131,7 @@ pub const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }),
-    dispellable_debuff(EffectId::HOODWINK_BOOMERANG_MARK.0, "modifier_hoodwink_boomerang_mark", crate::EffectPolicy {
+    dispellable_debuff(EffectId::HOODWINK_BOOMERANG_MARK.0, "modifier_hoodwink_hunters_mark", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,

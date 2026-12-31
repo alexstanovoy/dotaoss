@@ -44,28 +44,11 @@ struct Told {
 /// None once it is spent.
 pub(crate) fn barrier_beside(effect: EffectId, modifier: &LiveModifier) -> Option<EffectId> {
     match effect {
-        EffectId::RAID_BOSS_BUFF if modifier.armor > Some(0) => Some(EffectId::RAID_BOSS_BARRIER),
         EffectId::BULLDOZE if modifier.fade_time.map(points) > Some(0) => {
             Some(EffectId::BULLDOZE_BARRIER)
         }
-        EffectId::MARCI_BODYGUARDED
-            if modifier.damage.unwrap_or(0).max(0)
-                < marci_bodyguard_whole(modifier.ability_level) =>
-        {
-            Some(EffectId::MARCI_BODYGUARD_BARRIER)
-        }
         _ => None,
     }
-}
-
-/// Full shared barrier capacity of Marci's Bodyguard at `ability_level` (including Edda rank 5).
-fn marci_bodyguard_whole(ability_level: i32) -> i32 {
-    use dotaoss_core::heroes::marci::data::MARCI_BODYGUARD_V as BODYGUARD;
-    let rank = usize::try_from(ability_level.max(1) - 1).unwrap_or(0);
-    let thousandths = dotaoss_core::edda_value(BODYGUARD.shared_barrier.ranks(), rank, |r| {
-        i64::from(BODYGUARD.shared_barrier.at(r).0)
-    });
-    i32::try_from(thousandths / 1_000).unwrap_or(i32::MAX)
 }
 
 impl Worn<'_> {
@@ -537,7 +520,7 @@ pub(crate) mod tests {
         assert_eq!(left(effect, taken(4, 287)), Some((13, 300)));
         assert_eq!(left(effect, taken(1, 21)), Some((99, 120)));
         let shared = worn(&taken(1, 21)).barrier(effect).expect("a barrier");
-        assert_eq!(shared.effect, Some(EffectId::MARCI_BODYGUARD_BARRIER));
+        assert_eq!(shared.effect, Some(EffectId::MARCI_BODYGUARDED));
     }
 
     #[test]
@@ -553,7 +536,7 @@ pub(crate) mod tests {
             .expect("a barrier");
         assert_eq!((barrier.remaining, barrier.maximum), (47, 91));
         assert_eq!(barrier.kind, Physical);
-        assert_eq!(barrier.effect, Some(EffectId::RAID_BOSS_BARRIER));
+        assert_eq!(barrier.effect, Some(EffectId::RAID_BOSS_BUFF));
         assert_eq!(
             barrier.inflictor,
             Some(Inflictor::Ability(AbilityId::RAID_BOSS))

@@ -16,7 +16,6 @@ fn told(s: &TestServer, seat: SeatHandle) -> Vec<&'static str> {
 }
 
 #[test]
-#[ignore = "pv3 RED: the two debuffs of Parasma are told under names no tooltip has: live Dota 7029 shows modifier_item_witch_blade_slow and modifier_devastator_debuff, dotaoss modifier_item_devastator_reduce_magic_resistance and modifier_item_devastator_slow"]
 fn the_debuffs_of_parasma_go_by_the_names_their_tooltips_have() {
     let (mut s, [lina, sven]) = TestServer::arena([
         Seat::rad(HeroId::LINA).item("item_devastator"),

@@ -16,7 +16,6 @@ fn told(s: &TestServer, seat: SeatHandle) -> Vec<&'static str> {
 }
 
 #[test]
-#[ignore = "pv3 RED: the stun of Overwhelm is told under a name no tooltip has: live Dota 7029 shows modifier_bashed, dotaoss modifier_abyssal_blade_stun"]
 fn overwhelm_is_told_as_the_bash_it_is() {
     let (mut s, [axe, sven]) = TestServer::arena([
         Seat::rad(HeroId::AXE).item("item_abyssal_blade"),

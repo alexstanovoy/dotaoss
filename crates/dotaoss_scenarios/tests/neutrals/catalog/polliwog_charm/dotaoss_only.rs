@@ -4,8 +4,6 @@
 use dotaoss_scenarios::helpers::prelude::*;
 
 #[test]
-#[ignore = "pv3 RED: the buff of Polliwog Charm shows as a Healing Salve: live \
-            modifier_item_polliwog_charm_buff, Rust modifier_flask_healing"]
 fn polliwog_charm_buff_is_told_under_its_own_name() {
     let (mut s, [lion, ally, _]) = arena_passive([
         Seat::rad(Hero::LION).neutral(1, "item_polliwog_charm", None),

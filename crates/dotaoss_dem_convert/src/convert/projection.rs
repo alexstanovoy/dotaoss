@@ -720,8 +720,8 @@ fn effect_forced_arc(held: &EffectView) -> Option<ForcedView> {
         EffectId::POUNCE => (AbilityId::POUNCE, dotaoss_core::POUNCE_FORCED_HEIGHT, 15),
         EffectId::ENCHANT_TOTEM_LEAP => (
             AbilityId::ENCHANT_TOTEM,
-            rules::ENCHANT_TOTEM_SCEPTER_HEIGHT,
-            24,
+            dotaoss_core::ENCHANT_TOTEM_FORCED_HEIGHT,
+            dotaoss_core::ENCHANT_TOTEM_LEAP_TOTAL_TICKS,
         ),
         EffectId::MARCI_DISPOSE_MOTION => (
             AbilityId::MARCI_DISPOSE,

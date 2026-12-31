@@ -54,8 +54,7 @@ pub fn undying_bite(laying: &Laying<'_>) -> EffectStat {
     })
 }
 
-/// A Tombstone zombie's Deathlust: the slow its blows lay on one stack, and the haste it takes
-/// from a victim low on health, by the rank of Tombstone. Dota's script holds neither.
+/// A Tombstone zombie's Deathstrike slow on its victim (per stack).
 pub fn tombstone_zombie_deathlust(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(match laying.form::<DeathlustForm>() {
         DeathlustForm::Chill => StatDelta {
@@ -67,6 +66,15 @@ pub fn tombstone_zombie_deathlust(laying: &Laying<'_>) -> EffectStat {
             attack_speed: [50, 60, 70, 80][laying.rank.min(3)],
             ..StatDelta::ZERO
         },
+    })
+}
+
+/// A Tombstone zombie's own Deathlust frenzy haste when its victim is below 40% HP.
+pub fn tombstone_zombie_haste(laying: &Laying<'_>) -> EffectStat {
+    EffectStat::of(StatDelta {
+        move_speed_bp: percent_to_bp([35, 40, 45, 50][laying.rank.min(3)]),
+        attack_speed: [50, 60, 70, 80][laying.rank.min(3)],
+        ..StatDelta::ZERO
     })
 }
 

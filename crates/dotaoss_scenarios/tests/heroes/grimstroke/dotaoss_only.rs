@@ -19,8 +19,6 @@ fn ink_swell_reach_follows_its_rank() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dark Portrait puts an invented effect name on its illusion: live Dota 7029 \
-            uses modifier_grimstroke_scepter_buff, dotaoss uses modifier_grimstroke_dark_portrait_buff"]
 fn dark_portrait_illusion_buff_goes_by_its_dota_name() {
     let (mut s, [grim, foe]) = duel(
         Seat::rad(Hero::GRIMSTROKE).level(18).scepter(),

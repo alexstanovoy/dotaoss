@@ -126,7 +126,7 @@ fn earth_spirit_enemy_enchant_remnant_reveals_invisible_target() {
     demo.dire_hero.pos = (200.0, 0.0);
     demo.dire_hero.state64 = S2_INVISIBLE | S2_STUNNED | S2_DISARMED | S2_INVULNERABLE;
 
-    let mod_cls = demo.add_modifier_name("modifier_earth_spirit_petrify_enemy");
+    let mod_cls = demo.add_modifier_name("modifier_earthspirit_petrify");
     let mut debuff = ModSpec::new(Handle::new(11, 1).raw(), 0, mod_cls);
     debuff.caster_handle = Some(Handle::new(10, 1).raw());
     debuff.creation_time = 99.0;

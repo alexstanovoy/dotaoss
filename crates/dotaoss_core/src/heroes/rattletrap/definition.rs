@@ -121,7 +121,7 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }),
-    debuff(EffectId::OVERCLOCKING_DEBUFF.0, "modifier_rattletrap_overclocking_debuff", crate::EffectPolicy {
+    debuff(EffectId::OVERCLOCKING_DEBUFF.0, "modifier_rattletrap_overheated", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,
@@ -151,7 +151,7 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_states(crate::StateRow::always(crate::State::PHASED)),
-    gathered(EffectId::ARMOR_POWER_CHAINMAIL.0, "modifier_rattletrap_armor_power_chainmail", crate::EffectPolicy {
+    gathered(EffectId::ARMOR_POWER_CHAINMAIL.0, "modifier_rattletrap_junk_mail", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::Stacks { most: u16::MAX },
     clock: crate::Clock::Endless,

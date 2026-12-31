@@ -109,7 +109,7 @@ const EFFECTS: &[EffectDef] = &[
     beat: crate::TickSchedule::AfterInterval,
 })
 }.with_stat(stats::ancestral_spirit_buff),
-    buff(EffectId::ANCESTRAL_SPIRIT_IMMUNITY.0, "modifier_elder_titan_ancestral_spirit_immunity", crate::EffectPolicy {
+    buff(EffectId::ANCESTRAL_SPIRIT_IMMUNITY.0, "modifier_elder_titan_echo_stomp_magic_immune", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,

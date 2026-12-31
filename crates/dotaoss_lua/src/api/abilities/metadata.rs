@@ -450,9 +450,13 @@ fn item_toggle_state(state: &State, identity: Identity) -> bool {
     match def.effect {
         dotaoss_core::UseSpec::UnholyToggle => state.unit(unit).is_some_and(|u| {
             u.effects.iter().any(|e| {
-                e.id == dotaoss_proto::EffectId::UNHOLY_STRENGTH
-                    && e.inflictor
-                        .is_none_or(|inf| inf == dotaoss_proto::Inflictor::Item(id))
+                matches!(
+                    e.id,
+                    dotaoss_proto::EffectId::UNHOLY_STRENGTH
+                        | dotaoss_proto::EffectId::BERSERKERS_SABATONS_ACTIVE
+                ) && e
+                    .inflictor
+                    .is_none_or(|inf| inf == dotaoss_proto::Inflictor::Item(id))
             })
         }),
         dotaoss_core::UseSpec::RapierToggle => item.level >= 2,

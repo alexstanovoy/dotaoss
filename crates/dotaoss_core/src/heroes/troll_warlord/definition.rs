@@ -92,7 +92,7 @@ pub const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::whirling_axes_blind),
-    buff(EffectId::FERVOR_STACKS.0, "modifier_troll_warlord_fervor_stacks", crate::EffectPolicy {
+    buff(EffectId::FERVOR_STACKS.0, "modifier_troll_warlord_fervor", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::Stacks { most: u16::MAX },
     clock: crate::Clock::Endless,

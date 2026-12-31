@@ -336,12 +336,12 @@ fn parasma_magic_resist_cut_applies_even_on_cooldown() {
     .build();
     let mr0 = s.view(foe).magic_resist;
     s.hero(sf).attack(foe).until_hit().hold();
-    s.expect_effect(foe, EffectId::DEVASTATOR_SLOW);
+    s.expect_effect(foe, EffectId::WITCH_BLADE_SLOW);
     s.advance(4.2.s());
-    s.expect_no_effect(foe, EffectId::DEVASTATOR_SLOW);
+    s.expect_no_effect(foe, EffectId::WITCH_BLADE_SLOW);
     assert!(s.view(sf).item_cooldown("item_devastator") > 1.s());
     s.hero(sf).attack(foe).until_hit().hold();
-    s.expect_no_effect(foe, EffectId::DEVASTATOR_SLOW);
+    s.expect_no_effect(foe, EffectId::WITCH_BLADE_SLOW);
     s.expect_effect(foe, EffectId::DEVASTATOR_MAGIC_RESIST);
     assert!(s.view(foe).magic_resist < mr0);
 }

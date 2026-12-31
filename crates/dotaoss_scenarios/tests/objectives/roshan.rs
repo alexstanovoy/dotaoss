@@ -1179,7 +1179,10 @@ fn roshans_bash_is_a_conditional_physical_attack_bonus_blocked_once_and_disabled
     s.advance(400.ms());
     s.hero(rad).attack(Target::Unit(rosh_id));
     s.wait_until(3.s(), "Silver Edge breaks Roshan", |s| {
-        rosh(s).effects.iter().any(|e| e.id == EffectId::BROKEN)
+        rosh(s)
+            .effects
+            .iter()
+            .any(|e| e.id == EffectId::SILVER_EDGE_DEBUFF)
     });
     s.hero(rad).stop();
     s.wait_for_effect_end(rad, EffectId::BASHED, 2.s());

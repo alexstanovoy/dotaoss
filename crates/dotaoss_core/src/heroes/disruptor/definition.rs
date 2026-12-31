@@ -53,7 +53,7 @@ pub const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_caster_sight(260, false),
-    dispellable_debuff(EffectId::THUNDER_STRIKE_SLOW.0, "modifier_disruptor_thunder_strike_slow", crate::EffectPolicy {
+    dispellable_debuff(EffectId::THUNDER_STRIKE_SLOW.0, "modifier_disruptor_thunderstrike_slow", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,

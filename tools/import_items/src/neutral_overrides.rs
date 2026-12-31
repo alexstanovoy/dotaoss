@@ -240,59 +240,18 @@ pub struct Retired {
 }
 
 /// Every retired ability.
-pub const RETIRED: &[Retired] = &[
-    Retired {
-        ability: "berserker_troll_break",
-        behavior: "PASSIVE",
-        values: &[
-            ("MaxLevel", "1"),
-            ("AbilityCooldown", "10 9 8 6"),
-            ("IsBreakable", "1"),
-            ("duration", "3"),
-        ],
-        evidence: "Dota 7.41f, the script row of berserker_troll_break, a passive that breaks \
+pub const RETIRED: &[Retired] = &[Retired {
+    ability: "berserker_troll_break",
+    behavior: "PASSIVE",
+    values: &[
+        ("AbilityCooldown", "10 9 8 6"),
+        ("IsBreakable", "1"),
+        ("duration", "3"),
+    ],
+    evidence: "Dota 7.41f, the script row of berserker_troll_break, a passive that breaks \
                    the target of an attack; Dota 7.42 removed it from the Hill Troll Berserker \
                    (\"Removed Break Ability\") and reused the key for another ability",
-    },
-    Retired {
-        ability: "kobold_disarm",
-        behavior: "PASSIVE",
-        values: &[
-            ("MaxLevel", "1"),
-            ("IsBreakable", "1"),
-            ("AbilityCooldown", "9"),
-            ("duration", "3 3.5 4 5"),
-            ("hits", "3"),
-        ],
-        evidence: "Dota 7.41f, the script row of kobold_disarm, a passive that disarms on the \
-                   third blow (its `hits` is Liquipedia's Kobold Soldier article, read 2026-10-18: the \
-                   row holds none); Dota 7.42 reworked the ability into a cast and kept the key",
-    },
-    Retired {
-        ability: "warpine_raider_seed_shot",
-        behavior: "UNIT_TARGET",
-        values: &[
-            ("AbilityManaCost", "100"),
-            ("AbilityCooldown", "15"),
-            ("AbilityCastRange", "575"),
-            ("AbilityCastPoint", "0.2"),
-            ("AbilityCastBackswing", "0"),
-        ],
-        evidence: "Seed Shot's former cast timing and cost. Snowball Shot uses a separate identity.",
-    },
-    Retired {
-        ability: "black_dragon_fireball",
-        behavior: "POINT",
-        values: &[
-            ("AbilityManaCost", "200"),
-            ("AbilityCooldown", "15"),
-            ("AbilityCastRange", "1000"),
-            ("AbilityCastPoint", "0.3"),
-            ("AbilityCastBackswing", "1.1"),
-        ],
-        evidence: "Fireball's former cast timing and cost. Searing Swoop uses a separate identity.",
-    },
-];
+}];
 
 /// Every ability override.
 pub const ABILITY_NUMBERS: &[AbilityNumber] = &[
@@ -707,7 +666,7 @@ mod tests {
         );
         assert_eq!(super::IGNORED.len(), 1, "IGNORED count drifted");
         assert_eq!(super::UNIT_NUMBERS.len(), 6, "UNIT_NUMBERS count drifted");
-        assert_eq!(super::RETIRED.len(), 4, "RETIRED count drifted");
+        assert_eq!(super::RETIRED.len(), 1, "RETIRED count drifted");
         assert_eq!(
             super::ABILITY_NUMBERS.len(),
             41,

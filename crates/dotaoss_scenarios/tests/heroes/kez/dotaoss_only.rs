@@ -20,7 +20,6 @@ fn grappling_claw_reach_grows_with_its_rank() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Kez stance and flutter swap buffs use invented modifier keys (live: modifier_kez_sai, modifier_kez_switch_weapons_flutter_katana, modifier_kez_switch_weapons_flutter_sai; dotaoss: modifier_kez_sai_stance, modifier_kez_switch_weapons_katana_bonus, modifier_kez_switch_weapons_sai_bonus)"]
 fn kez_switch_weapons_flutter_modifiers_have_the_names_of_dota() {
     let (mut s, [kez, _]) = TestServer::arena([
         Seat::rad(HeroId::KEZ).level(6),
@@ -47,7 +46,6 @@ fn kez_switch_weapons_flutter_modifiers_have_the_names_of_dota() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Grappling Claw slow and Kazurai Katana bleed use invented modifier keys (live: modifier_kez_grappling_claw_slow, modifier_kez_katana_bleed; dotaoss: modifier_kez_grappling_claw_debuff, modifier_kez_kazurai_katana_bleed)"]
 fn kez_grappling_claw_slow_and_kazurai_bleed_have_the_names_of_dota() {
     let (mut s, [kez, foe]) = TestServer::arena([
         Seat::rad(HeroId::KEZ)
@@ -144,7 +142,6 @@ fn kez_shodo_sai_parry_cancel_replaces_shodo_sai_on_the_bar() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Raptor Dance active buff uses an invented modifier key (live: modifier_kez_raptor_dance_immune; dotaoss: modifier_kez_raptor_dance)"]
 fn kez_raptor_dance_buff_has_the_name_of_dota() {
     let (mut s, [kez, _]) = TestServer::arena([
         Seat::rad(HeroId::KEZ).level(18).learn(Ab::RAPTOR_DANCE, 3),

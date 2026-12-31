@@ -1305,16 +1305,6 @@ pub fn stack_policy(kind: ModifierKind, effect: dotaoss_proto::EffectId) -> Stac
 /// Whether two laid item modifiers share one buff slot and replace each other instead of stacking.
 pub fn laid_replaces(had: dotaoss_proto::EffectId, incoming: dotaoss_proto::EffectId) -> bool {
     had == incoming
-        || matches!(
-            (had, incoming),
-            (
-                dotaoss_proto::EffectId::DEVASTATOR_SLOW,
-                dotaoss_proto::EffectId::WITCH_BLADE_SLOW
-            ) | (
-                dotaoss_proto::EffectId::WITCH_BLADE_SLOW,
-                dotaoss_proto::EffectId::DEVASTATOR_SLOW
-            )
-        )
 }
 
 /// Whether putting `fresh` on takes `held` off, driven by declarative [`StackPolicy`]

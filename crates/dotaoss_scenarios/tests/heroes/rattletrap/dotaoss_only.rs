@@ -66,8 +66,6 @@ fn hookshot_reach_follows_its_rank() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the row of eaten Chainmails has a key without a name or tooltip: live \
-            modifier_rattletrap_junk_mail, Rust modifier_rattletrap_armor_power_chainmail"]
 fn eaten_chainmail_is_told_as_junk_mail() {
     let (mut s, [clockwerk, _]) = duel(
         Seat::rad(Hero::RATTLETRAP).item("item_chainmail"),
@@ -87,8 +85,6 @@ fn eaten_chainmail_is_told_as_junk_mail() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the slow after Overclocking has a key without a name or tooltip: live \
-            modifier_rattletrap_overheated, Rust modifier_rattletrap_overclocking_debuff"]
 fn slow_after_overclocking_is_told_as_overheated() {
     let (mut s, [clockwerk, _]) = duel(
         Seat::rad(Hero::RATTLETRAP).level(18).scepter(),

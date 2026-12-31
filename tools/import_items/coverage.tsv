@@ -473,7 +473,7 @@ neutral_ability	AbilityCooldown	read	35
 neutral_ability	AbilityDamage	read	4
 neutral_ability	AbilityManaCost	read	34
 neutral_ability	IsBreakable	read	28
-neutral_ability	MaxLevel	read	57
+neutral_ability	MaxLevel	left_out:modelled_elsewhere	57
 neutral_ability	AbilityCastAnimation	read	59
 neutral_ability	AbilityBehavior	read	67
 neutral_ability	AbilityCastGestureSlot	left_out:presentation	3

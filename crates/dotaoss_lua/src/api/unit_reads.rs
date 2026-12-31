@@ -1082,9 +1082,9 @@ fn attack_immune(unit: &UnitView) -> bool {
         matches!(
             effect.id,
             EffectId::GHOST_FORM
+                | EffectId::ETHEREAL_BLADE_ETHEREAL
                 | EffectId::NECROPHOS_GHOST_SHROUD
                 | EffectId::PUGNA_DECREPIFY
-                | EffectId::PUGNA_DECREPIFY_ALLY
         )
     });
     if !ethereal || unit.statuses.bits & StatusFlags::MAGIC_IMMUNE != 0 {

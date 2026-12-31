@@ -6,7 +6,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 #[test]
-#[ignore = "pv3 RED: Doppelganger vanish modifier key differs from live Dota 7029 (live: modifier_phantomlancer_dopplewalk_phase; dotaoss: modifier_phantom_lancer_doppelwalk_phase)"]
 fn doppelganger_vanish_has_the_name_of_dota() {
     let (mut s, [pl, _axe]) = TestServer::arena([
         Seat::rad(HeroId::PHANTOM_LANCER)

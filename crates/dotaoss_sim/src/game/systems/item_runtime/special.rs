@@ -725,6 +725,7 @@ impl World {
                 self.put_item_modifier(meteor.caster, item, on, ModifierKind::Stunned, stun_ticks);
             }
             let burn = ModifierKind::MeteorBurn {
+                effect: dotaoss_proto::EffectId::METEOR_HAMMER_BURN,
                 dps,
                 slow_pct,
                 building_pct: burn_pct,

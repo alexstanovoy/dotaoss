@@ -10,7 +10,6 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 /// A client finds the tooltip, the icon and the particles of an effect by its name.
 #[test]
-#[ignore = "pv3 RED: an effect of Berserker's Sabatons goes by a name that Dota gives to an Armlet (live: modifier_item_berserkers_sabatons_active; dotaoss: modifier_item_armlet_unholy_strength)"]
 fn berserkers_sabatons_rage_has_the_name_of_dota() {
     let (mut s, [sven, _]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)
@@ -60,6 +59,6 @@ fn berserkers_sabatons_tells_whether_it_is_switched_on() {
     s.advance(1.s());
     let on = snapshot(&s);
     // Positive control: Unholy Strength toggle activated on Sven.
-    assert!(s.view(sven).has_effect(Ef::UNHOLY_STRENGTH));
+    assert!(s.view(sven).has_effect(Ef::BERSERKERS_SABATONS_ACTIVE));
     assert_ne!(off, on);
 }

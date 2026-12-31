@@ -58,17 +58,12 @@ pub const ABILITY_KEY_ALIASES: &[(&str, &str)] = &[
 /// Unit spells whose Dota 7.42a runtime key reuses a retired spell's name while `dotaoss` holds
 /// the reworked spell under a distinct canonical key.
 pub const RENAMED_UNIT_SPELLS: &[(&str, &str)] = &[
-    ("black_dragon_fireball", "bota_black_dragon_searing_swoop"),
-    ("kobold_disarm", "bota_kobold_steal_weapon"),
-    ("warpine_raider_seed_shot", "bota_odobenus_snowball_shot"),
     // A Psionic Trap springs itself by the button that its owner springs one with.
     ("templar_assassin_self_trap", "templar_assassin_trap"),
 ];
 
 /// Dota runtime modifiers that share an `EffectId`'s name without representing that effect.
 pub const NAMESAKE_MODIFIERS: &[&str] = &[
-    // The passive itself, worn permanently; the server wears the effect only while it holds.
-    "modifier_mars_dauntless",
     // The stack counter; the server wears each stack individually and counts none.
     "modifier_skywrath_mage_shard_bonus_counter",
     // The aura emitter on Chen permanently; the server names the aura buff by this key.
@@ -81,10 +76,6 @@ pub const NAMESAKE_MODIFIERS: &[&str] = &[
 
 /// Source 2 modifier keys whose Dota 7.42a runtime names differ from canonical `EffectId` keys.
 pub const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
-    (
-        "modifier_alchemist_scepter_bonus_damage",
-        "modifier_alchemist_scepter_synth",
-    ),
     (
         "modifier_faceless_void_chronosphere_speed",
         "modifier_faceless_void_chronosphere_selfbuff",
@@ -105,64 +96,22 @@ pub const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
         "modifier_invoker_exort_intrinsic",
         "modifier_invoker_exort_instance",
     ),
-    ("modifier_mars_dauntless_effect", "modifier_mars_dauntless"),
-    (
-        "modifier_item_ring_of_basilius_effect",
-        "modifier_item_ring_of_basilius_aura",
-    ),
     ("modifier_tower_aura_bonus", "modifier_tower_armor_bonus"),
-    (
-        "modifier_orb_of_corrosion_debuff",
-        "modifier_item_orb_of_corrosion_debuff",
-    ),
     (
         "modifier_disperser_movespeed_buff",
         "modifier_item_disperser_movespeed_buff",
     ),
     (
-        "modifier_item_assault_positive",
-        "modifier_item_assault_positive_armor",
-    ),
-    (
         "modifier_item_assault_positive_aura",
-        "modifier_item_assault_positive_armor",
-    ),
-    (
-        "modifier_item_meteor_hammer_burn",
-        "modifier_meteor_hammer_burn",
-    ),
-    (
-        "modifier_holy_locket_active_buff",
-        "modifier_item_holy_locket_buff",
-    ),
-    (
-        "modifier_item_consecrated_wraps_auto_barrier",
-        "modifier_item_consecrated_wraps_barrier",
-    ),
-    (
-        "modifier_witch_doctor_voodoo_switcheroo",
-        "modifier_witchdoctor_voodoo_switcheroo",
+        "modifier_item_assault_positive",
     ),
     (
         "modifier_vengefulspirit_hybrid_special",
         "modifier_vengefulspirit_hybrid_xp_earn",
     ),
     (
-        "modifier_item_ethereal_blade_ethereal",
-        "modifier_ghost_state",
-    ),
-    ("modifier_silver_edge_debuff", "modifier_break"),
-    (
         "modifier_necrophos_death_seeker_ethereal",
-        "modifier_necrolyte_death_seeker",
-    ),
-    (
-        "modifier_phantomlancer_dopplewalk_phase",
-        "modifier_phantom_lancer_doppelwalk_phase",
-    ),
-    (
-        "modifier_disruptor_thunderstrike_slow",
-        "modifier_disruptor_thunder_strike_slow",
+        "modifier_death_seeker_out_of_world",
     ),
     (
         "modifier_chen_divine_favor_armor_buff",
@@ -171,7 +120,7 @@ pub const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
     ("modifier_chen_hand_of_god_hot", "modifier_chen_hand_of_god"),
     (
         "modifier_drow_ranger_trueshot",
-        "modifier_drow_ranger_trueshot_aura",
+        "modifier_drow_ranger_marksmanship_aura_bonus",
     ),
     (
         "modifier_earthshaker_fissure_shard",
@@ -181,24 +130,12 @@ pub const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
         "modifier_earthshaker_slugger_intrinsic",
         "modifier_earthshaker_slugger",
     ),
-    (
-        "modifier_elder_titan_echo_stomp_magic_immune",
-        "modifier_elder_titan_ancestral_spirit_immunity",
-    ),
-    (
-        "modifier_minotaur_horn_immune",
-        "modifier_black_king_bar_immune",
-    ),
     ("modifier_invoker_cold_snap_freeze", "modifier_stunned"),
     ("modifier_pangolier_swashbuckle_stunned", "modifier_stunned"),
     ("modifier_dark_troll_warlord_ensnare", "modifier_rooted"),
     (
         "modifier_dawnbreaker_solar_guardian_landing_stun",
         "modifier_dawnbreaker_solar_guardian_disable",
-    ),
-    (
-        "modifier_bristleback_active_conical_quill_spray",
-        "modifier_bristleback_bristleback_active",
     ),
     (
         "modifier_chen_divine_favor",
@@ -213,33 +150,8 @@ pub const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
         "modifier_enchantress_enchant",
     ),
     (
-        "modifier_keeper_of_the_light_will_o_wisp_aura",
-        "modifier_keeper_of_the_light_will_o_wisp_beacon",
-    ),
-    (
-        "modifier_leshrac_decrepify_aura",
-        "modifier_leshrac_greater_lightning_storm",
-    ),
-    (
-        "modifier_item_royale_with_cheese",
-        "modifier_royale_with_cheese",
-    ),
-    ("modifier_item_harpoon_slow", "modifier_echo_sabre_debuff"),
-    (
-        "modifier_item_fallen_sky_burn",
-        "modifier_meteor_hammer_burn",
-    ),
-    (
-        "modifier_item_polliwog_charm_buff",
-        "modifier_flask_healing",
-    ),
-    (
         "modifier_templar_assassin_inner_peace_passive",
         "modifier_templar_assassin_inner_peace",
-    ),
-    (
-        "modifier_item_eldwurms_edda",
-        "modifier_winter_wyvern_eldwurms_edda",
     ),
     (
         "modifier_innate_riki_backstab",
@@ -263,49 +175,12 @@ pub const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
         "modifier_orb_of_frost_debuff",
     ),
     (
-        "modifier_brewmaster_primal_split_fire_phase",
-        "modifier_brewmaster_fire_phase",
-    ),
-    (
         "modifier_brewmaster_drunken_brawler_passive",
         "modifier_brewmaster_drunken_brawler",
     ),
     (
-        "modifier_brewmaster_liquid_courage_passive",
-        "modifier_brewmaster_liquid_courage",
-    ),
-    (
-        "modifier_arc_warden_magnetic_field_evasion",
-        "modifier_arc_warden_magnetic_field",
-    ),
-    (
-        "modifier_arc_warden_magnetic_field_attack_speed",
-        "modifier_arc_warden_magnetic_field",
-    ),
-    (
-        "modifier_earth_spirit_stone_caller_innate",
-        "modifier_earth_spirit_stone_caller_buff",
-    ),
-    (
         "modifier_kez_echo_slash_slow",
         "modifier_kez_echo_slash_tag_slow",
-    ),
-    (
-        "modifier_kez_grappling_claw_slow",
-        "modifier_kez_grappling_claw_debuff",
-    ),
-    (
-        "modifier_kez_katana_bleed",
-        "modifier_kez_kazurai_katana_bleed",
-    ),
-    (
-        "modifier_kez_raptor_dance_immune",
-        "modifier_kez_raptor_dance",
-    ),
-    ("modifier_kez_sai", "modifier_kez_sai_stance"),
-    (
-        "modifier_kez_switch_weapons_flutter_katana",
-        "modifier_kez_switch_weapons_katana_bonus",
     ),
     (
         "modifier_lycan_summon_wolves_invisibility",
@@ -341,18 +216,6 @@ pub const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
     ),
     ("modifier_fear", "modifier_nevermore_requiem_fear"),
     (
-        "modifier_troll_warlord_fervor",
-        "modifier_troll_warlord_fervor_stacks",
-    ),
-    (
-        "modifier_kez_switch_weapons_flutter_sai",
-        "modifier_kez_switch_weapons_sai_bonus",
-    ),
-    (
-        "modifier_chaos_knight_armageddon",
-        "modifier_chaos_knight_armageddon_speed",
-    ),
-    (
         "modifier_visage_gravekeepers_cloak_secondary",
         "modifier_visage_gravekeepers_cloak_aura",
     ),
@@ -370,11 +233,7 @@ pub const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
     ),
     (
         "modifier_undying_tombstone_zombie_deathstrike_slow",
-        "modifier_undying_tombstone_zombie_modifier",
-    ),
-    (
-        "modifier_undying_tombstone_zombie_deathlust",
-        "modifier_undying_tombstone_zombie_modifier",
+        "modifier_undying_tombstone_zombie_deathstrike_slow_counter",
     ),
     ("modifier_undying_bite_zombie", "modifier_undying_bite"),
     (
@@ -394,44 +253,8 @@ pub const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
         "modifier_tiny_grow_land_slow",
     ),
     (
-        "modifier_hoodwink_hunters_mark",
-        "modifier_hoodwink_boomerang_mark",
-    ),
-    (
-        "modifier_naga_siren_mirror_image",
-        "modifier_naga_siren_mirror_image_invuln",
-    ),
-    (
-        "modifier_drow_ranger_glacier_hilltop",
-        "modifier_drow_ranger_glacier_hilltop_buff",
-    ),
-    (
-        "modifier_grimstroke_scepter_buff",
-        "modifier_grimstroke_dark_portrait_buff",
-    ),
-    (
         "modifier_earth_spirit_magnetize_hero_self_buff",
         "modifier_earth_spirit_magnetize_self",
-    ),
-    (
-        "modifier_mars_arena_of_blood_buff",
-        "modifier_mars_arena_of_blood_regen",
-    ),
-    (
-        "modifier_mana_draught_regeneration",
-        "modifier_item_mana_draught_regeneration",
-    ),
-    (
-        "modifier_item_berserkers_sabatons_active",
-        "modifier_item_armlet_unholy_strength",
-    ),
-    (
-        "modifier_devastator_debuff",
-        "modifier_item_devastator_reduce_magic_resistance",
-    ),
-    (
-        "modifier_leshrac_decrepify",
-        "modifier_leshrac_greater_lightning_storm_debuff",
     ),
 ];
 

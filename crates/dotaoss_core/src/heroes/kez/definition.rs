@@ -103,7 +103,7 @@ pub const HERO_DEF: HeroDef = HeroDef {
 const EFFECTS: &[EffectDef] = &[
     EffectDef {
     kept_through_death: true,
-    ..buff(EffectId::KEZ_SAI_STANCE.0, "modifier_kez_sai_stance", crate::EffectPolicy {
+    ..buff(EffectId::KEZ_SAI_STANCE.0, "modifier_kez_sai", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Endless,
@@ -114,7 +114,7 @@ const EFFECTS: &[EffectDef] = &[
     beat: crate::TickSchedule::AfterInterval,
 })
 },
-    buff(EffectId::KEZ_KATANA_SWAP.0, "modifier_kez_switch_weapons_katana_bonus", crate::EffectPolicy {
+    buff(EffectId::KEZ_KATANA_SWAP.0, "modifier_kez_switch_weapons_flutter_katana", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Endless,
@@ -124,7 +124,7 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::katana_swap),
-    buff(EffectId::KEZ_SAI_SWAP.0, "modifier_kez_switch_weapons_sai_bonus", crate::EffectPolicy {
+    buff(EffectId::KEZ_SAI_SWAP.0, "modifier_kez_switch_weapons_flutter_sai", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,
@@ -154,7 +154,7 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::echo_slash_slow),
-    dispellable_debuff(EffectId::GRAPPLING_CLAW_SLOW.0, "modifier_kez_grappling_claw_debuff", crate::EffectPolicy {
+    dispellable_debuff(EffectId::GRAPPLING_CLAW_SLOW.0, "modifier_kez_grappling_claw_slow", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,
@@ -164,7 +164,7 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::grappling_claw_slow),
-    dispellable_debuff(EffectId::KAZURAI_BLEED.0, "modifier_kez_kazurai_katana_bleed", crate::EffectPolicy {
+    dispellable_debuff(EffectId::KAZURAI_BLEED.0, "modifier_kez_katana_bleed", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::Stacks { most: u16::MAX },
     clock: crate::Clock::Timed,
@@ -174,7 +174,7 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }),
-    buff(EffectId::RAPTOR_DANCE.0, "modifier_kez_raptor_dance", crate::EffectPolicy {
+    buff(EffectId::RAPTOR_DANCE.0, "modifier_kez_raptor_dance_immune", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,

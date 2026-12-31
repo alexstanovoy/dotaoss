@@ -2007,35 +2007,181 @@ def _format_entry_key(entry: tuple[str, str]) -> str:
     return f"{ns} {ident}".strip()
 
 
+_IDS_FULL_RE = re.compile(r"^([a-z_]+)\s+(\d+)\s+(live|retired)\s+(\S+)$")
+_RUST_NAME_RE = re.compile(r"^(hero|ability|item|effect)\s+(\S+)(?:\s+(\S+))?$")
+
+
+def _collect_diff_retirements(
+    diff_text: str,
+) -> tuple[
+    dict[str, set[tuple[str, str, str]]],
+    set[tuple[str, str]],
+    dict[str, set[tuple[str, str]]],
+]:
+    """Identifies lawful `live -> retired` transitions in `ids.txt` and matching `rust-names.txt`
+    cleanups/rebindings in a unified diff."""
+    ids_del: dict[str, set[tuple[str, str, str]]] = {}
+    ids_add: dict[str, set[tuple[str, str, str]]] = {}
+    rn_del: dict[str, dict[tuple[str, str], str]] = {}
+    rn_add: dict[str, dict[tuple[str, str], str]] = {}
+    cur_file = ""
+    for line in diff_text.splitlines():
+        if line.startswith("+++ b/"):
+            cur_file = line[len("+++ b/") :].strip()
+            continue
+        if line.startswith("--- ") or line.startswith("@@ ") or line.startswith("diff --git "):
+            continue
+        if cur_file.endswith("ids.txt"):
+            m = _IDS_FULL_RE.match(line[1:].strip()) if line[:1] in ("-", "+") else None
+            if m and line.startswith("-") and m.group(3) == "live":
+                ids_del.setdefault(cur_file, set()).add((m.group(1), m.group(2), m.group(4)))
+            elif m and line.startswith("+") and m.group(3) == "retired":
+                ids_add.setdefault(cur_file, set()).add((m.group(1), m.group(2), m.group(4)))
+        elif cur_file.endswith("rust-names.txt") and line[:1] in ("-", "+"):
+            mr = _RUST_NAME_RE.match(line[1:].strip())
+            if mr and mr.group(2) not in ("strip", "keep", "before"):
+                target = rn_del if line.startswith("-") else rn_add
+                target.setdefault(cur_file, {})[(mr.group(1), mr.group(2))] = mr.group(3) or ""
+
+    lawful_retirements: dict[str, set[tuple[str, str, str]]] = {}
+    retired_keys: set[tuple[str, str]] = set()
+    retired_spaces: set[str] = set()
+    for path, dels in ids_del.items():
+        paired = dels & ids_add.get(path, set())
+        if paired:
+            lawful_retirements[path] = paired
+            for sp, _, key in paired:
+                retired_keys.add((sp, key))
+                retired_spaces.add(sp)
+
+    rebound_names: dict[str, set[tuple[str, str]]] = {}
+    for path, dels in rn_del.items():
+        adds = rn_add.get(path, {})
+        live_removed_symbols: dict[str, set[str]] = {}
+        for (sp, key), old_sym in dels.items():
+            if (sp, key) not in retired_keys and old_sym and old_sym != "-":
+                live_removed_symbols.setdefault(sp, set()).add(old_sym)
+        allowed: set[tuple[str, str]] = set()
+        for pair, old_sym in dels.items():
+            sp = pair[0]
+            new_sym = adds.get(pair)
+            if (
+                new_sym is not None
+                and sp in retired_spaces
+                and new_sym != old_sym
+                and new_sym not in live_removed_symbols.get(sp, set())
+            ):
+                allowed.add(pair)
+        if allowed:
+            rebound_names[path] = allowed
+    return lawful_retirements, retired_keys, rebound_names
+
+
+def _validate_ids_added_key(
+    cur_file: str,
+    added: str,
+    retired_keys: set[tuple[str, str]],
+    existing_keys: set[tuple[str, str]],
+    seen_keys: set[tuple[str, str]],
+) -> str | None:
+    m = _IDS_FULL_RE.match(added)
+    if not m:
+        return None
+    space, key = m.group(1), m.group(4)
+    pair = (space, key)
+    if pair in retired_keys:
+        return f"{cur_file}: renumbered key {space} {key} (retired and re-added under a new id)"
+    if pair in existing_keys:
+        return f"{cur_file}: appended key {space} {key} already exists in base registry"
+    if pair in seen_keys:
+        return f"{cur_file}: duplicate appended key {space} {key}"
+    seen_keys.add(pair)
+    return None
+
+
 def check_append_only_diff(
     diff_text: str,
     *,
     claimed_ids: set[tuple[str, str]] | set[str] | None = None,
     existing_ids_by_file: dict[str, set[tuple[str, str]] | set[str]] | None = None,
+    existing_keys_by_file: dict[str, set[tuple[str, str]]] | None = None,
 ) -> list[str]:
     """Validates a unified diff on append-only registry files.
 
-    Rejects any deleted/modified lines (`-` lines outside `---` header), rejects duplicate
-    namespaced IDs within the appended lines or colliding with `existing_ids_by_file` (keyed by
-    `(kind, id)` in `ids.txt` and `(field|variant|element:<Type>, n)` in `wire.txt`), and verifies
+    Rejects deleted/modified lines (`-` lines outside `---` header) except lawful `live -> retired`
+    transitions on identical `(space, id, key)` rows in `ids.txt` and corresponding retired-key
+    removals or non-swapping rebindings in `rust-names.txt`. Rejects duplicate/renumbered keys and
+    duplicate namespaced IDs within appended lines or colliding with the base registry, and verifies
     every appended entry is present in `claimed_ids` when provided.
-
-    Post-freeze rules for `wire.txt`:
-    - Existing structs, tuple structs, and struct/tuple variants are frozen: adding a `field` or
-      `element` line to any owner that already has fields/elements in the base registry is refused.
-      (New types and fields belonging to a brand-new enum variant are allowed.)
-    - Existing enums may grow strictly by trailing variant index (`max_existing + 1`, then `+ 2`,
-      ...); inserting an out-of-order or gapped variant index is refused.
     """
     problems: list[str] = []
     cur_file = ""
     seen_added_by_file: dict[str, set[tuple[str, str]]] = {}
+    seen_keys_by_file: dict[str, set[tuple[str, str]]] = {}
     norm_claims = _normalize_id_set(claimed_ids) if claimed_ids is not None else None
     norm_existing = (
         {k: _normalize_id_set(v) for k, v in existing_ids_by_file.items()}
         if existing_ids_by_file
         else {}
     )
+    existing_keys = existing_keys_by_file or {}
+    lawful_retirements, retired_keys, rebound_names = _collect_diff_retirements(diff_text)
+    frozen_wire_owners, wire_variant_max = _wire_base_limits(norm_existing)
+
+    for line in diff_text.splitlines():
+        if line.startswith("+++ b/"):
+            cur_file = line[len("+++ b/") :].strip()
+            continue
+        if line.startswith("--- ") or line.startswith("@@ ") or line.startswith("diff --git "):
+            continue
+        if line.startswith("-"):
+            removed = line[1:].strip()
+            if cur_file.endswith("ids.txt"):
+                m = _IDS_FULL_RE.match(removed)
+                if m and m.group(3) == "live" and (m.group(1), m.group(2), m.group(4)) in lawful_retirements.get(cur_file, set()):
+                    continue
+            elif cur_file.endswith("rust-names.txt"):
+                mr = _RUST_NAME_RE.match(removed)
+                if mr and mr.group(2) not in ("strip", "keep", "before"):
+                    pair = (mr.group(1), mr.group(2))
+                    if pair in retired_keys or pair in rebound_names.get(cur_file, set()):
+                        continue
+            problems.append(f"{cur_file}: non-append deletion or edit: {line[1:]!r}")
+        elif line.startswith("+"):
+            added = line[1:].strip()
+            if not added or added.startswith("#"):
+                continue
+            if cur_file.endswith("ids.txt"):
+                m = _IDS_FULL_RE.match(added)
+                if m and m.group(3) == "retired" and (m.group(1), m.group(2), m.group(4)) in lawful_retirements.get(cur_file, set()):
+                    continue
+                key_err = _validate_ids_added_key(
+                    cur_file,
+                    added,
+                    retired_keys,
+                    existing_keys.get(cur_file, set()),
+                    seen_keys_by_file.setdefault(cur_file, set()),
+                )
+                if key_err is not None:
+                    problems.append(key_err)
+            entry = parse_registry_entry_id(cur_file, added)
+            if entry is not None:
+                _check_appended_entry(
+                    cur_file,
+                    entry,
+                    seen_added_by_file.setdefault(cur_file, set()),
+                    norm_existing.get(cur_file, set()),
+                    frozen_wire_owners.get(cur_file, set()),
+                    wire_variant_max.setdefault(cur_file, {}),
+                    norm_claims,
+                    problems,
+                )
+    return problems
+
+
+def _wire_base_limits(
+    norm_existing: dict[str, set[tuple[str, str]]],
+) -> tuple[dict[str, set[str]], dict[str, dict[str, int]]]:
     frozen_wire_owners: dict[str, set[str]] = {}
     wire_variant_max: dict[str, dict[str, int]] = {}
     for path, entries in norm_existing.items():
@@ -2049,57 +2195,50 @@ def check_append_only_diff(
             elif ns.startswith("variant:") and ident.isdigit():
                 enum_name = ns.split(":", 1)[1]
                 idx = int(ident)
-                prev = vmax.get(enum_name, -1)
-                if idx > prev:
+                if idx > vmax.get(enum_name, -1):
                     vmax[enum_name] = idx
         frozen_wire_owners[path] = owners
         wire_variant_max[path] = vmax
+    return frozen_wire_owners, wire_variant_max
 
-    for line in diff_text.splitlines():
-        if line.startswith("+++ b/"):
-            cur_file = line[len("+++ b/") :].strip()
-            continue
-        if line.startswith("--- ") or line.startswith("@@ ") or line.startswith("diff --git "):
-            continue
-        if line.startswith("-"):
-            problems.append(f"{cur_file}: non-append deletion or edit: {line[1:]!r}")
-        elif line.startswith("+"):
-            added = line[1:].strip()
-            if not added or added.startswith("#"):
-                continue
-            entry = parse_registry_entry_id(cur_file, added)
-            if entry is not None:
-                label = _format_entry_key(entry)
-                seen = seen_added_by_file.setdefault(cur_file, set())
-                existing_set = norm_existing.get(cur_file, set())
-                if entry in seen:
-                    problems.append(f"{cur_file}: duplicate appended id {label}")
-                elif entry in existing_set or ("", entry[1]) in existing_set:
-                    problems.append(f"{cur_file}: appended id {label} already exists in base registry")
-                elif cur_file.endswith("wire.txt"):
-                    ns, ident = entry
-                    if ns.startswith(("field:", "element:")):
-                        owner = ns.split(":", 1)[1]
-                        if owner in frozen_wire_owners.get(cur_file, set()):
-                            problems.append(
-                                f"{cur_file}: frozen struct {owner} cannot add {label} post-freeze"
-                            )
-                    elif ns.startswith("variant:") and ident.isdigit():
-                        enum_name = ns.split(":", 1)[1]
-                        idx = int(ident)
-                        vmax = wire_variant_max.setdefault(cur_file, {})
-                        expected = vmax.get(enum_name, -1) + 1
-                        if idx != expected:
-                            problems.append(
-                                f"{cur_file}: non-trailing enum variant {enum_name} {idx} "
-                                f"(expected {expected})"
-                            )
-                        else:
-                            vmax[enum_name] = idx
-                seen.add(entry)
-                if norm_claims is not None and entry not in norm_claims and ("", entry[1]) not in norm_claims:
-                    problems.append(f"{cur_file}: appended id {label} is not in claims")
-    return problems
+
+def _check_appended_entry(
+    cur_file: str,
+    entry: tuple[str, str],
+    seen: set[tuple[str, str]],
+    existing_set: set[tuple[str, str]],
+    frozen_owners: set[str],
+    vmax: dict[str, int],
+    norm_claims: set[tuple[str, str]] | None,
+    problems: list[str],
+) -> None:
+    label = _format_entry_key(entry)
+    if entry in seen:
+        problems.append(f"{cur_file}: duplicate appended id {label}")
+    elif entry in existing_set or ("", entry[1]) in existing_set:
+        problems.append(f"{cur_file}: appended id {label} already exists in base registry")
+    elif cur_file.endswith("wire.txt"):
+        ns, ident = entry
+        if ns.startswith(("field:", "element:")):
+            owner = ns.split(":", 1)[1]
+            if owner in frozen_owners:
+                problems.append(
+                    f"{cur_file}: frozen struct {owner} cannot add {label} post-freeze"
+                )
+        elif ns.startswith("variant:") and ident.isdigit():
+            enum_name = ns.split(":", 1)[1]
+            idx = int(ident)
+            expected = vmax.get(enum_name, -1) + 1
+            if idx != expected:
+                problems.append(
+                    f"{cur_file}: non-trailing enum variant {enum_name} {idx} "
+                    f"(expected {expected})"
+                )
+            else:
+                vmax[enum_name] = idx
+    seen.add(entry)
+    if norm_claims is not None and entry not in norm_claims and ("", entry[1]) not in norm_claims:
+        problems.append(f"{cur_file}: appended id {label} is not in claims")
 
 
 def check_wire_freeze(root: Path) -> list[str]:
@@ -2224,6 +2363,7 @@ def _diff_append_only_against(
         return 2, [f"git diff failed against {rev}: {proc.stderr.strip()}"]
 
     existing_ids_by_file: dict[str, set[tuple[str, str]]] = {}
+    existing_keys_by_file: dict[str, set[tuple[str, str]]] = {}
     for rel in files:
         base_show = subprocess.run(
             ["git", "-C", str(root), "show", f"{rev}:{rel}"],
@@ -2233,16 +2373,24 @@ def _diff_append_only_against(
         )
         if base_show.returncode == 0:
             ids: set[tuple[str, str]] = set()
+            keys: set[tuple[str, str]] = set()
             for raw in base_show.stdout.splitlines():
                 entry = parse_registry_entry_id(rel, raw)
                 if entry is not None:
                     ids.add(entry)
+                if rel.endswith("ids.txt"):
+                    m = _IDS_FULL_RE.match(raw.strip())
+                    if m:
+                        keys.add((m.group(1), m.group(4)))
             existing_ids_by_file[rel] = ids
+            if keys:
+                existing_keys_by_file[rel] = keys
 
     return 0, check_append_only_diff(
         proc.stdout,
         claimed_ids=claimed_ids,
         existing_ids_by_file=existing_ids_by_file,
+        existing_keys_by_file=existing_keys_by_file,
     )
 
 

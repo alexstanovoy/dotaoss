@@ -35,7 +35,6 @@ fn essence_shift_is_one_icon_with_a_count_on_its_victim() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the agility Essence Shift gives is not told as the one icon of live Dota 7029: after two hits live tells modifier_slark_essence_shift with a count of 2, dotaoss its rows one by one"]
 fn the_agility_essence_shift_gives_is_one_icon_with_a_count_on_slark() {
     let (mut s, [slark, axe]) = TestServer::arena([
         Seat::rad(HeroId::SLARK).level(12),

@@ -38,12 +38,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
         let wearer = self.intermediate.wearer;
         let transform = self.cx.transform.get(self.entity);
         let in_water = transform.is_some_and(|t| self.cx.in_water(t.pos));
-        if in_water
-            && self.working.effect(EffectId::MENDING).any(|held| {
-                held.inflictor == Some(dotaoss_proto::Inflictor::Item(dotaoss_proto::ItemId(170)))
-            })
-        {
-            let pct = dotaoss_core::item_def(dotaoss_proto::ItemId(170))
+        if in_water && self.working.has(EffectId::POLLIWOG_CHARM_BUFF) {
+            let pct = dotaoss_core::item_def(dotaoss_proto::ItemId::POLLIWOG_CHARM)
                 .map_or(10, |def| def.value_int("water_movespeed"));
             self.sums.pace.change(pct);
         }

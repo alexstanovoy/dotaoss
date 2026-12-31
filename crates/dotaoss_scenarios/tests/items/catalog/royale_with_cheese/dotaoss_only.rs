@@ -10,7 +10,6 @@ use dotaoss_testkit::{Seat, TestServer, item};
 
 /// A client finds the tooltip, the icon and the particles of an effect by its name.
 #[test]
-#[ignore = "pv3 RED: an effect of Royale with Cheese goes by a name that Dota gives to none (live: modifier_item_royale_with_cheese; dotaoss: modifier_royale_with_cheese)"]
 fn royale_with_cheese_barrier_has_the_name_of_dota() {
     let (mut s, [sven, _]) = TestServer::arena([
         Seat::rad(HeroId::SVEN).item("item_royale_with_cheese"),

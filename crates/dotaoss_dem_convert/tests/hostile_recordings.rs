@@ -307,7 +307,7 @@ fn stacks_slows_and_times_at_their_ends_do_not_overflow() {
         "modifier_shadow_demon_purge_slow",
         "modifier_templar_assassin_trap_slow",
         "modifier_faceless_void_time_dilation_slow",
-        "modifier_rattletrap_armor_power_chainmail",
+        "modifier_rattletrap_junk_mail",
     ] {
         for (case, told) in EXTREMES.into_iter().enumerate() {
             opened(&format!("{name}-{case}"), wearing(&[name], told).build());

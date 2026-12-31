@@ -95,7 +95,6 @@ fn tempest_double_shows_tempest_double_at_level_zero_on_its_bar() {
 /// Live Dota 7.42a (`build 7029`): standing inside Magnetic Field applies both
 /// `modifier_arc_warden_magnetic_field_attack_speed` and `modifier_arc_warden_magnetic_field_evasion`.
 #[test]
-#[ignore = "pv3 RED: Magnetic Field lays one modifier instead of separate attack-speed and evasion modifiers: live 7029 [modifier_arc_warden_magnetic_field_attack_speed, modifier_arc_warden_magnetic_field_evasion], dotaoss [modifier_arc_warden_magnetic_field]"]
 fn magnetic_field_lays_both_attack_speed_and_evasion_modifiers() {
     let (mut s, [aw, _]) = TestServer::arena([
         Seat::rad(HeroId::ARC_WARDEN)

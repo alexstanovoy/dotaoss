@@ -418,6 +418,154 @@ class RedLedgerTests(unittest.TestCase):
             len(ledger.check_append_only_diff(wire_gapped_variant, existing_ids_by_file=base_wire)),
             1,
         )
+
+        # Lawful live -> retired transition in ids.txt + matching rust-names.txt cleanup PASSES.
+        retire_diff = (
+            "diff --git a/crates/dotaoss_proto/registry/ids.txt b/crates/dotaoss_proto/registry/ids.txt\n"
+            "--- a/crates/dotaoss_proto/registry/ids.txt\n"
+            "+++ b/crates/dotaoss_proto/registry/ids.txt\n"
+            "@@ -10,1 +10,1 @@\n"
+            "-effect 128 live modifier_wrong_name\n"
+            "+effect 128 retired modifier_wrong_name\n"
+            "@@ -100,0 +100,1 @@\n"
+            "+effect 129 live modifier_right_name\n"
+            "diff --git a/crates/dotaoss_proto/registry/rust-names.txt b/crates/dotaoss_proto/registry/rust-names.txt\n"
+            "--- a/crates/dotaoss_proto/registry/rust-names.txt\n"
+            "+++ b/crates/dotaoss_proto/registry/rust-names.txt\n"
+            "@@ -50,1 +50,0 @@\n"
+            "-effect modifier_wrong_name OLD_CONST\n"
+            "@@ -90,0 +90,1 @@\n"
+            "+effect modifier_right_name OLD_CONST\n"
+        )
+        self.assertEqual(
+            ledger.check_append_only_diff(retire_diff, existing_ids_by_file=base_ids),
+            [],
+        )
+        # Renaming a key in place or un-retiring (retired -> live) FAILS.
+        in_place_rename = (
+            "diff --git a/crates/dotaoss_proto/registry/ids.txt b/crates/dotaoss_proto/registry/ids.txt\n"
+            "--- a/crates/dotaoss_proto/registry/ids.txt\n"
+            "+++ b/crates/dotaoss_proto/registry/ids.txt\n"
+            "@@ -10,1 +10,1 @@\n"
+            "-effect 128 live modifier_wrong_name\n"
+            "+effect 128 live modifier_right_name\n"
+        )
+        self.assertGreater(
+            len(ledger.check_append_only_diff(in_place_rename, existing_ids_by_file=base_ids)),
+            0,
+        )
+        unretire_diff = (
+            "diff --git a/crates/dotaoss_proto/registry/ids.txt b/crates/dotaoss_proto/registry/ids.txt\n"
+            "--- a/crates/dotaoss_proto/registry/ids.txt\n"
+            "+++ b/crates/dotaoss_proto/registry/ids.txt\n"
+            "@@ -10,1 +10,1 @@\n"
+            "-effect 128 retired modifier_wrong_name\n"
+            "+effect 128 live modifier_wrong_name\n"
+        )
+        self.assertGreater(
+            len(ledger.check_append_only_diff(unretire_diff, existing_ids_by_file=base_ids)),
+            0,
+        )
+        # Retiring an ID and re-adding the same key live under a new number (renumbering) FAILS.
+        renumber_diff = (
+            "diff --git a/crates/dotaoss_proto/registry/ids.txt b/crates/dotaoss_proto/registry/ids.txt\n"
+            "--- a/crates/dotaoss_proto/registry/ids.txt\n"
+            "+++ b/crates/dotaoss_proto/registry/ids.txt\n"
+            "@@ -10,1 +10,1 @@\n"
+            "-ability 19 live kobold_disarm\n"
+            "+ability 19 retired kobold_disarm\n"
+            "@@ -200,0 +200,1 @@\n"
+            "+ability 943 live kobold_disarm\n"
+        )
+        renumber_probs = ledger.check_append_only_diff(
+            renumber_diff, existing_ids_by_file=base_ids
+        )
+        self.assertTrue(
+            any("renumbered key ability kobold_disarm" in p for p in renumber_probs),
+            f"expected renumbered-key error, got {renumber_probs!r}",
+        )
+        # Adding a key that already exists in base ids.txt under a new number also FAILS.
+        dup_base_key_diff = (
+            "diff --git a/crates/dotaoss_proto/registry/ids.txt b/crates/dotaoss_proto/registry/ids.txt\n"
+            "--- a/crates/dotaoss_proto/registry/ids.txt\n"
+            "+++ b/crates/dotaoss_proto/registry/ids.txt\n"
+            "@@ -200,0 +200,1 @@\n"
+            "+ability 943 live kobold_disarm\n"
+        )
+        self.assertTrue(
+            ledger.check_append_only_diff(
+                dup_base_key_diff,
+                existing_ids_by_file=base_ids,
+                existing_keys_by_file={
+                    "crates/dotaoss_proto/registry/ids.txt": {("ability", "kobold_disarm")}
+                },
+            )
+        )
+        # Swapping Rust names of two live effects/abilities/items FAILS (with or without retirements).
+        for space, k1, k2 in [
+            ("effect", "modifier_a", "modifier_b"),
+            ("ability", "ability_a", "ability_b"),
+            ("item", "item_a", "item_b"),
+        ]:
+            swap_diff = (
+                "diff --git a/crates/dotaoss_proto/registry/rust-names.txt "
+                "b/crates/dotaoss_proto/registry/rust-names.txt\n"
+                "--- a/crates/dotaoss_proto/registry/rust-names.txt\n"
+                "+++ b/crates/dotaoss_proto/registry/rust-names.txt\n"
+                "@@ -10,2 +10,2 @@\n"
+                f"-{space} {k1} FOO\n"
+                f"-{space} {k2} BAR\n"
+                f"+{space} {k1} BAR\n"
+                f"+{space} {k2} FOO\n"
+            )
+            self.assertGreaterEqual(
+                len(ledger.check_append_only_diff(swap_diff, existing_ids_by_file=base_ids)),
+                2,
+                f"expected swap failure for {space}",
+            )
+            swap_with_unrelated_retire = (
+                "diff --git a/crates/dotaoss_proto/registry/ids.txt "
+                "b/crates/dotaoss_proto/registry/ids.txt\n"
+                "--- a/crates/dotaoss_proto/registry/ids.txt\n"
+                "+++ b/crates/dotaoss_proto/registry/ids.txt\n"
+                "@@ -5,1 +5,1 @@\n"
+                f"-{space} 999 live unrelated_old\n"
+                f"+{space} 999 retired unrelated_old\n"
+                + swap_diff
+            )
+            self.assertGreaterEqual(
+                len(
+                    ledger.check_append_only_diff(
+                        swap_with_unrelated_retire, existing_ids_by_file=base_ids
+                    )
+                ),
+                2,
+                f"expected swap failure with unrelated retirement for {space}",
+            )
+        # Rebinding a live key to a symbol freed by a retired key in the same diff PASSES.
+        lawful_rebind_diff = (
+            "diff --git a/crates/dotaoss_proto/registry/ids.txt b/crates/dotaoss_proto/registry/ids.txt\n"
+            "--- a/crates/dotaoss_proto/registry/ids.txt\n"
+            "+++ b/crates/dotaoss_proto/registry/ids.txt\n"
+            "@@ -10,1 +10,1 @@\n"
+            "-effect 447 live modifier_drow_ranger_trueshot_aura\n"
+            "+effect 447 retired modifier_drow_ranger_trueshot_aura\n"
+            "@@ -200,0 +200,1 @@\n"
+            "+effect 1135 live modifier_drow_ranger_marksmanship\n"
+            "diff --git a/crates/dotaoss_proto/registry/rust-names.txt b/crates/dotaoss_proto/registry/rust-names.txt\n"
+            "--- a/crates/dotaoss_proto/registry/rust-names.txt\n"
+            "+++ b/crates/dotaoss_proto/registry/rust-names.txt\n"
+            "@@ -50,2 +50,1 @@\n"
+            "-effect modifier_drow_ranger_trueshot_aura PRECISION_AURA_BUFF\n"
+            "-effect modifier_drow_ranger_marksmanship_aura_bonus MARKSMANSHIP_ACTIVE\n"
+            "+effect modifier_drow_ranger_marksmanship_aura_bonus PRECISION_AURA_BUFF\n"
+            "@@ -90,0 +90,1 @@\n"
+            "+effect modifier_drow_ranger_marksmanship MARKSMANSHIP_ACTIVE\n"
+        )
+        self.assertEqual(
+            ledger.check_append_only_diff(lawful_rebind_diff, existing_ids_by_file=base_ids),
+            [],
+        )
         wire_dup = wire_ok_diff + "+field AbilityView 13 clash: bool\n"
         self.assertEqual(
             len(ledger.check_append_only_diff(wire_dup, existing_ids_by_file=base_wire)),

@@ -55,7 +55,6 @@ fn the_reach_told_of_thunder_strike_grows_with_an_aether_lens() {
 /// Live Dota 7029 lays `modifier_disruptor_thunderstrike_slow` (no underscore between `thunder`
 /// and `strike`) on each Thunder Strike hit.
 #[test]
-#[ignore = "pv3 RED: Thunder Strike's slow modifier uses a misspelled key: live modifier_disruptor_thunderstrike_slow, dotaoss modifier_disruptor_thunder_strike_slow"]
 fn thunder_strike_slow_has_the_name_of_dota() {
     let (mut s, [disruptor, sven]) = TestServer::arena([
         Seat::rad(HeroId::DISRUPTOR)

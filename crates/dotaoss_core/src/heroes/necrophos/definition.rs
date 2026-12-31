@@ -57,7 +57,7 @@ pub const HERO: HeroEntry = HeroEntry {
     beat: crate::TickSchedule::AfterInterval,
 })
 },
-        gathered(246, "modifier_necrolyte_reapers_scythe_kill_counter", crate::EffectPolicy {
+        gathered(dotaoss_proto::EffectId::NECROPHOS_REAPERS_SCYTHE_KILL_COUNTER.0, "modifier_necrolyte_reapers_scythe_respawn_time", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::Stacks { most: u16::MAX },
     clock: crate::Clock::Endless,
@@ -77,7 +77,7 @@ pub const HERO: HeroEntry = HeroEntry {
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::sadist_counter),
-        buff(248, "modifier_necrolyte_death_seeker", crate::EffectPolicy {
+        buff(dotaoss_proto::EffectId::NECROPHOS_DEATH_SEEKER_HIDE.0, "modifier_death_seeker_out_of_world", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Endless,

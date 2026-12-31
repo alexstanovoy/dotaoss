@@ -403,7 +403,13 @@ pub fn ghost_form(laying: &Laying<'_>) -> EffectStat {
         _ => item
             .modifiers
             .iter()
-            .find_map(|m| (m.effect == EffectId::GHOST_FORM).then_some(m.ethereal_pct?))
+            .find_map(|m| {
+                matches!(
+                    m.effect,
+                    EffectId::GHOST_FORM | EffectId::ETHEREAL_BLADE_ETHEREAL
+                )
+                .then_some(m.ethereal_pct?)
+            })
             .unwrap_or(0),
     };
     EffectStat::of(StatDelta {
@@ -617,9 +623,7 @@ fn fold_item_buff(stat: &mut EffectStat, buff: &Buff, level: u8) {
 
 fn on_attack_template_stat(attack: OnAttack, effect: EffectId) -> Option<EffectStat> {
     let bp_per_pct = percent_to_bp(1);
-    if attack.effect == effect
-        || (effect == EffectId::WITCH_BLADE_SLOW && attack.effect == EffectId::DEVASTATOR_SLOW)
-    {
+    if attack.effect == effect {
         let stat = EffectStat {
             delta: StatDelta {
                 move_speed_bp: percent_to_bp(-stat_points(attack.slow_pct)),
@@ -686,8 +690,8 @@ mod tests {
         let points = (stats.primary.first().int() * 10) as i16;
         let laying = laid_by(ItemId::FORAGERS_STATS)
             .with_wearer_attributes(Attributes::ZERO, Some(Attribute::Agility));
-        let delta = effect_stat(EffectId::FORAGERS_KIT, &laying)
-            .expect("the kit has a table")
+        let delta = effect_stat(EffectId::FORAGERS_NUTS_CONSUMED, &laying)
+            .expect("the nuts have a table")
             .delta;
         assert_eq!(
             (delta.str_tenths, delta.agi_tenths, delta.int_tenths),
@@ -701,9 +705,12 @@ mod tests {
             .and_then(|def| def.foraged_stats)
             .expect("Forager's Stats gives stats");
         let share = (stats.universal.first().0 / 100) as i16;
-        let delta = effect_stat(EffectId::FORAGERS_KIT, &laid_by(ItemId::FORAGERS_STATS))
-            .expect("the kit has a table")
-            .delta;
+        let delta = effect_stat(
+            EffectId::FORAGERS_NUTS_CONSUMED,
+            &laid_by(ItemId::FORAGERS_STATS),
+        )
+        .expect("the nuts have a table")
+        .delta;
         assert_eq!(
             (delta.str_tenths, delta.agi_tenths, delta.int_tenths),
             (share, share, share)

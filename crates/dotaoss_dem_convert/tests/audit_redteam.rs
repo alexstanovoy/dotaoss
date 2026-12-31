@@ -2713,8 +2713,8 @@ fn red_effective_controls_covers_bramble_black_hole_fear_break_and_piercing_taun
     let se_eff = abaddon
         .effects
         .iter()
-        .find(|e| e.id == EffectId::BROKEN)
-        .expect("modifier_silver_edge_debuff must project as EffectId::BROKEN");
+        .find(|e| e.id == EffectId::SILVER_EDGE_DEBUFF)
+        .expect("modifier_silver_edge_debuff must project as EffectId::SILVER_EDGE_DEBUFF");
     assert_eq!(
         se_eff.effective_controls & StatusFlags::BROKEN,
         StatusFlags::BROKEN,

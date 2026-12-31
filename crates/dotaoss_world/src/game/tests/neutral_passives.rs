@@ -110,54 +110,6 @@ fn two_equal_auras_on_one_unit_name_the_later_bearer_whatever_the_ticks_coin() {
 }
 
 #[test]
-fn a_neutral_with_the_7_41f_steal_weapon_disarms_on_the_third_blow_then_waits_nine_seconds() {
-    let mut world = day();
-    let hero = passive_hero(&mut world, at(0));
-    let soldier = awake(&mut world, NeutralKind::Kobold, at(100));
-    give(&mut world, soldier, NeutralAbility::StealWeapon);
-    world.settle();
-    let mut landed = 0;
-    let mut disarmed_at = None;
-    for _ in 0..600 {
-        landed += blows(&mut world, 1, soldier, hero).len();
-        if world.disarmed(hero) {
-            disarmed_at = Some(world.tick);
-            break;
-        }
-    }
-    let first = disarmed_at.expect("the soldier disarmed the hero");
-    assert_eq!(landed, 3, "on the third blow, not before");
-    // A disarmed hero cannot begin a swing, though it is told to.
-    let health = hp(&world, soldier);
-    world.set_order(
-        hero,
-        UnitOrder::Attack {
-            target: soldier,
-            last_seen: at(100),
-        },
-    );
-    run(&mut world, 60);
-    assert!(world.disarmed(hero));
-    assert_eq!(
-        hp(&world, soldier),
-        health,
-        "it does not swing while disarmed"
-    );
-    // Three more blows inside the wait disarm nobody.
-    let mut again = 0;
-    while world.tick < first + rules::TICKS_PER_SECOND * 9 - 1 {
-        world.step();
-        again += usize::from(world.disarmed(hero) && world.tick > first + 100);
-    }
-    assert_eq!(again, 0, "off its wait the soldier counts and does nothing");
-    run(&mut world, 200);
-    assert!(
-        world.tick - first >= rules::TICKS_PER_SECOND * 9,
-        "the second disarm needs the wait to have run out"
-    );
-}
-
-#[test]
 fn a_breaking_blow_breaks_for_three_seconds_and_waits_ten() {
     let mut world = day();
     let hero = passive_hero(&mut world, at(0));

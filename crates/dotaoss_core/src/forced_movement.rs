@@ -11,6 +11,12 @@ use crate::{Act, NeutralAbility, Spell, clamp_to_map, heroes, isqrt64, rules};
 pub const CYCLONE_FORCED_HEIGHT: i32 = 250;
 /// Peak visual arc height for Eul's Scepter / Wind Waker / Tornado Cyclone.
 pub const CYCLONE_PEAK_HEIGHT: i32 = dotaoss_data::measured::CYCLONE_FORCED_HEIGHT;
+/// Peak visual arc height for Earthshaker Aghanim's Scepter Enchant Totem leap.
+pub const ENCHANT_TOTEM_FORCED_HEIGHT: i32 =
+    dotaoss_data::measured::ENCHANT_TOTEM_FLIGHT_PEAK.to_int();
+/// Total airborne tick span for Earthshaker Aghanim's Scepter Enchant Totem leap.
+pub const ENCHANT_TOTEM_LEAP_TOTAL_TICKS: u32 = rules::ENCHANT_TOTEM_SCEPTER_LEAP_TICKS
+    + dotaoss_data::measured::ENCHANT_TOTEM_LEAP_EXTRA_TICKS;
 /// Peak visual arc height for Slark Pounce.
 pub const POUNCE_FORCED_HEIGHT: i32 = dotaoss_data::measured::POUNCE_FLIGHT_PEAK.to_int();
 /// Client wire upper bound for Crystal Maiden Crystal Clone hop.

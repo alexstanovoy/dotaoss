@@ -1630,7 +1630,7 @@ fn assault_aura_adds_armor_and_attack_speed_to_lane_creeps() {
     });
     inputs.base_armor_s2 = Some(2.0);
     let aura = StatModifier {
-        name: "modifier_item_assault_positive_armor",
+        name: "modifier_item_assault_positive",
         ..StatModifier::default()
     };
     let stats = compute_derived_stats(inputs, &[aura]);
@@ -3212,7 +3212,7 @@ fn vengeful_spirit_in_centaur_cart_gets_ranged_cart_range_and_melee_skadi_slow()
         ..stub_ability(AbilityId::RETRIBUTION)
     }];
     let cart = StatModifier {
-        name: "modifier_centaur_cart",
+        name: "modifier_centaur_mounted",
         level: 1,
         ..StatModifier::default()
     };

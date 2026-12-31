@@ -119,7 +119,7 @@ const EFFECTS: &[EffectDef] = &[
                         .union(crate::State::MUTED)
                         .union(crate::State::PHASED),
                 ),),
-    buff(EffectId::WILL_O_WISP_BEACON.0, "modifier_keeper_of_the_light_will_o_wisp_beacon", crate::EffectPolicy {
+    buff(EffectId::WILL_O_WISP_BEACON.0, "modifier_keeper_of_the_light_will_o_wisp_aura", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,

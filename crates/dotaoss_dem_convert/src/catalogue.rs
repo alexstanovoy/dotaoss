@@ -117,10 +117,10 @@ pub(crate) fn wears_health_down(effect: EffectId) -> bool {
             | E::CURSE_OF_THE_FOREST
             | E::DARK_SEER_ION_SHELL
             | E::DARK_SEER_SURGE_TRAIL
-            | E::DEVASTATOR_SLOW
             | E::DISMEMBERED
             | E::DOOM
             | E::DUAL_BREATH_BURN
+            | E::FALLEN_SKY_BURN
             | E::FIREBALL_BURN
             | E::FIRESTORM_BURN
             | E::FIRE_SPIRIT_BURN
@@ -329,7 +329,7 @@ mod tests {
             ),
             (
                 "modifier_minotaur_horn_immune",
-                dotaoss_core::ITEM_DEBUFF_IMMUNITY_EFFECT,
+                EffectId::MINOTAUR_HORN_IMMUNE,
             ),
             ("modifier_invoker_cold_snap_freeze", EffectId::STUNNED),
             ("modifier_pangolier_swashbuckle_stunned", EffectId::STUNNED),
@@ -363,12 +363,12 @@ mod tests {
                 "modifier_item_royale_with_cheese",
                 EffectId::ROYALE_WITH_CHEESE_SHIELD,
             ),
-            ("modifier_item_harpoon_slow", EffectId::ECHO_SABRE_SLOW),
+            ("modifier_item_harpoon_slow", EffectId::HARPOON_SLOW),
+            ("modifier_item_fallen_sky_burn", EffectId::FALLEN_SKY_BURN),
             (
-                "modifier_item_fallen_sky_burn",
-                EffectId::METEOR_HAMMER_BURN,
+                "modifier_item_polliwog_charm_buff",
+                EffectId::POLLIWOG_CHARM_BUFF,
             ),
-            ("modifier_item_polliwog_charm_buff", EffectId::MENDING),
         ] {
             assert_eq!(catalogue().effect_by_key(name), Some(effect), "{name}");
         }

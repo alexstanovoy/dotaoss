@@ -74,7 +74,7 @@ fn pugna_legacy_structures_edda_wards_blood_magic_scepter_dual_drain_tp_and_illu
     });
     assert_eq!(s.unit_view(ward).max_hp, 24);
     s.hero(pugna).cast_on(Ab::DECREPIFY, ward).until_cast();
-    assert!(s.unit_view(ward).has_effect(Ef::PUGNA_DECREPIFY_ALLY));
+    assert!(s.unit_view(ward).has_effect(Ef::PUGNA_DECREPIFY));
     assert!(
         dmg_by(&mut s, pugna, foe, Ab::LIFE_DRAIN, |s| {
             s.hero(pugna).cast_on(Ab::LIFE_DRAIN, ward).until_cast();

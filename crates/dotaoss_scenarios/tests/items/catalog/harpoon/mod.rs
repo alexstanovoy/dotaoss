@@ -60,7 +60,7 @@ fn harpoon_recipe_combine_stats_melee_echo_strike_ranged_no_echo_and_backpack() 
     s.hero(tide).attack(foe).until_hit_on(foe);
     s.advance(350.ms());
     s.hero(tide).stop();
-    s.observe(foe).has_effect(Ef::ECHO_SABRE_SLOW).assert_true();
+    s.observe(foe).has_effect(Ef::HARPOON_SLOW).assert_true();
     s.observe(foe).move_speed.assert_eq(fx(100));
     // Two melee strikes (105..=111 raw vs Lion 3 armor -> 0.8475 mult -> 89..=95 each -> 178..=192).
     s.observe_damage_since(m_melee, foe)
@@ -72,9 +72,7 @@ fn harpoon_recipe_combine_stats_melee_echo_strike_ranged_no_echo_and_backpack() 
 
     // Wait past 1.0 s slow expiry -> foe Lion MS returns to 290.
     s.advance(1.2.s());
-    s.observe(foe)
-        .has_effect(Ef::ECHO_SABRE_SLOW)
-        .assert_false();
+    s.observe(foe).has_effect(Ef::HARPOON_SLOW).assert_false();
     s.observe(foe).move_speed.assert_eq(fx(290));
 
     // Ranged Lion carrying Harpoon gets passive stats (+30 STR = 1160 HP, +15 AGI = 5.5 armor, +25 dmg = 76)
@@ -85,9 +83,7 @@ fn harpoon_recipe_combine_stats_melee_echo_strike_ranged_no_echo_and_backpack() 
     s.hero(lion).attack(foe).until_hit_on(foe);
     s.hero(lion).stop();
     s.advance(100.ms());
-    s.observe(foe)
-        .has_effect(Ef::ECHO_SABRE_SLOW)
-        .assert_false();
+    s.observe(foe).has_effect(Ef::HARPOON_SLOW).assert_false();
     s.observe(foe).move_speed.assert_eq(fx(290));
 
     // Backpack & drop remove Harpoon stats; unbackpack restores after 6 s mute.
@@ -244,9 +240,7 @@ fn harpoon_manta_illusion_hit_does_not_echo_strike() {
              x0.8475 for Lion 3 armor = 25.2..=26.8, rounded",
             25..=27,
         ));
-    s.observe(foe)
-        .has_effect(Ef::ECHO_SABRE_SLOW)
-        .assert_false();
+    s.observe(foe).has_effect(Ef::HARPOON_SLOW).assert_false();
 }
 
 #[test]

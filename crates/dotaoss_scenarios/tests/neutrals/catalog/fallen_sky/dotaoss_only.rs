@@ -10,7 +10,6 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east, item};
 
 /// A client finds the tooltip, the icon and the particles of an effect by its name.
 #[test]
-#[ignore = "pv3 RED: an effect of Fallen Sky goes by a name that Dota gives to none (live: modifier_item_fallen_sky_burn; dotaoss: modifier_meteor_hammer_burn)"]
 fn fallen_sky_burn_has_the_name_of_dota() {
     let (mut s, [sven, lion]) = TestServer::arena([
         Seat::rad(HeroId::SVEN).neutral(4, "item_fallen_sky", None),

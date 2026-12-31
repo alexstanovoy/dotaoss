@@ -79,7 +79,7 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::decay_buff),
-    dispellable_debuff(EffectId::TOMBSTONE_ZOMBIE_DEATHLUST.0, "modifier_undying_tombstone_zombie_modifier", crate::EffectPolicy {
+    dispellable_debuff(EffectId::TOMBSTONE_ZOMBIE_DEATHLUST.0, "modifier_undying_tombstone_zombie_deathstrike_slow_counter", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::Stacks { most: u16::MAX },
     clock: crate::Clock::Timed,
@@ -89,6 +89,16 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::Pierces,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::tombstone_zombie_deathlust),
+    buff(EffectId::TOMBSTONE_ZOMBIE_HASTE.0, "modifier_undying_tombstone_zombie_deathlust", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::Pierces,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_stat(stats::tombstone_zombie_haste),
     strong_debuff(EffectId::UNDYING_BITE.0, "modifier_undying_bite", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,

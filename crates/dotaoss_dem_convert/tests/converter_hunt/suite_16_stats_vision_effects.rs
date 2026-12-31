@@ -94,7 +94,7 @@ fn lane_creep_aura_buffs_add_hp_and_mana_regeneration() {
             m1.aura = true;
             demo.modifiers.push(m1);
 
-            let basi_cls = demo.add_modifier_name("modifier_item_ring_of_basilius_aura");
+            let basi_cls = demo.add_modifier_name("modifier_item_ring_of_basilius_effect");
             let mut m2 = ModSpec::new(Handle::new(25, 1).raw(), 1, basi_cls);
             m2.duration = -1.0;
             m2.caster_handle = Some(Handle::new(10, 1).raw());

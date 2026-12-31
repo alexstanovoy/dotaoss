@@ -158,7 +158,7 @@ fn harpoon_pulls_enemy_echo_slows_and_pulls_to_tree() {
         .attack(foe)
         .until_hit();
     s.hero(sven).hold();
-    s.expect_effect(foe, EffectId::ECHO_SABRE_SLOW);
+    s.expect_effect(foe, EffectId::HARPOON_SLOW);
     assert_eq!(s.view(foe).attack_speed, as0);
 
     // Harpoon targeting a planted tree pulls caster to tree.

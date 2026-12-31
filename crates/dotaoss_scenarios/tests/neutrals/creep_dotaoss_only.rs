@@ -46,7 +46,7 @@ fn warpine_raider_seed_shot_slow_has_a_stat_row_for_its_100_pct_slow() {
         effect_def(id).map(|d| d.key),
         Some("modifier_warpine_raider_seed_shot_slow")
     );
-    let laying = Laying::unbonused(0).with_neutral(dotaoss_core::NeutralAbility::SeedShot, 1);
+    let laying = Laying::unbonused(0).with_neutral(dotaoss_core::NeutralAbility::SnowballShot, 1);
     let row = effect_stat(id, &laying);
     assert_eq!(row.map(|s| s.delta.move_speed_bp), Some(-10_000));
 }

@@ -45,7 +45,7 @@ fn necrophos_effects_have_the_numbers_their_tooltips_print() {
         "expected positive Sadist regen stat row, got {sadist:?}"
     );
     let scythe = effect_stat(
-        effect("modifier_necrolyte_reapers_scythe_kill_counter"),
+        effect("modifier_necrolyte_reapers_scythe_respawn_time"),
         &Laying::unbonused(2).with_stacks(1),
     );
     assert_eq!(
@@ -123,7 +123,6 @@ fn reapers_scythe_and_death_seeker_told_reach_include_an_aether_lens() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Reaper's Scythe permanent kill counter uses an invented modifier key (live: modifier_necrolyte_reapers_scythe_respawn_time; dotaoss: modifier_necrolyte_reapers_scythe_kill_counter)"]
 fn reapers_scythe_kill_counter_has_the_name_of_dota() {
     let (mut s, [necro, foe]) = TestServer::arena([
         Seat::rad(HeroId::NECROPHOS)
@@ -178,7 +177,6 @@ fn reapers_scythe_kill_counter_counts_kills_not_regen_points() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Death Seeker mid-flight hide modifier uses an invented key (live: modifier_death_seeker_out_of_world; dotaoss: modifier_necrolyte_death_seeker)"]
 fn death_seeker_hide_has_the_name_of_dota() {
     let (mut s, [necro, foe]) = TestServer::arena([
         Seat::rad(HeroId::NECROPHOS)

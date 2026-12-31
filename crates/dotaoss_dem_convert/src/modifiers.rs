@@ -164,7 +164,11 @@ fn hundredths(told: f32) -> i32 {
 
 impl LiveModifier {
     fn projected_stacks(&self, effect: EffectId, now_secs: f32) -> Option<u32> {
-        if effect == EffectId::UNHOLY_STRENGTH && self.creation_time.is_finite() {
+        if matches!(
+            effect,
+            EffectId::UNHOLY_STRENGTH | EffectId::BERSERKERS_SABATONS_ACTIVE
+        ) && self.creation_time.is_finite()
+        {
             #[allow(clippy::float_arithmetic, reason = "Source 2 timestamps are binary32")]
             let age = crate::fields::secs_to_ticks(now_secs - self.creation_time);
             return Some(age.min(u32::from(dotaoss_core::UNHOLY_RAMP_TICKS)));
@@ -476,9 +480,7 @@ impl CachedModClass {
             "modifier_kez_ravens_veil_blind" => ModFlagTag::RavensVeilBlind,
             "modifier_bane_nightmare" => ModFlagTag::NightmareBlind,
             "modifier_terrorblade_reflection_invulnerability" => ModFlagTag::ReflectionIllusion,
-            "modifier_winter_wyvern_eldwurms_edda" | "modifier_item_eldwurms_edda" => {
-                ModFlagTag::Edda
-            }
+            "modifier_item_eldwurms_edda" => ModFlagTag::Edda,
             "modifier_item_aghanims_shard" => ModFlagTag::Shard,
             "modifier_item_ultimate_scepter_consumed"
             | "modifier_item_ultimate_scepter_consumed_alchemist" => ModFlagTag::ScepterConsumed,
@@ -512,7 +514,7 @@ impl CachedModClass {
             | "modifier_ember_spirit_sleight_of_fist_caster"
             | "modifier_ember_spirit_sleight_of_fist_caster_invulnerability"
             | "modifier_juggernaut_omnislash"
-            | "modifier_phantom_lancer_doppelwalk_phase"
+            | "modifier_death_seeker_out_of_world"
             | "modifier_phantomlancer_dopplewalk_phase"
             | "modifier_riki_tricks_of_the_trade_phase"
             | "modifier_storm_spirit_ball_lightning" => ModFlagTag::BanishNodrawExempt,
@@ -520,15 +522,12 @@ impl CachedModClass {
             | "modifier_item_ethereal_blade_ethereal"
             | "modifier_item_crellas_crozier_active"
             | "modifier_pugna_decrepify"
-            | "modifier_pugna_decrepify_ally"
             | "modifier_necrolyte_ghost_shroud_active"
             | "modifier_necrophos_death_seeker_ethereal"
-            | "modifier_necrolyte_death_seeker"
             | "modifier_muerta_pierce_the_veil_buff"
             | "modifier_muerta_spectral_slug_ethereal"
             | "modifier_item_book_of_shadows_buff"
-            | "modifier_leshrac_decrepify"
-            | "modifier_leshrac_greater_lightning_storm_debuff" => ModFlagTag::Ethereal,
+            | "modifier_leshrac_decrepify" => ModFlagTag::Ethereal,
             "modifier_monkey_king_fur_army_soldier_hidden" => ModFlagTag::MkHiddenSoldier,
             "modifier_troll_warlord_melee" => ModFlagTag::TrollMelee,
             _ if is_slow_modifier_name(name) => ModFlagTag::Slow,
@@ -2045,7 +2044,6 @@ fn is_always_piercing_effect(id: EffectId) -> bool {
             | EffectId::FLAMING_LASSO
             | EffectId::MAGNATAUR_RP_STUN
             | EffectId::PULVERIZE_TARGET
-            | EffectId::ABYSSAL_BLADE_STUN
             | EffectId::HOOKSHOT
             | EffectId::SOULBIND
             | EffectId::OVERGROWTH
@@ -2113,7 +2111,6 @@ fn effect_intrinsic_controls(id: EffectId, debuff_immune: bool, ctx: ControlCont
         | EffectId::BANE_FIENDS_GRIP
         | EffectId::BANE_NIGHTMARE
         | EffectId::DISMEMBERED
-        | EffectId::ABYSSAL_BLADE_STUN
         | EffectId::SHACKLESHOT
         | EffectId::SHADOW_SHAMAN_SHACKLES
         | EffectId::DREAM_COIL_BREAK_STUN
@@ -2189,7 +2186,6 @@ fn effect_intrinsic_controls(id: EffectId, debuff_immune: bool, ctx: ControlCont
         | EffectId::MARCI_UNLEASH_PULSE_SILENCE
         | EffectId::MASK_OF_MADNESS_BERSERK
         | EffectId::PHANTOMS_EMBRACE_DEBUFF
-        | EffectId::RESONANT_PULSE_SILENCE
         | EffectId::RIKI_SMOKE_SCREEN
         | EffectId::TALON_TOSS_SILENCE
         | EffectId::THE_CALLING_SILENCE => F::SILENCED,
@@ -2242,9 +2238,9 @@ fn effect_intrinsic_controls(id: EffectId, debuff_immune: bool, ctx: ControlCont
         | EffectId::SUN_RAY
         | EffectId::TIMBER_CHAIN
         | EffectId::GHOST_FORM
+        | EffectId::ETHEREAL_BLADE_ETHEREAL
         | EffectId::NECROPHOS_GHOST_SHROUD
         | EffectId::PUGNA_DECREPIFY
-        | EffectId::PUGNA_DECREPIFY_ALLY
         | EffectId::TRAMPLE
         | EffectId::MULTISHOT_CHANNEL
         | EffectId::SLEIGHT_OF_FIST_CASTER
@@ -2256,6 +2252,7 @@ fn effect_intrinsic_controls(id: EffectId, debuff_immune: bool, ctx: ControlCont
         | EffectId::FOWL_PLAY_CHICKEN
         | EffectId::POISON_TOUCH_HEX => HEX_BITS,
         EffectId::BROKEN
+        | EffectId::SILVER_EDGE_DEBUFF
         | EffectId::HOODWINK_SHARPSHOOTER_DEBUFF
         | EffectId::NYX_VENDETTA_BREAK
         | EffectId::UPROAR_BREAK
@@ -2277,7 +2274,7 @@ fn effect_intrinsic_controls(id: EffectId, debuff_immune: bool, ctx: ControlCont
 
     if let Some(key) = dotaoss_core::effect_def(id).map(|def| def.key) {
         bits |= match key {
-            "modifier_kez_raptor_dance" => F::SILENCED | F::DISARMED | F::MUTED,
+            "modifier_kez_raptor_dance_immune" => F::SILENCED | F::DISARMED | F::MUTED,
             "modifier_roshan_revengeroar" => FEAR_BITS,
             "modifier_roshan_revengeroar_disarm" => F::DISARMED,
             "modifier_spawnlord_master_freeze_root" => F::ROOTED | F::DISARMED,
@@ -2289,7 +2286,7 @@ fn effect_intrinsic_controls(id: EffectId, debuff_immune: bool, ctx: ControlCont
             | "modifier_knockback"
             | "modifier_pudge_swallow_hide"
             | "modifier_earth_spirit_petrify"
-            | "modifier_earth_spirit_petrify_enemy" => F::STUNNED,
+            | "modifier_earthspirit_petrify" => F::STUNNED,
             "modifier_hexxed" => HEX_BITS,
             "modifier_disruptor_static_storm" => F::SILENCED,
             "modifier_oracle_fates_edict"
@@ -2735,9 +2732,6 @@ fn worn_as(effect: EffectId, laid_by: LaidBy) -> Option<EffectId> {
     match (effect, laid_by) {
         (EffectId::SALTWATER_SHIV_DEBUFF, LaidBy::Itself) => Some(EffectId::SALTWATER_SHIV_BUFF),
         (EffectId::SPECTRAL_DAGGER_PATH, LaidBy::Itself) => Some(EffectId::SPECTRAL_DAGGER_HASTE),
-        (EffectId::PUGNA_DECREPIFY, LaidBy::Itself | LaidBy::Friend) => {
-            Some(EffectId::PUGNA_DECREPIFY_ALLY)
-        }
         (EffectId::SHADOW_DEMON_PURGE_SLOW, LaidBy::Itself | LaidBy::Friend) => {
             Some(EffectId::SHADOW_DEMON_DEMONIC_CLEANSE)
         }
@@ -2958,7 +2952,7 @@ fn is_reveal_modifier(name: &str) -> bool {
             | "modifier_item_ward_true_sight"
             | "modifier_slardar_amplify_damage"
             | "modifier_bounty_hunter_track"
-            | "modifier_earth_spirit_petrify_enemy"
+            | "modifier_earthspirit_petrify"
             | "modifier_gem_active_truesight"
             | "modifier_tower_truesight_aura"
             | "modifier_fountain_truesight_aura"
@@ -3017,7 +3011,7 @@ pub(crate) fn is_slow_modifier_name(name: &str) -> bool {
         || matches!(
             name,
             "modifier_orb_of_frost_debuff"
-                | "modifier_item_orb_of_corrosion_debuff"
+                | "modifier_orb_of_corrosion_debuff"
                 | "modifier_item_blood_grenade_debuff"
                 | "modifier_batrider_sticky_napalm"
                 | "modifier_sandking_caustic_finale_orb"
@@ -3386,7 +3380,7 @@ mod tests {
             "modifier_viper_poison_attack_slow",
             "modifier_crystal_maiden_crystal_nova_slow",
             "modifier_orb_of_frost_debuff",
-            "modifier_item_orb_of_corrosion_debuff",
+            "modifier_orb_of_corrosion_debuff",
         ] {
             assert!(
                 is_slow_modifier_name(debuff),
@@ -3701,13 +3695,10 @@ mod tests {
 
     #[test]
     fn what_slows_an_enemy_is_another_effect_on_a_friend() {
-        for (hostile, friendly) in [
-            (EffectId::PUGNA_DECREPIFY, EffectId::PUGNA_DECREPIFY_ALLY),
-            (
-                EffectId::SHADOW_DEMON_PURGE_SLOW,
-                EffectId::SHADOW_DEMON_DEMONIC_CLEANSE,
-            ),
-        ] {
+        for (hostile, friendly) in [(
+            EffectId::SHADOW_DEMON_PURGE_SLOW,
+            EffectId::SHADOW_DEMON_DEMONIC_CLEANSE,
+        )] {
             assert_eq!(worn_as(hostile, LaidBy::Other), Some(hostile));
             assert_eq!(worn_as(hostile, LaidBy::Friend), Some(friendly));
             assert_eq!(worn_as(hostile, LaidBy::Itself), Some(friendly));
@@ -3760,10 +3751,7 @@ mod tests {
             );
             effects.iter().map(|effect| effect.id).collect::<Vec<_>>()
         };
-        assert_eq!(
-            told(47),
-            [EffectId::RAID_BOSS_BUFF, EffectId::RAID_BOSS_BARRIER]
-        );
+        assert_eq!(told(47), [EffectId::RAID_BOSS_BUFF]);
         assert_eq!(told(0), [EffectId::RAID_BOSS_BUFF]);
     }
 

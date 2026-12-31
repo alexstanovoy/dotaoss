@@ -603,12 +603,9 @@ impl World {
                         .min(3)
                 });
                 let frenzy = Mk::stat_mod(
-                    Ef::TOMBSTONE_ZOMBIE_DEATHLUST,
-                    Self::effect_stat(
-                        Ef::TOMBSTONE_ZOMBIE_DEATHLUST,
-                        &Laying::unbonused(tomb_lvl).with_form(DeathlustForm::Frenzy),
-                    )
-                    .delta,
+                    Ef::TOMBSTONE_ZOMBIE_HASTE,
+                    Self::effect_stat(Ef::TOMBSTONE_ZOMBIE_HASTE, &Laying::unbonused(tomb_lvl))
+                        .delta,
                     ModFlags::UNDISPELLABLE,
                 );
                 self.lay_stat_mod(by, frenzy, by, Ab::TOMBSTONE, 75);

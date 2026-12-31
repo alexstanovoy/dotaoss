@@ -14,6 +14,7 @@ fn paid_by_regeneration(kind: ModifierKind) -> bool {
         kind,
         ModifierKind::Mending {
             effect: EffectId::MENDING
+                | EffectId::POLLIWOG_CHARM_BUFF
                 | EffectId::FORAGERS_HEALTH
                 | EffectId::TANGO_HEAL
                 | EffectId::BALMHOOK_PROTECTION,

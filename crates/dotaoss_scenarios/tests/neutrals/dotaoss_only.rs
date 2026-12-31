@@ -8,7 +8,6 @@ use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::effect;
 
 #[test]
-#[ignore = "pv3 RED: Odobenus Frostmage carries a nonexistent ability key in dotaoss (live Dota 7029: warpine_raider_seed_shot; dotaoss: bota_odobenus_snowball_shot)"]
 fn odobenus_frostmage_carries_warpine_raider_seed_shot() {
     // Live Dota 7029 (`npc_units.txt` and `GetAbilityByIndex(0)` on `npc_dota_neutral_odobenus_frostmage`):
     // Ability1 is `"warpine_raider_seed_shot"` (`bota_odobenus_snowball_shot` does not exist in 7029).

@@ -2727,13 +2727,18 @@ impl Converter {
             hp_regen += regen_gained.0;
             mana_regen += regen_gained.1;
         }
-        // Active Armlet Unholy Strength drains HP/s outside Source 2 `m_flHealthThinkRegen`.
-        if let Some(unholy) = effects
-            .iter()
-            .find(|effect| effect.id == EffectId::UNHOLY_STRENGTH)
-        {
+        // Active Armlet / Berserker's Sabatons Unholy Strength drains HP/s outside Source 2 `m_flHealthThinkRegen`.
+        if let Some(unholy) = effects.iter().find(|effect| {
+            matches!(
+                effect.id,
+                EffectId::UNHOLY_STRENGTH | EffectId::BERSERKERS_SABATONS_ACTIVE
+            )
+        }) {
             let item = match unholy.inflictor {
                 Some(Inflictor::Item(id)) => id,
+                _ if unholy.id == EffectId::BERSERKERS_SABATONS_ACTIVE => {
+                    ItemId::BERSERKERS_SABATONS
+                }
                 _ => ItemId::ARMLET,
             };
             if let Some(item_def) = dotaoss_core::item_def(item) {
@@ -3686,9 +3691,41 @@ impl Converter {
                         continue;
                     }
                     if let Some(index) = SCAN_TEAMS.iter().position(|&team| team == caster_team) {
+                        let vision_radius = if effect.id == EffectId::BOUNTY_HUNTER_TRACK {
+                            let has_l25_vision = effect.caster.is_some_and(|caster_eid| {
+                                built
+                                    .units_by_src_idx
+                                    .get(&caster_eid.index())
+                                    .filter(|&&(eid, ..)| eid == caster_eid)
+                                    .map(|&(_, _, u_idx)| &built.units[u_idx])
+                                    .is_some_and(|caster_u| {
+                                        caster_u
+                                            .hero
+                                            .zip(caster_u.owner)
+                                            .and_then(|(hero, slot)| {
+                                                collected.seats.hero_talents.get(&slot).map(|tv| {
+                                                    dotaoss_core::has_talent_key_of(
+                                                        hero,
+                                                        tv.learned,
+                                                        "special_bonus_unique_bounty_hunter_8",
+                                                    )
+                                                })
+                                            })
+                                            .unwrap_or(false)
+                                    })
+                            });
+                            if has_l25_vision {
+                                i32::from(edef.caster_vision)
+                                    .max(unit.vision_radius().map_or(0, |r| r.to_int()))
+                            } else {
+                                1
+                            }
+                        } else {
+                            i32::from(edef.caster_vision)
+                        };
                         let eye = PointSight {
                             pos: unit.pos,
-                            radius: Fixed::from_int(i32::from(edef.caster_vision)),
+                            radius: Fixed::from_int(vision_radius),
                             tier,
                             flying: true,
                         };

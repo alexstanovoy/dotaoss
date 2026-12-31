@@ -17,7 +17,6 @@ fn told(s: &TestServer, seat: SeatHandle) -> Vec<&'static str> {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ironwood Nuts once eaten are told as the kit of another consumable: live Dota 7029 shows modifier_item_foragers_nuts_consumed, dotaoss modifier_foragers_kit"]
 fn eaten_ironwood_nuts_go_by_their_own_name() {
     let (mut s, [axe, _]) = TestServer::arena([
         Seat::rad(HeroId::AXE).item("item_foragers_stats"),

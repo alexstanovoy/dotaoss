@@ -124,7 +124,6 @@ fn nasal_goo_told_reach_includes_its_talent() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bristleback's Scepter active buff goes by an invented name (live: modifier_bristleback_active_conical_quill_spray; dotaoss: modifier_bristleback_bristleback_active)"]
 fn bristleback_scepter_active_wears_the_name_of_dota() {
     let (mut s, [bb, foe]) = TestServer::arena([
         Seat::rad(HeroId::BRISTLEBACK)

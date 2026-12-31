@@ -83,22 +83,21 @@ fn map_volumes_reject_extreme_wire_coordinates_without_overflow() {
 fn replaced_neutral_spells_keep_their_old_wire_identity() {
     use dotaoss_proto::AbilityId;
 
-    use crate::{NeutralAbility, NeutralKind, Spell, Strike};
+    use crate::{NeutralAbility, NeutralKind, ability_def};
 
-    let old = NeutralAbility::of(AbilityId(19)).expect("the original Steal Weapon");
-    assert!(matches!(
-        old.spell(),
-        Spell::Strike(Strike::Disarm { hits: 3, .. })
-    ));
-    assert!(!NEUTRALS.iter().any(|unit| unit.abilities.contains(&old)));
-    for id in [AbilityId(53), AbilityId(55)] {
-        let old = NeutralAbility::of(id).expect("the original spell");
-        assert!(!NEUTRALS.iter().any(|unit| unit.abilities.contains(&old)));
+    for id in [AbilityId(97), AbilityId(98), AbilityId(99)] {
+        assert!(ability_def(id).is_none(), "{id:?} must stay retired");
+        assert!(NeutralAbility::of(id).is_none(), "{id:?} must stay retired");
     }
-    assert_ne!(
-        NeutralKind::KoboldTunneler.neutral().abilities[0].id(),
-        AbilityId(19)
-    );
+    let kobold = NeutralKind::KoboldTunneler.neutral().abilities[0];
+    assert_eq!(kobold.id(), AbilityId(19));
+    assert_eq!(kobold.entry().def.key, "kobold_disarm");
+    let frostmage = NeutralKind::OdobenusFrostmage.neutral().abilities[0];
+    assert_eq!(frostmage.id(), AbilityId(53));
+    assert_eq!(frostmage.entry().def.key, "warpine_raider_seed_shot");
+    let dragon = NeutralKind::BlackDragon.neutral().abilities[0];
+    assert_eq!(dragon.id(), AbilityId(55));
+    assert_eq!(dragon.entry().def.key, "black_dragon_fireball");
 }
 
 #[test]
@@ -161,7 +160,7 @@ fn item_modifier_keys_belong_to_the_items_that_apply_them() {
 
     let shared: &[(&str, &[&str])] = &[
         (
-            "modifier_item_ring_of_basilius_aura",
+            "modifier_item_ring_of_basilius_effect",
             &["item_ring_of_basilius", "item_arcane_boots"],
         ),
         (
@@ -176,14 +175,8 @@ fn item_modifier_keys_belong_to_the_items_that_apply_them() {
             "modifier_item_pavise_shield",
             &["item_pavise", "item_solar_crest"],
         ),
-        (
-            "modifier_black_king_bar_immune",
-            &["item_black_king_bar", "item_minotaur_horn"],
-        ),
-        (
-            "modifier_ghost_state",
-            &["item_crellas_crozier", "item_ethereal_blade"],
-        ),
+        ("modifier_ghost_state", &["item_crellas_crozier"]),
+        ("modifier_bashed", &["item_abyssal_blade"]),
     ];
     let mut owners = BTreeMap::new();
     for item in &ITEMS {

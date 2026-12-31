@@ -108,7 +108,7 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::stampede_slow),
-    buff(EffectId::CENTAUR_WORK_HORSE.0, "modifier_centaur_work_horse", crate::EffectPolicy {
+    buff(EffectId::CENTAUR_WORK_HORSE.0, "modifier_centaur_hitched_into_cart", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,
@@ -118,7 +118,7 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }),
-    buff(EffectId::CENTAUR_CART.0, "modifier_centaur_cart", crate::EffectPolicy {
+    buff(EffectId::CENTAUR_CART.0, "modifier_centaur_mounted", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,

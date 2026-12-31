@@ -67,7 +67,7 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::eelskin),
-    buff(EffectId::MIRROR_IMAGE_INVULN.0, "modifier_naga_siren_mirror_image_invuln", crate::EffectPolicy {
+    buff(EffectId::MIRROR_IMAGE_INVULN.0, "modifier_naga_siren_mirror_image", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,

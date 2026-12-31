@@ -49,7 +49,7 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::flux_debuff),
-    buff(EffectId::MAGNETIC_FIELD_BUFF.0, "modifier_arc_warden_magnetic_field", crate::EffectPolicy {
+    buff(EffectId::MAGNETIC_FIELD_BUFF.0, "modifier_arc_warden_magnetic_field_attack_speed", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,
@@ -59,6 +59,16 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::magnetic_field_buff),
+    buff(EffectId::MAGNETIC_FIELD_EVASION.0, "modifier_arc_warden_magnetic_field_evasion", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
     dispellable_debuff(EffectId::SPARK_WRAITH_SLOW.0, "modifier_arc_warden_spark_wraith_purge", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,

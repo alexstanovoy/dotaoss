@@ -59,7 +59,6 @@ fn blinding_light_push_is_told_as_forced() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Will-O-Wisp beacon effect uses an invented key (live 7029 modifier_keeper_of_the_light_will_o_wisp_aura, dotaoss modifier_keeper_of_the_light_will_o_wisp_beacon)"]
 fn will_o_wisp_beacon_effect_has_the_name_of_dota() {
     let (mut s, [kotl, _foe]) = TestServer::arena([
         Seat::rad(HeroId::KEEPER_OF_THE_LIGHT)

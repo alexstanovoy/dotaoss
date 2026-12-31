@@ -73,7 +73,7 @@ fn stout_shield_melee_block_and_orb_of_corrosion_debuffs() {
     let (arm0, ms0) = (sc.view(target).armor, sc.view(target).move_speed);
     sc.hero(hero).attack(target).until_hit();
     sc.hero(hero).hold();
-    sc.expect_effect(target, EffectId(171));
+    sc.expect_effect(target, EffectId::ORB_OF_CORROSION_DEBUFF);
     assert_eq!(sc.view(target).armor, arm0 - Fixed::from_int(2));
     assert_eq!(sc.view(target).move_speed, ms0.scale_pct(92));
     sc.hero(target).set_pools(25, 100);
@@ -515,7 +515,7 @@ fn abyssal_blade_overwhelm_pierces_bkb_and_deals_zero_damage() {
     .by_item("item_abyssal_blade")
     .assert_none();
     sb.expect_status(foe_b, StatusFlags::STUNNED);
-    sb.expect_effect(foe_b, EffectId(187));
+    sb.expect_effect(foe_b, EffectId::BASHED);
     assert_eq!(sb.view(foe_b).hp, hp0);
 }
 

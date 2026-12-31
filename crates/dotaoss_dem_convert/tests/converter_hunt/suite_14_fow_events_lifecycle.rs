@@ -456,24 +456,43 @@ fn unlearned_autocast_ability_toggle_auto_order_is_ignored() {
     );
 }
 
-/// Pass 4 FoW (`team_vision_sources`) only collects thinkers and `PointSight::from_unit`,
-/// omitting `effect_def(id).caster_vision` flying vision circles around marked enemy units
-/// (e.g. Bounty Hunter Track `400`). A rune 150 units from a Tracked fogged enemy reports
-/// `seen_by.radiant == false` instead of `true`.
+/// Pass 4 FoW (`team_vision_sources`) applies Bounty Hunter Track's caster vision: target-only
+/// (`radius = 1`) without the L25R vision talent (`special_bonus_unique_bounty_hunter_8`), and
+/// full shared vision around the tracked target once the L25R talent is learned.
 #[test]
 fn tracked_enemy_caster_vision_reveals_nearby_fogged_rune() {
-    let mut demo = SyntheticDemo::new(HERO_BOUNTY_HUNTER, HERO_ANTIMAGE);
-    // Keep Radiant Bounty Hunter far from the rune; place Tracked Dire Anti-Mage next to it.
-    demo.rad_hero.pos = (-5000.0, -5000.0);
-    demo.dire_hero.pos = (0.0, 0.0);
-    let mod_track = demo.add_modifier_name("modifier_bounty_hunter_track");
-    let mut track = ModSpec::new(Handle::new(11, 1).raw(), 0, mod_track);
-    track.caster_handle = Some(Handle::new(10, 1).raw());
-    demo.modifiers.push(track);
-    // Haste rune 150u from Tracked Dire Anti-Mage (well inside Track's 400u caster_vision).
-    demo.runes.push((50, (150.0, 0.0), 1));
+    let build_track_demo = |with_l25_vision: bool| {
+        let mut demo = SyntheticDemo::new(HERO_BOUNTY_HUNTER, HERO_ANTIMAGE);
+        // Keep Radiant Bounty Hunter far from the rune; place Tracked Dire Anti-Mage next to it.
+        demo.rad_hero.pos = (-5000.0, -5000.0);
+        demo.dire_hero.pos = (0.0, 0.0);
+        if with_l25_vision {
+            demo.rad_hero.level = 25;
+            demo.give_rad_ability(30, "special_bonus_unique_bounty_hunter_8", 1);
+        }
+        let mod_track = demo.add_modifier_name("modifier_bounty_hunter_track");
+        let mut track = ModSpec::new(Handle::new(11, 1).raw(), 0, mod_track);
+        track.caster_handle = Some(Handle::new(10, 1).raw());
+        demo.modifiers.push(track);
+        // Haste rune 150u from Tracked Dire Anti-Mage (outside base Track radius 1, inside L25R).
+        demo.runes.push((50, (150.0, 0.0), 1));
+        convert_and_validate(demo.build())
+    };
 
-    let decoded = convert_and_validate(demo.build());
+    // Without L25R vision talent: Track reveals only the tracked hero, NOT the fogged rune 150u away.
+    let base_out = build_track_demo(false);
+    let base_rune = base_out.snapshots[0]
+        .runes
+        .iter()
+        .find(|r| r.id.index() == 50)
+        .expect("ground rune must be present in full view");
+    assert!(
+        !base_rune.seen_by.is_some_and(|s| s.radiant),
+        "Track without L25R vision talent must not reveal a fogged rune 150u from the tracked target"
+    );
+
+    // With L25R vision talent: Track grants shared vision revealing the nearby fogged rune.
+    let decoded = build_track_demo(true);
     let view = &decoded.snapshots[0];
     let dire_am = view
         .units
@@ -495,7 +514,7 @@ fn tracked_enemy_caster_vision_reveals_nearby_fogged_rune() {
         .expect("ground rune must be present in full view");
     assert!(
         rune.seen_by.is_some_and(|s| s.radiant),
-        "rune 150u from Tracked Dire hero must be visible to Radiant via Track's 400u caster_vision"
+        "rune 150u from Tracked Dire hero must be visible to Radiant via Track's L25R vision talent"
     );
 }
 
@@ -601,7 +620,7 @@ fn centaur_cart_and_riki_tricks_of_the_trade_preserve_demo_disarm_bit() {
     // 1. Centaur Cart passenger can attack while inside the cart: neither ETHEREAL nor DISARMED.
     let mut cart_demo = SyntheticDemo::new(HERO_LINA, HERO_CENTAUR);
     cart_demo.rad_hero.state64 = S2_ATTACK_IMMUNE | S2_INVULNERABLE | S2_ROOTED;
-    let mod_cart = cart_demo.add_modifier_name("modifier_centaur_cart");
+    let mod_cart = cart_demo.add_modifier_name("modifier_centaur_mounted");
     cart_demo
         .modifiers
         .push(ModSpec::new(Handle::new(10, 1).raw(), 0, mod_cart));

@@ -54,6 +54,8 @@ pub struct EffectStat {
     pub base_armor_pct: i16,
     /// Percentage change to maximum health (e.g. Scepter Shrink Ray `-9%` per stack).
     pub max_hp_pct: i16,
+    /// Flat world units added to vision range (e.g. Sniper active Take Aim).
+    pub vision: i16,
 }
 
 impl EffectStat {
@@ -72,6 +74,7 @@ impl EffectStat {
         spell_amp_taken_pct: 0,
         base_armor_pct: 0,
         max_hp_pct: 0,
+        vision: 0,
     };
 
     /// The change of a buff laid at its first level, as far as a recording re-derives it.
@@ -104,6 +107,7 @@ impl EffectStat {
             spell_amp_taken_pct: stat_points(get(Stat::SpellAmpTakenPct)),
             base_armor_pct: stat_points(get(Stat::BaseArmorPct)),
             max_hp_pct: stat_points(get(Stat::MaxHpPct)),
+            vision: stat_points(get(Stat::Vision)),
             ..Self::ZERO
         }
     }
@@ -739,10 +743,7 @@ pub enum EffectSource {
 /// Whether the healing amplification of an effect is of heals alone. Every other one is of
 /// regeneration and lifesteal as well.
 pub const fn amplifies_heals_alone(effect: EffectId) -> bool {
-    matches!(
-        effect,
-        EffectId::SHALLOW_GRAVE | EffectId::PUGNA_DECREPIFY_ALLY
-    )
+    matches!(effect, EffectId::SHALLOW_GRAVE | EffectId::PUGNA_DECREPIFY)
 }
 
 /// Whether the change `effect`'s table gives depends on the form its laying is in, which a
@@ -789,7 +790,15 @@ const NEUTRAL_STAT_SOURCES: &[NeutralAbility] = &[
 pub fn effect_source(effect: EffectId) -> Option<EffectSource> {
     use dotaoss_data::items;
     let direct = match effect {
-        EffectId::FORAGERS_KIT => EffectSource::Item(ItemId::FORAGERS_STATS),
+        EffectId::FORAGERS_KIT | EffectId::FORAGERS_NUTS_CONSUMED => {
+            EffectSource::Item(ItemId::FORAGERS_STATS)
+        }
+        EffectId::BERSERKERS_SABATONS_ACTIVE => EffectSource::Item(ItemId::BERSERKERS_SABATONS),
+        EffectId::POLLIWOG_CHARM_BUFF => EffectSource::Item(ItemId::POLLIWOG_CHARM),
+        EffectId::HARPOON_SLOW => EffectSource::Item(ItemId::HARPOON),
+        EffectId::FALLEN_SKY_BURN => EffectSource::Item(items::ITEM_FALLEN_SKY.id),
+        EffectId::MINOTAUR_HORN_IMMUNE => EffectSource::Item(items::ITEM_MINOTAUR_HORN.id),
+        EffectId::ETHEREAL_BLADE_ETHEREAL => EffectSource::Item(items::ITEM_ETHEREAL_BLADE.id),
         EffectId::RATTLECAGE_SLOW => EffectSource::Item(ItemId::RATTLECAGE),
         EffectId::STORMCRAFTER_SLOW => EffectSource::Item(ItemId::STORMCRAFTER),
         EffectId::PHASE_BOOTS_ACTIVE => EffectSource::Item(ItemId::PHASE_BOOTS),
@@ -1249,6 +1258,7 @@ mod tests {
                 spell_amp_taken_pct: sa,
                 base_armor_pct: ta,
                 max_hp_pct: sr,
+                vision: 0,
             }
         };
 

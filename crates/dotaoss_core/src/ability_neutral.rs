@@ -1287,12 +1287,6 @@ macro_rules! passive_ab {
     };
 }
 
-macro_rules! uncast_ab {
-    ($id:expr, $data:path, $name:ident, $aim:expr, $enemy:expr $(,)?) => {
-        ab!($id, $data, $name, cast_of!(D, $aim, $enemy), Spell::Uncast)
-    };
-}
-
 macro_rules! cast_ab {
     ($id:expr, $data:path, $name:ident, $aim:expr, $enemy:expr, $act:expr, $when:expr $(,)?) => {
         ab!(
@@ -1348,17 +1342,6 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
         allies(D, Buff::EMPTY, 1116)
     ),
     passive_ab!(18, script::NEUTRAL_UPGRADE, NeutralUpgrade, Spell::Upgrade),
-    ab!(
-        19,
-        script::RETIRED_KOBOLD_DISARM,
-        StealWeapon,
-        passive_cooling(tick_levels!(D, "AbilityCooldown")),
-        Spell::Strike(Strike::Disarm {
-            hits: D.int("hits") as u8,
-            ms: D.lv_ms("duration"),
-            counter: EffectId(25),
-        })
-    ),
     allies_aura!(
         20,
         script::KOBOLD_TASKMASTER_SPEED_AURA,
@@ -1817,13 +1800,6 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
             pick: Pick::First,
         })
     ),
-    uncast_ab!(
-        53,
-        script::RETIRED_WARPINE_RAIDER_SEED_SHOT,
-        SeedShot,
-        Aim::Unit,
-        true
-    ),
     passive_ab!(
         54,
         script::BLACK_DRAKE_MAGIC_AMPLIFICATION_AURA,
@@ -1837,13 +1813,6 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
             water: false,
             breakable: D.breakable(),
         })
-    ),
-    uncast_ab!(
-        55,
-        script::RETIRED_BLACK_DRAGON_FIREBALL,
-        Fireball,
-        Aim::Point,
-        true
     ),
     passive_ab!(
         56,
@@ -2588,8 +2557,8 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
         }
     ),
     cast_ab!(
-        97,
-        script::BOTA_KOBOLD_STEAL_WEAPON,
+        19,
+        script::KOBOLD_DISARM,
         StealWeaponCast,
         Aim::Point,
         true,
@@ -2609,13 +2578,13 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
         When::Think(CastRule::on_held(&[Mark::InCastRange]))
     ),
     cast_ab!(
-        98,
-        script::BOTA_ODOBENUS_SNOWBALL_SHOT,
+        53,
+        script::WARPINE_RAIDER_SEED_SHOT,
         SnowballShot,
         Aim::Unit,
         true,
         Act::Ricochet {
-            // The first shot covers 500 units in 14 ticks in build 6997.
+            // The first shot covers 500 units in 14 ticks.
             speed: 1100,
             damage: D.lv("damage"),
             bounces: D.lv("bounces"),
@@ -2632,11 +2601,11 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
             pick: Pick::Nearest,
         })
     ),
-    // Dota 7.42: the Black Dragon flies a loop towards its aim and back, leaving a trail of fire;
+    // Black Dragon flies a loop towards its aim and back, leaving a trail of fire;
     // a disable ends the flight. Wild it tries at its chance on what it fights in reach.
     cast_ab!(
-        99,
-        script::BOTA_BLACK_DRAGON_SEARING_SWOOP,
+        55,
+        script::BLACK_DRAGON_FIREBALL,
         SearingSwoop,
         Aim::Point,
         true,
@@ -2730,7 +2699,7 @@ pub fn controlled_neutral_cast_point(id: AbilityId) -> Option<u32> {
         )),
         // Dota 7.42: "Cast Point increased from 0.3s to 0.6s when cast by a neutral creep".
         NeutralAbility::SearingSwoop => Some(ticks_of_ms(
-            script::BOTA_BLACK_DRAGON_SEARING_SWOOP.ms("player_cast_point"),
+            script::BLACK_DRAGON_FIREBALL.ms("player_cast_point"),
         )),
         // Dota 7.42: Ogre Seal Flop has 0.6s wild cast point and 0.3s (9-tick) player cast point.
         NeutralAbility::SealFlop => {

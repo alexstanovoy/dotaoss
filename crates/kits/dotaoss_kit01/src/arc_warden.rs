@@ -349,6 +349,13 @@ impl World {
             AbilityId::MAGNETIC_FIELD,
             FIELD_LINGER_TICKS,
         );
+        self.lay_mod(
+            ally,
+            ModifierKind::state(EffectId::MAGNETIC_FIELD_EVASION, ModFlags::NONE),
+            field.owner,
+            AbilityId::MAGNETIC_FIELD,
+            FIELD_LINGER_TICKS,
+        );
         if fresh {
             self.ensure_stats(ally);
         }
@@ -903,7 +910,9 @@ impl World {
             held.source == Some(double)
                 && matches!(
                     held.kind.effect_id(),
-                    EffectId::FLUX_DEBUFF | EffectId::MAGNETIC_FIELD_BUFF
+                    EffectId::FLUX_DEBUFF
+                        | EffectId::MAGNETIC_FIELD_BUFF
+                        | EffectId::MAGNETIC_FIELD_EVASION
                 )
         };
         let marked: Vec<_> = self
@@ -921,7 +930,12 @@ impl World {
     }
 
     fn merge_double_field_buff(&mut self, unit: Entity, double: Entity, main: Entity) {
-        let is_field = |held: &Modifier| held.kind.effect_id() == EffectId::MAGNETIC_FIELD_BUFF;
+        let is_field = |held: &Modifier| {
+            matches!(
+                held.kind.effect_id(),
+                EffectId::MAGNETIC_FIELD_BUFF | EffectId::MAGNETIC_FIELD_EVASION
+            )
+        };
         let field_ticks = |source| {
             self.modifiers.get(unit)?.active().find_map(|held| {
                 (is_field(held) && held.source == Some(source))

@@ -7242,10 +7242,10 @@ fn compute_unit_status_bits(
             matches!(
                 e.id,
                 EffectId::GHOST_FORM
+                    | EffectId::ETHEREAL_BLADE_ETHEREAL
                     | EffectId::CRELLAS_CROZIER_ACTIVE
                     | EffectId::NECROPHOS_GHOST_SHROUD
                     | EffectId::PUGNA_DECREPIFY
-                    | EffectId::PUGNA_DECREPIFY_ALLY
                     | EffectId::NECROPHOS_DEATH_SEEKER_HIDE
             )
         });
@@ -7327,7 +7327,7 @@ fn compute_unit_status_bits(
     }
     if effects
         .iter()
-        .any(|effect| effect.id == EffectId::DISSIMILATE_PHASE)
+        .any(|effect| matches!(effect.id, EffectId::DISSIMILATE_PHASE | EffectId::WAVEFORM))
     {
         status_bits |= StatusFlags::HIDDEN_BODY;
     }

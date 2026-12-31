@@ -42,13 +42,6 @@ pub(super) fn active_modifiers<'a>(
             let key = dotaoss_core::effect_def(effect.id).map(|definition| definition.key);
             let name = if workshop && effect.id == EffectId::GUARDED {
                 Some("modifier_tower_aura_bonus")
-            } else if workshop
-                && effect.id == EffectId::GHOST_FORM
-                && let Some(Inflictor::Item(item)) = effect.inflictor
-                && dotaoss_core::item_def(item)
-                    .is_some_and(|definition| definition.key == "item_ethereal_blade")
-            {
-                Some("modifier_item_ethereal_blade_ethereal")
             } else {
                 key
             };

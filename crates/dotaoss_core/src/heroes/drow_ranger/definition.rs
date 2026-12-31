@@ -111,7 +111,7 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }),
-    buff(EffectId::GLACIER_HILLTOP.0, "modifier_drow_ranger_glacier_hilltop_buff", crate::EffectPolicy {
+    buff(EffectId::GLACIER_HILLTOP.0, "modifier_drow_ranger_glacier_hilltop", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,
@@ -121,7 +121,7 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::glacier_hilltop).with_states(crate::StateRow::always(crate::State::PHASED)),
-    buff(EffectId::PRECISION_AURA_BUFF.0, "modifier_drow_ranger_trueshot_aura", crate::EffectPolicy {
+    buff(EffectId::PRECISION_AURA_BUFF.0, "modifier_drow_ranger_marksmanship_aura_bonus", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Aura { linger: dotaoss_proto::Ticks::new(15) },
@@ -131,7 +131,7 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::precision_aura_buff),
-    buff(EffectId::MARKSMANSHIP_ACTIVE.0, "modifier_drow_ranger_marksmanship_aura_bonus", crate::EffectPolicy {
+    buff(EffectId::MARKSMANSHIP_ACTIVE.0, "modifier_drow_ranger_marksmanship", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,

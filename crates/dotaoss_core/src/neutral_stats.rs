@@ -7,7 +7,7 @@ use dotaoss_proto::Fixed;
 use crate::ability_neutral::{ICE_ARMOR_ATTACK_SLOW, ICE_ARMOR_MOVE_SLOW};
 use crate::effect_stat::effect_forms;
 use crate::neutral_data::{
-    BOTA_ODOBENUS_SNOWBALL_SHOT, HARPY_SCOUT_TAKE_OFF, OGRE_MAGI_FROST_ARMOR, SATYR_TRICKSTER_PURGE,
+    HARPY_SCOUT_TAKE_OFF, OGRE_MAGI_FROST_ARMOR, SATYR_TRICKSTER_PURGE, WARPINE_RAIDER_SEED_SHOT,
 };
 use crate::{
     EffectStat, Laying, NeutralAbility, ScriptValue, Stat, StatDelta, percent_to_bp, spell_buff,
@@ -244,10 +244,7 @@ pub fn miners_slam(laying: &Laying<'_>) -> EffectStat {
 
 /// Warpine Raider Seed Shot movement speed slow.
 pub fn seed_shot_slow(_laying: &Laying<'_>) -> EffectStat {
-    let slow = BOTA_ODOBENUS_SNOWBALL_SHOT
-        .first("slow")
-        .int()
-        .clamp(0, 100) as i16;
+    let slow = WARPINE_RAIDER_SEED_SHOT.first("slow").int().clamp(0, 100) as i16;
     EffectStat::of(StatDelta {
         move_speed_bp: percent_to_bp(-slow),
         ..StatDelta::ZERO

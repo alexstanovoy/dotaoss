@@ -78,7 +78,7 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }),
-    buff(EffectId::BRISTLEBACK_ACTIVE.0, "modifier_bristleback_bristleback_active", crate::EffectPolicy {
+    buff(EffectId::BRISTLEBACK_ACTIVE.0, "modifier_bristleback_active_conical_quill_spray", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,

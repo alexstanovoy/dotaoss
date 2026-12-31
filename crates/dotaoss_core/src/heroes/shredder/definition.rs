@@ -66,7 +66,7 @@ pub const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }),
-    buff(EffectId::REACTIVE_ARMOR_STACK.0, "modifier_shredder_reactive_armor_stack", crate::EffectPolicy {
+    buff(EffectId::REACTIVE_ARMOR_STACK.0, "modifier_shredder_reactive_armor", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::Stacks { most: u16::MAX },
     clock: crate::Clock::Timed,

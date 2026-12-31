@@ -83,6 +83,11 @@ fn every_modifier() -> Vec<ModifierKind> {
             per_tick: Fixed::ZERO,
             breaks: false,
         },
+        ModifierKind::Mending {
+            effect: EffectId::POLLIWOG_CHARM_BUFF,
+            per_tick: Fixed::ZERO,
+            breaks: false,
+        },
         ModifierKind::Clarity {
             effect: EffectId::CLARITY,
             per_tick: Fixed::ZERO,
@@ -131,6 +136,7 @@ fn every_modifier() -> Vec<ModifierKind> {
         ModifierKind::Rooted,
         ModifierKind::Disarmed,
         ModifierKind::Broken,
+        ModifierKind::SilverEdgeBreak,
         ModifierKind::Dismembered {
             level: 0,
             bites: 6,
@@ -169,7 +175,10 @@ fn every_modifier() -> Vec<ModifierKind> {
             hp_per_tick: 1,
             mana_per_tick: 1,
         },
-        ModifierKind::Ethereal { pct: 30 },
+        ModifierKind::Ethereal {
+            effect: EffectId::GHOST_FORM,
+            pct: 30,
+        },
         ModifierKind::TwinGateActive,
         ModifierKind::HookFollowthrough,
         ModifierKind::WrathOfGod,
@@ -305,6 +314,12 @@ fn every_modifier() -> Vec<ModifierKind> {
         },
         ModifierKind::CaduceusHaste { move_pct: 25 },
         ModifierKind::EchoSabreSlow {
+            effect: EffectId::ECHO_SABRE_SLOW,
+            slow_pct: 100,
+            attack_slow: 100,
+        },
+        ModifierKind::EchoSabreSlow {
+            effect: EffectId::HARPOON_SLOW,
             slow_pct: 100,
             attack_slow: 100,
         },
@@ -324,9 +339,22 @@ fn every_modifier() -> Vec<ModifierKind> {
             ramp_ticks: 0,
             since: 1,
         },
+        ModifierKind::UnholyStrength {
+            item: dotaoss_proto::ItemId::BERSERKERS_SABATONS,
+            ramp_ticks: 0,
+            since: 1,
+        },
         ModifierKind::ComboBreaker,
         ModifierKind::Dominated { overlord: false },
         ModifierKind::MeteorBurn {
+            effect: EffectId::METEOR_HAMMER_BURN,
+            dps: 60,
+            slow_pct: 20,
+            building_pct: 25,
+            since: 1,
+        },
+        ModifierKind::MeteorBurn {
+            effect: EffectId::FALLEN_SKY_BURN,
             dps: 60,
             slow_pct: 20,
             building_pct: 25,
@@ -633,6 +661,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::DECAY_DEBUFF,
             EffectId::DECAY_BUFF,
             EffectId::TOMBSTONE_ZOMBIE_DEATHLUST,
+            EffectId::TOMBSTONE_ZOMBIE_HASTE,
             EffectId::UNDYING_BITE,
             EffectId::FLESH_GOLEM,
             EffectId::FLESH_GOLEM_PLAGUE,
@@ -827,7 +856,6 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::CURSED_CROWN,
             EffectId::DARK_WILLOW_BEDLAM,
             EffectId::DARK_WILLOW_FEAR,
-            EffectId::PUGNA_DECREPIFY_ALLY,
             EffectId::GALVANIZED,
             EffectId::ELECTRIC_VORTEX_PULL,
             EffectId::OVERLOAD,
@@ -868,6 +896,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::CURIOSITY,
             EffectId::FLUX_DEBUFF,
             EffectId::MAGNETIC_FIELD_BUFF,
+            EffectId::MAGNETIC_FIELD_EVASION,
             EffectId::SPARK_WRAITH_SLOW,
             EffectId::TEMPEST_DOUBLE_PENALTY,
             EffectId::RUNIC_INFUSION_STACKS,
@@ -1013,7 +1042,6 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::DISSIMILATE_PHASE,
             EffectId::DISSIMILATE_ROOT,
             EffectId::RESONANT_PULSE_BARRIER,
-            EffectId::RESONANT_PULSE_SILENCE,
             EffectId::ICARUS_DIVE,
             EffectId::ICARUS_DIVE_BURN,
             EffectId::FIRE_SPIRIT_COUNT,
@@ -1439,6 +1467,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::MINIBOSS_RADIANCE,
             EffectId::TANGO_HEAL,
             EffectId::FORAGERS_HEALTH,
+            EffectId::FORAGERS_NUTS_CONSUMED,
             EffectId::BALMHOOK_PROTECTION,
             EffectId::ROYALE_WITH_CHEESE_SHIELD,
             EffectId::SEEDS_OF_SERENITY_AURA,
@@ -1720,7 +1749,7 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ("Rooted", "modifier_rooted"),
     ("Disarmed", "modifier_disarmed"),
     ("Broken", "modifier_break"),
-    ("StealWeapon", "modifier_kobold_disarm"),
+    ("SilverEdgeBreak", "modifier_silver_edge_debuff"),
     ("SpeedAura", "modifier_kobold_taskmaster_speed_aura_bonus"),
     (
         "EnvenomedWeapon",
@@ -1858,7 +1887,10 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ("VoodooRestorationAura", "modifier_voodoo_restoration_aura"),
     ("VoodooRestorationHeal", "modifier_voodoo_restoration_heal"),
     ("Maledict", "modifier_maledict"),
-    ("VoodooSwitcheroo", "modifier_witchdoctor_voodoo_switcheroo"),
+    (
+        "VoodooSwitcheroo",
+        "modifier_witch_doctor_voodoo_switcheroo",
+    ),
     ("GrisGrisCounter", "modifier_item_grisgris_counter"),
     ("PurgeSlow", "modifier_item_diffusal_blade_slow"),
     ("SuppressBuff", "modifier_item_disperser_movespeed_buff"),
@@ -1878,7 +1910,7 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ("BloodslingerDebuff", "modifier_item_bloodslinger_debuff"),
     (
         "ConsecratedBarrier",
-        "modifier_item_consecrated_wraps_barrier",
+        "modifier_item_consecrated_wraps_auto_barrier",
     ),
     (
         "ConsecratedSpeed",
@@ -1902,7 +1934,7 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ),
     ("ReapersScythe", "modifier_necrolyte_reapers_scythe"),
     ("SadistStack", "modifier_necrolyte_sadist_counter"),
-    ("DeathSeekerHide", "modifier_necrolyte_death_seeker"),
+    ("DeathSeekerHide", "modifier_death_seeker_out_of_world"),
     ("KrakenShell", "modifier_tidehunter_kraken_shell"),
     ("RavageStun", "modifier_tidehunter_ravage"),
     ("DeadInTheWater", "modifier_tidehunter_dead_in_the_water"),
@@ -1924,7 +1956,7 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ("DarkPact", "modifier_slark_dark_pact"),
     ("Pounce", "modifier_slark_pounce"),
     ("PounceLeash", "modifier_slark_pounce_leash"),
-    ("EssenceShiftBuff", "modifier_slark_essence_shift_buff"),
+    ("EssenceShiftBuff", "modifier_slark_essence_shift"),
     (
         "EssenceShiftDebuff",
         "modifier_slark_essence_shift_debuff_counter",
@@ -1998,7 +2030,8 @@ fn shown_effect(kind: &ModifierKind) -> (u16, String) {
         | &ModifierKind::VilePhialCounter { .. }
         | &ModifierKind::FatalBonds { .. }
         | &ModifierKind::Malefice { .. }
-        | &ModifierKind::SpellBlock => (
+        | &ModifierKind::SpellBlock
+        | ModifierKind::UnholyStrength { .. } => (
             kind.effect_id().0,
             effect_def(kind.effect_id())
                 .expect("registered")
@@ -2016,9 +2049,13 @@ fn shown_effect(kind: &ModifierKind) -> (u16, String) {
         | ModifierKind::Cyclone { effect, .. }
         | ModifierKind::ItemInvis { effect, .. }
         | ModifierKind::CaduceusSlow { effect, .. }
+        | ModifierKind::EchoSabreSlow { effect, .. }
+        | ModifierKind::MeteorBurn { effect, .. }
         | ModifierKind::SoulHeal { effect, .. }
         | ModifierKind::SoulDamage { effect, .. }
         | ModifierKind::HealAmpBuff { effect, .. }
+        | ModifierKind::Ethereal { effect, .. }
+        | ModifierKind::Mending { effect, .. }
         | ModifierKind::Clarity { effect, .. } => (
             effect.0,
             effect_def(*effect).expect("registered").key.to_owned(),

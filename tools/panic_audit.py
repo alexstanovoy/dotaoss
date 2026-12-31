@@ -603,13 +603,28 @@ class Audit:
 
 def build() -> Path:
     """Compiles tools/panic_audit and says where the program is."""
-    command = ["cargo", "build", "--locked", "--profile", "audit", "--manifest-path", str(PROGRAM / "Cargo.toml")]
-    environment = {name: value for name, value in os.environ.items() if name != "CARGO_ENCODED_RUSTFLAGS"}
+    flags = json.dumps(list(RUSTFLAGS), separators=(",", ":"))
+    command = [
+        "cargo",
+        "build",
+        "--locked",
+        "--profile",
+        "audit",
+        "--manifest-path",
+        str(PROGRAM / "Cargo.toml"),
+        "--config",
+        f"target.'cfg(all())'.rustflags={flags}",
+    ]
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in ("CARGO_ENCODED_RUSTFLAGS", "RUSTFLAGS")
+    }
     result = subprocess.run(
         [*command, "--message-format", "json-render-diagnostics"],
         stdout=subprocess.PIPE,
         text=True,
-        env=environment | {"RUSTFLAGS": " ".join(RUSTFLAGS)},
+        env=environment,
     )
     if result.returncode:
         raise Failure("tools/panic_audit does not build")

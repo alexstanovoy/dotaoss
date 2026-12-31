@@ -93,16 +93,6 @@ const EFFECTS: &[EffectDef] = &[
     beat: crate::TickSchedule::AfterInterval,
 })
 },
-    dispellable_debuff(EffectId::RESONANT_PULSE_SILENCE.0, "modifier_void_spirit_resonant_pulse_silence", crate::EffectPolicy {
-    stack: crate::StackPolicy::Replace,
-    count: crate::Count::None,
-    clock: crate::Clock::Timed,
-    illusions: crate::Inherit::No,
-    breaks: crate::BreakPolicy::GateTrigger,
-    resist: crate::Resist::Scaled,
-    immunity: crate::ImmunityPolicy::AsInflictor,
-    beat: crate::TickSchedule::AfterInterval,
-}).with_states(StateRow::always(State::SILENCED)),
     dispellable_debuff(EffectId::ASTRAL_STEP_DEBUFF.0, "modifier_void_spirit_astral_step_debuff", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
     count: crate::Count::None,

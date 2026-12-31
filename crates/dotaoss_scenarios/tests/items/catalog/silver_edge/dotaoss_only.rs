@@ -7,7 +7,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 #[test]
-#[ignore = "pv3 RED: Silver Edge Break uses generic modifier_break instead of Dota's name (live 7029: modifier_silver_edge_debuff; dotaoss: modifier_break)"]
 fn silver_edge_break_has_the_name_of_dota() {
     let (mut s, [am, axe]) = TestServer::arena([
         Seat::rad(HeroId::ANTIMAGE).item("item_silver_edge"),

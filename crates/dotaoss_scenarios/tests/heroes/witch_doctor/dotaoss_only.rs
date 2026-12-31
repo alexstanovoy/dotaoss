@@ -33,7 +33,6 @@ fn gris_gris_is_not_told_as_a_hidden_slot() {
 /// Live Dota 7.42a (`build 7029`): Voodoo Switcheroo lays `modifier_witch_doctor_voodoo_switcheroo`
 /// (with underscore after `witch`), not `modifier_witchdoctor_voodoo_switcheroo`.
 #[test]
-#[ignore = "pv3 RED: Voodoo Switcheroo modifier key omits underscore: live shows modifier_witch_doctor_voodoo_switcheroo, dotaoss modifier_witchdoctor_voodoo_switcheroo"]
 fn voodoo_switcheroo_wears_its_dota_modifier_name() {
     let (mut s, [wd, _]) = TestServer::arena([
         Seat::rad(HeroId::WITCH_DOCTOR)

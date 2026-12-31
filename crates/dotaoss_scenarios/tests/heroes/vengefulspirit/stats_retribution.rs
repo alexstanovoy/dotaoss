@@ -435,9 +435,7 @@ fn vengeful_spirit_retribution_procs_melee_attack_and_phase_items() {
         let mark = s.checkpoint();
         s.hero(vs).attack(axe1).until_hit_on(axe1);
         s.hero(vs).stop();
-        s.observe(axe1)
-            .has_effect(Ef::ECHO_SABRE_SLOW)
-            .assert_true();
+        s.observe(axe1).has_effect(Ef::HARPOON_SLOW).assert_true();
         assert!(
             s.events_for(vs).since(mark).damaged(axe2).total() > 0,
             "Battle Fury must cleave onto secondary target behind primary for Vengeful Spirit"

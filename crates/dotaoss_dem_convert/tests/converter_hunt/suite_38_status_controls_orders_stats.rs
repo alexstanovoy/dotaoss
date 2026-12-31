@@ -14,7 +14,6 @@ use dotaoss_proto::{AbilityId, AbilitySlot, EffectId, Fixed, Order, RecordedOrde
 /// `EffectStat::of_buff` has no `vision` field and silently drops `Stat::Vision` when
 /// `derived_stats::scripted_modifiers::add_tabled` evaluates `modifier_sniper_take_aim_bonus`.
 #[test]
-#[ignore = "pv3 RED: EffectStat::of_buff drops Stat::Vision from Sniper active Take Aim"]
 fn sniper_take_aim_active_adds_bonus_vision() {
     let build_case = |active_buff: bool| {
         let mut demo = SyntheticDemo::new(HERO_SNIPER, HERO_ANTIMAGE);

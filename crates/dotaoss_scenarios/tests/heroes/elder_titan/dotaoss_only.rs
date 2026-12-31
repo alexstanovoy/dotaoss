@@ -64,7 +64,6 @@ fn elder_titan_astral_spirit_carries_its_three_abilities() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Astral Spirit Debuff Immunity uses an invented modifier key (live 7029: modifier_elder_titan_echo_stomp_magic_immune; dotaoss: modifier_elder_titan_ancestral_spirit_immunity)"]
 fn elder_titan_scepter_immunity_has_the_name_of_dota() {
     // Live Dota 7029 names the Scepter Astral Spirit Debuff Immunity buff
     // `modifier_elder_titan_echo_stomp_magic_immune`, not `modifier_elder_titan_ancestral_spirit_immunity`.

@@ -874,30 +874,32 @@ fn effective_controls_fogged_unit_hidden_in_live_and_replay() {
 
 #[test]
 fn unholy_strength_ramp_stacks_and_borrowed_max_hp_match_through_armlet_and_sabatons_toggles() {
-    for it in [ItemId::ARMLET, ItemId::BERSERKERS_SABATONS] {
+    for (it, ef) in [
+        (ItemId::ARMLET, Ef::UNHOLY_STRENGTH),
+        (ItemId::BERSERKERS_SABATONS, Ef::BERSERKERS_SABATONS_ACTIVE),
+    ] {
         let (mut s, [sven, _]) = TestServer::builder()
             .no_creeps()
             .seats([Seat::rad(HeroId::SVEN).item(it), Seat::dire(HeroId::PUCK)])
             .build();
         s.start_game();
         let base_max_hp = s.view(sven).max_hp;
-        s.expect_no_effect(sven, Ef::UNHOLY_STRENGTH);
+        s.expect_no_effect(sven, ef);
 
         s.hero(sven).use_item(it).until_cast();
-        s.wait_stacks(sven, Ef::UNHOLY_STRENGTH, u32::from(UNHOLY_RAMP_TICKS));
+        s.wait_stacks(sven, ef, u32::from(UNHOLY_RAMP_TICKS));
         assert_eq!(
             s.view(sven).max_hp - base_max_hp,
             dotaoss_core::unholy_borrowed_hp(it, UNHOLY_RAMP_TICKS).to_int()
         );
 
         s.hero(sven).use_item(it).until_cast();
-        s.expect_no_effect(sven, Ef::UNHOLY_STRENGTH);
+        s.expect_no_effect(sven, ef);
         assert_eq!(s.view(sven).max_hp, base_max_hp);
     }
 }
 
 #[test]
-#[ignore = "pv3 RED: seven effects go by names that no Dota modifier has; retire old EffectIds and append live keys (live: modifier_item_ring_of_basilius_effect, modifier_item_assault_positive, modifier_pugna_decrepify, modifier_elder_titan_echo_stomp_magic_immune, modifier_brewmaster_liquid_courage_passive, modifier_shredder_reactive_armor, modifier_silence)"]
 fn effects_go_by_the_names_dota_gives_them() {
     // Read off `FindAllModifiers` on Dota 7.42a build 7029. Do NOT rename existing EffectId numbers
     // in place: retire the seven invented IDs and append/emit the live modifier keys.
@@ -931,32 +933,18 @@ fn effects_go_by_the_names_dota_gives_them() {
     // None of the 7 invented non-Dota EffectIds (including `modifier_pugna_decrepify_ally`)
     // may remain unretired under their invented names.
     let still_unretired_invented: Vec<(Ef, &str)> = [
-        (
-            Ef::RING_OF_BASILIUS_AURA,
-            "modifier_item_ring_of_basilius_aura",
-        ),
-        (
-            Ef::ASSAULT_POSITIVE_ARMOR,
-            "modifier_item_assault_positive_armor",
-        ),
-        (Ef::PUGNA_DECREPIFY_ALLY, "modifier_pugna_decrepify_ally"),
-        (
-            Ef::ANCESTRAL_SPIRIT_IMMUNITY,
-            "modifier_elder_titan_ancestral_spirit_immunity",
-        ),
-        (Ef::LIQUID_COURAGE, "modifier_brewmaster_liquid_courage"),
-        (
-            Ef::REACTIVE_ARMOR_STACK,
-            "modifier_shredder_reactive_armor_stack",
-        ),
-        (
-            Ef::RESONANT_PULSE_SILENCE,
-            "modifier_void_spirit_resonant_pulse_silence",
-        ),
+        (Ef(102), "modifier_item_ring_of_basilius_aura"),
+        (Ef(113), "modifier_item_assault_positive_armor"),
+        (Ef(639), "modifier_pugna_decrepify_ally"),
+        (Ef(904), "modifier_elder_titan_ancestral_spirit_immunity"),
+        (Ef(1030), "modifier_brewmaster_liquid_courage"),
+        (Ef(663), "modifier_shredder_reactive_armor_stack"),
+        (Ef(785), "modifier_void_spirit_resonant_pulse_silence"),
     ]
     .into_iter()
     .filter(|&(id, invented)| {
         dotaoss_core::effect_def(id).is_some_and(|def| !def.retired && def.key == invented)
+            || live_key_registered(invented)
     })
     .collect();
     assert_eq!(

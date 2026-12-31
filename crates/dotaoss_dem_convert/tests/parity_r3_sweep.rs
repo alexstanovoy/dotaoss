@@ -453,7 +453,7 @@ fn hero_self_control_modifiers_populate_effective_controls() {
     m.dire_hero.state64 = (1 << 0) | (1 << 1) | (1 << 3);
     let pl_h = Handle::new(10, 1).raw();
     let es_h = Handle::new(11, 1).raw();
-    let m_doppel = m.add_modifier_name("modifier_phantom_lancer_doppelwalk_phase");
+    let m_doppel = m.add_modifier_name("modifier_phantomlancer_dopplewalk_phase");
     let m_trample = m.add_modifier_name("modifier_primal_beast_trample");
     let m_rb = m.add_modifier_name("modifier_earth_spirit_rolling_boulder_caster");
     let m_clone = m.add_modifier_name("modifier_crystal_maiden_crystal_clone_statue");

@@ -19,7 +19,6 @@ fn arena_of_blood_reach_includes_an_aether_lens() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L25L Arena of Blood regen buff goes by a name Dota 7029 gives to none: live modifier_mars_arena_of_blood_buff, dotaoss modifier_mars_arena_of_blood_regen"]
 fn arena_of_blood_regen_modifier_has_the_name_of_dota() {
     // Live Dota 7029 `FindAllModifiers()` on an ally inside L25L Arena of Blood:
     // `modifier_mars_arena_of_blood_buff` (dur 0.50).
@@ -45,7 +44,6 @@ fn arena_of_blood_regen_modifier_has_the_name_of_dota() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Mars Dauntless active buff goes by the emitter name instead of Dota 7029's buff key: live modifier_mars_dauntless_effect, dotaoss modifier_mars_dauntless"]
 fn dauntless_modifier_has_the_name_of_dota() {
     // Live Dota 7029 `FindAllModifiers()` on Mars with 2+ enemies in 900u:
     // `modifier_mars_dauntless_effect` (dur 0.50).

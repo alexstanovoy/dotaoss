@@ -91,19 +91,6 @@ pub const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_caster_sight(1, false),
-    EffectDef {
-    dispellable: true,
-    ..buff(EffectId::PUGNA_DECREPIFY_ALLY.0, "modifier_pugna_decrepify_ally", crate::EffectPolicy {
-    stack: crate::StackPolicy::Replace,
-    count: crate::Count::None,
-    clock: crate::Clock::Timed,
-    illusions: crate::Inherit::No,
-    breaks: crate::BreakPolicy::GateTrigger,
-    resist: crate::Resist::Scaled,
-    immunity: crate::ImmunityPolicy::AsInflictor,
-    beat: crate::TickSchedule::AfterInterval,
-})
-}.with_stat(stats::decrepify_ally),
 ];
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::PUGNA,

@@ -474,10 +474,6 @@ mod tests {
             cat.effect_by_key("modifier_tower_armor_bonus")
         );
         assert_eq!(
-            cat.effect_by_key("modifier_orb_of_corrosion_debuff"),
-            cat.effect_by_key("modifier_item_orb_of_corrosion_debuff")
-        );
-        assert_eq!(
             cat.effect_by_key("modifier_templar_assassin_inner_peace_passive"),
             cat.effect_by_key("modifier_templar_assassin_inner_peace")
         );

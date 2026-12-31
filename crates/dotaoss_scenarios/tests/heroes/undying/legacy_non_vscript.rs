@@ -135,7 +135,7 @@ fn soul_rip_heals_tombstone_pips_and_tombstone_death_xp_and_zombie_frenzy() {
         s.find_units(ut, is_zombie).len() >= 2
     });
     st.hero(foet).set_pools(15, 100);
-    st.wait_for_effect(zombie, Ef::TOMBSTONE_ZOMBIE_DEATHLUST, 3.s());
+    st.wait_for_effect(zombie, Ef::TOMBSTONE_ZOMBIE_HASTE, 3.s());
     assert_eq!(
         exact_attack_speed(st.unit_view(zombie).as_view()),
         Fixed::from_int(180)

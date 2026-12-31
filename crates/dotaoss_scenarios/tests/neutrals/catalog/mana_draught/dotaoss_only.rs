@@ -16,7 +16,6 @@ fn told(s: &TestServer, seat: SeatHandle) -> Vec<&'static str> {
 }
 
 #[test]
-#[ignore = "pv3 RED: Mana Draught is told under a name no tooltip has: live Dota 7029 shows modifier_mana_draught_regeneration, dotaoss modifier_item_mana_draught_regeneration"]
 fn the_draught_goes_by_the_name_its_tooltip_has() {
     let (mut s, [lina, _]) = TestServer::arena([
         Seat::rad(HeroId::LINA).neutral(2, "item_mana_draught", None),

@@ -949,7 +949,7 @@ impl World {
         if let Some(mods) = self.modifiers.get_mut_untracked(on) {
             for held in mods.iter_mut() {
                 if let ModifierKind::Stacks {
-                    effect: EffectId::FORAGERS_KIT,
+                    effect: EffectId::FORAGERS_NUTS_CONSUMED,
                     stacks,
                     max_stacks,
                     ..
@@ -973,11 +973,11 @@ impl World {
             on,
             Modifier::from_delta(
                 ModifierKind::stacks_mod(
-                    EffectId::FORAGERS_KIT,
+                    EffectId::FORAGERS_NUTS_CONSUMED,
                     dotaoss_core::Dispel::No,
                     1,
                     u16::MAX,
-                    Self::effect_stat(EffectId::FORAGERS_KIT, &laying).delta,
+                    Self::effect_stat(EffectId::FORAGERS_NUTS_CONSUMED, &laying).delta,
                 ),
                 Some(user),
                 with,
@@ -1930,6 +1930,7 @@ impl World {
                 self.put_item_modifier(caster, FALLEN_SKY, unit, ModifierKind::Stunned, stun_ticks);
             }
             let kind = ModifierKind::MeteorBurn {
+                effect: EffectId::FALLEN_SKY_BURN,
                 dps: burn[index],
                 slow_pct: 0,
                 building_pct: 100,

@@ -113,7 +113,7 @@ pub const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::HeldOff,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::winters_curse_taunt),
-    gathered(EffectId::ELDWURMS_EDDA.0, "modifier_winter_wyvern_eldwurms_edda", crate::EffectPolicy {
+    gathered(EffectId::ELDWURMS_EDDA.0, "modifier_item_eldwurms_edda", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::Stacks { most: u16::MAX },
     clock: crate::Clock::Endless,

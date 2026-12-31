@@ -99,7 +99,7 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_states(crate::StateRow::always(crate::State::SILENCED)),
-    buff(EffectId::STONE_CALLER_BUFF.0, "modifier_earth_spirit_stone_caller_buff", crate::EffectPolicy {
+    buff(EffectId::STONE_CALLER_BUFF.0, "modifier_earth_spirit_stone_caller_innate", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,
@@ -130,7 +130,7 @@ const EFFECTS: &[EffectDef] = &[
                 ),),
     EffectDef {
     dispellable: false,
-    ..dispellable_debuff(EffectId::EARTH_SPIRIT_PETRIFIED_ENEMY.0, "modifier_earth_spirit_petrify_enemy", crate::EffectPolicy {
+    ..dispellable_debuff(EffectId::EARTH_SPIRIT_PETRIFIED_ENEMY.0, "modifier_earthspirit_petrify", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,

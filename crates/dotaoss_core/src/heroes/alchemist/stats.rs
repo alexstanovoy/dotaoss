@@ -70,3 +70,14 @@ pub fn corrosive_weaponry(laying: &Laying<'_>) -> EffectStat {
         ..StatDelta::ZERO
     })
 }
+
+/// Aghanim's Scepter Synth bonus attack damage per gifted Scepter stack.
+pub fn scepter_bonus_damage(laying: &Laying<'_>) -> EffectStat {
+    EffectStat::of(
+        StatDelta {
+            damage: laying.int(&GOBLINS_GREED.scepter_bonus_damage) as i16,
+            ..StatDelta::ZERO
+        }
+        .scaled(laying.stacks),
+    )
+}

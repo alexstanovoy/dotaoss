@@ -39,7 +39,7 @@ pub const HERO: HeroEntry = HeroEntry {
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }),
-        buff(169, "modifier_witchdoctor_voodoo_switcheroo", crate::EffectPolicy {
+        buff(dotaoss_proto::EffectId::VOODOO_SWITCHEROO.0, "modifier_witch_doctor_voodoo_switcheroo", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,

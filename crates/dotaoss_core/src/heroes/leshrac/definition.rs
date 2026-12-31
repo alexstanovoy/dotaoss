@@ -69,7 +69,7 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::lightning_storm_slow),
-    buff(EffectId::LESHRAC_NIHILISM.0, "modifier_leshrac_greater_lightning_storm", crate::EffectPolicy {
+    buff(EffectId::LESHRAC_NIHILISM.0, "modifier_leshrac_decrepify_aura", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,
@@ -79,7 +79,7 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::nihilism),
-    debuff(EffectId::LESHRAC_NIHILISM_DEBUFF.0, "modifier_leshrac_greater_lightning_storm_debuff", crate::EffectPolicy {
+    debuff(EffectId::LESHRAC_NIHILISM_DEBUFF.0, "modifier_leshrac_decrepify", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,

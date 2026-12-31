@@ -109,7 +109,6 @@ fn primal_split_cancel_is_hidden_on_brewlings_without_scepter() {
 
 /// Live Dota 7029 puts `modifier_brewmaster_primal_split_fire_phase` on the Fire Brewling.
 #[test]
-#[ignore = "pv3 RED: Fire Brewling's phase modifier uses an invented key: live modifier_brewmaster_primal_split_fire_phase, dotaoss modifier_brewmaster_fire_phase"]
 fn fire_brewling_phase_has_the_name_of_dota() {
     let (mut s, [brew, _]) = arena(&[(Ab::PRIMAL_SPLIT, 3)]);
     s.hero(brew).cast(Ab::PRIMAL_SPLIT).until_cast();
@@ -132,7 +131,6 @@ fn fire_brewling_phase_has_the_name_of_dota() {
 /// Live Dota 7029 runs the triggered Liquid Courage buff on `modifier_brewmaster_liquid_courage_passive`
 /// (duration 5 s), not an invented `modifier_brewmaster_liquid_courage` key.
 #[test]
-#[ignore = "pv3 RED: Liquid Courage's buff modifier uses an invented key: live modifier_brewmaster_liquid_courage_passive, dotaoss modifier_brewmaster_liquid_courage"]
 fn liquid_courage_buff_has_the_name_of_dota() {
     let (mut s, [brew, foe]) = arena(&[]);
     s.hero(foe).hit(brew, 500, DamageKind::Pure);

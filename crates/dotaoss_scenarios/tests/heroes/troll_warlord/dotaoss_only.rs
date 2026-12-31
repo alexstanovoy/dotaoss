@@ -40,7 +40,6 @@ fn both_kinds_of_whirling_axes_have_a_button_in_either_stance() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Fervor stack effect uses an invented modifier key (live Dota 7029 modifier_troll_warlord_fervor; dotaoss modifier_troll_warlord_fervor_stacks)"]
 fn fervor_effect_uses_live_dota_modifier_key() {
     // Live Dota 7029 (`FindAllModifiers` & `abilities_english.txt`): Fervor's stack modifier is
     // `modifier_troll_warlord_fervor`, not `modifier_troll_warlord_fervor_stacks`.

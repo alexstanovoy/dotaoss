@@ -10,7 +10,6 @@ use dotaoss_testkit::{Seat, TestServer, item};
 
 /// A client finds the tooltip, the icon and the particles of an effect by its name.
 #[test]
-#[ignore = "pv3 RED: an effect of Orb of Corrosion goes by a name that Dota gives to none (live: modifier_orb_of_corrosion_debuff; dotaoss: modifier_item_orb_of_corrosion_debuff)"]
 fn orb_of_corrosion_debuff_has_the_name_of_dota() {
     let (mut s, [sven, lion]) = TestServer::arena([
         Seat::rad(HeroId::SVEN).item("item_orb_of_corrosion"),

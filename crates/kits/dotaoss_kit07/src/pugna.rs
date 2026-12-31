@@ -193,16 +193,22 @@ impl World {
         let duration = self
             .lv_ticks(caster, &PUGNA_DECREPIFY_V.ability_duration, idx)
             .max(1);
-        let effect = if ally {
-            EffectId::PUGNA_DECREPIFY_ALLY
-        } else {
-            EffectId::PUGNA_DECREPIFY
+        let effect = EffectId::PUGNA_DECREPIFY;
+        let delta = {
+            let values = self.caster_values(caster);
+            let form = if ally {
+                dotaoss_core::heroes::pugna::stats::DecrepifyForm::Ally
+            } else {
+                dotaoss_core::heroes::pugna::stats::DecrepifyForm::Enemy
+            };
+            let laying = dotaoss_core::Laying::new(idx, &values).with_form(form);
+            Self::effect_stat(effect, &laying).delta
         };
         self.lay_stat_mod(
             uc.target,
             ModifierKind::stat_mod(
                 effect,
-                self.laid_stat(effect, caster, idx).delta,
+                delta,
                 if ally {
                     ModFlags::NONE
                 } else {

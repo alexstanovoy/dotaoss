@@ -86,10 +86,10 @@ pub fn magic_reaches(target: &UnitView) -> bool {
     // The status also covers Debuff Immunity whose effect is hidden. The received
     // resistance already includes the bonus. Couriers have innate spell immunity.
     target.statuses.bits & StatusFlags::MAGIC_IMMUNE == 0
-        || target
-            .effects
-            .iter()
-            .any(|effect| effect.id == ITEM_DEBUFF_IMMUNITY_EFFECT)
+        || target.effects.iter().any(|effect| {
+            effect.id == ITEM_DEBUFF_IMMUNITY_EFFECT
+                || effect.id == dotaoss_proto::EffectId::MINOTAUR_HORN_IMMUNE
+        })
         || target.kind != UnitKind::Courier
 }
 

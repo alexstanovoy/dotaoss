@@ -25,7 +25,6 @@ fn geomagnetic_grip_told_reach_grows_with_rank_and_aether_lens() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Enchant Remnant petrify modifier uses an invented key (live Dota 7029: modifier_earthspirit_petrify; dotaoss: modifier_earth_spirit_petrify_enemy)"]
 fn enchant_remnant_petrify_has_the_name_of_dota() {
     // Live Dota 7029 puts `modifier_earthspirit_petrify` on a petrified enemy hero;
     // dotaoss uses `modifier_earth_spirit_petrify_enemy`.
@@ -56,7 +55,6 @@ fn enchant_remnant_petrify_has_the_name_of_dota() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Stone Remnant used-stone bonus lays an invented modifier key (live Dota 7029: modifier_earth_spirit_stone_caller_innate dur=10s; dotaoss: modifier_earth_spirit_stone_caller_buff)"]
 fn stone_remnant_used_buff_has_the_name_of_dota() {
     // Live Dota 7029 updates `modifier_earth_spirit_stone_caller_innate` (dur = 10 s) when Earth
     // Spirit interacts with a Stone Remnant; dotaoss lays `modifier_earth_spirit_stone_caller_buff`.

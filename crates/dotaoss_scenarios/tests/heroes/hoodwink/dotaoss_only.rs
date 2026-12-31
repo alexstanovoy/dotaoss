@@ -59,7 +59,6 @@ fn sharpshooter_tells_how_far_it_is_charged() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the mark of the Boomerang is told under a name no tooltip has: live Dota 7029 shows modifier_hoodwink_hunters_mark, dotaoss modifier_hoodwink_boomerang_mark"]
 fn the_mark_of_the_boomerang_goes_by_the_name_its_tooltip_has() {
     let (mut s, [hood, axe]) = TestServer::arena([
         Seat::rad(HeroId::HOODWINK).level(12).shard(),

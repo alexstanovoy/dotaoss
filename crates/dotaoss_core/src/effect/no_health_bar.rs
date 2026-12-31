@@ -20,15 +20,15 @@ pub const NO_HEALTH_BAR_EFFECT_KEYS: &[&str] = &[
     "modifier_bane_nightmare_invulnerable",
     "modifier_bex_engorge_victim",       // inferred from rules/data
     "modifier_brewmaster_storm_cyclone", // inferred from rules/data
-    "modifier_centaur_cart",
+    "modifier_centaur_mounted",
     "modifier_chaos_knight_phantasm",
     "modifier_courier_shield", // inferred from rules/data
     "modifier_crystal_maiden_crystal_clone_statue",
     "modifier_dazzle_nothl_projection_soul_debuff", // inferred from rules/data
     "modifier_earth_spirit_petrify",                // live spelling: modifier_earthspirit_petrify
-    "modifier_earth_spirit_petrify_enemy",          // live spelling: modifier_earthspirit_petrify
     "modifier_earth_spirit_rolling_boulder_caster", // inferred from rules/data
-    "modifier_ember_spirit_fire_remnant",           // inferred from rules/data
+    "modifier_earthspirit_petrify",
+    "modifier_ember_spirit_fire_remnant", // inferred from rules/data
     "modifier_ember_spirit_sleight_of_fist_caster",
     "modifier_eul_cyclone", // inferred from rules/data
     "modifier_invoker_tornado",
@@ -40,9 +40,9 @@ pub const NO_HEALTH_BAR_EFFECT_KEYS: &[&str] = &[
     "modifier_monkey_king_fur_army_soldier",
     "modifier_monkey_king_transfiguration_hidden",
     "modifier_monkey_king_transform",
-    "modifier_naga_siren_mirror_image_invuln", // live spelling: modifier_naga_siren_mirror_image
-    "modifier_phantom_assassin_blur_active",   // inferred from rules/data
-    "modifier_phantom_lancer_doppelwalk_phase", // live spelling: modifier_phantomlancer_dopplewalk_phase
+    "modifier_naga_siren_mirror_image",
+    "modifier_phantom_assassin_blur_active", // inferred from rules/data
+    "modifier_phantomlancer_dopplewalk_phase",
     "modifier_phoenix_supernova_hiding",
     "modifier_puck_phase_shift",
     "modifier_pudge_swallow_hide", // inferred from rules/data
@@ -56,9 +56,9 @@ pub const NO_HEALTH_BAR_EFFECT_KEYS: &[&str] = &[
     "modifier_twin_gate_fx",
     "modifier_void_spirit_dissimilate_phase",
     "modifier_watch_tower_invulnerable",
-    "modifier_wind_waker",                    // inferred from rules/data
-    "modifier_witchdoctor_voodoo_switcheroo", // live spelling: modifier_witch_doctor_voodoo_switcheroo
-    "modifier_xp_fountain_aura",              // inferred from rules/data
+    "modifier_wind_waker", // inferred from rules/data
+    "modifier_witch_doctor_voodoo_switcheroo",
+    "modifier_xp_fountain_aura", // inferred from rules/data
 ];
 
 /// Unit template keys whose bodies never display an overhead health bar in live Dota 7.42a.

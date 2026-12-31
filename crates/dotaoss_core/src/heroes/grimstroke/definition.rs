@@ -97,7 +97,7 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::ink_swell_buff),
-    buff(EffectId::DARK_PORTRAIT_BUFF.0, "modifier_grimstroke_dark_portrait_buff", crate::EffectPolicy {
+    buff(EffectId::DARK_PORTRAIT_BUFF.0, "modifier_grimstroke_scepter_buff", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,

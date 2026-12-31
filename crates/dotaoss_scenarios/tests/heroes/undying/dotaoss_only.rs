@@ -4,9 +4,6 @@
 use dotaoss_scenarios::helpers::prelude::*;
 
 #[test]
-#[ignore = "pv3 RED: the slow of the zombies has the key of another effect: live \
-            modifier_undying_tombstone_zombie_deathstrike_slow_counter, Rust \
-            modifier_undying_tombstone_zombie_modifier"]
 fn zombie_slow_is_told_as_the_deathstrike_slow_counter() {
     let (mut s, [undying, foe]) = arena_of([
         Seat::rad(Hero::UNDYING)

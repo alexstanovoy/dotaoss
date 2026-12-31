@@ -85,9 +85,6 @@ fn stolen_intelligence_is_one_icon_with_a_count() {
 }
 
 #[test]
-#[ignore = "pv3 RED: permanent Brain Drain loss on its victim uses an invented effect name: live \
-            Dota 7029 puts modifier_silencer_brain_drain_permanent_debuff on the victim, \
-            dotaoss puts modifier_silencer_brain_drain_loss"]
 fn brain_drain_permanent_loss_goes_by_its_dota_name() {
     let (mut s, [silencer, victim]) = TestServer::arena([
         Seat::rad(HeroId::SILENCER).level(6),
