@@ -991,90 +991,96 @@ fn foragers_kit_grants_no_gold_or_cooldown_without_nearby_tree() {
     assert_eq!(s.view(lina).item_cooldown(kit), Duration::ZERO);
 }
 
+fn run_red_ledger_arena(enemies: &[HeroId], use_ledger: bool) -> (TestServer, Vec<SeatHandle>) {
+    let mut lina_seat = Seat::rad(HeroId::LINA)
+        .east(-150)
+        .level(6)
+        .learn(AbilityId::LAGUNA_BLADE, 1);
+    if use_ledger {
+        lina_seat = lina_seat.neutral(1, "item_red_ledger", None);
+    }
+    let offsets = [arena_east(130), ARENA_WEST + Vec2::from_ints(130, 130)];
+    let mut specs = vec![lina_seat];
+    for (i, &h) in enemies.iter().enumerate() {
+        specs.push(Seat::dire(h).at(offsets[i]));
+    }
+    let (mut s, seats) = TestServer::builder()
+        .arena_defaults()
+        .seats_vec(specs)
+        .build();
+    s.start_game();
+    if use_ledger {
+        s.hero(seats[0]).use_neutral().until_cast();
+    } else {
+        s.advance(200.ms());
+    }
+    (s, seats)
+}
+
+fn exec_red_ledger_laguna(s: &mut TestServer, seats: &[SeatHandle], victim_idx: usize) -> i32 {
+    let (lina, victim) = (seats[0], seats[victim_idx]);
+    s.hero(lina).refresh_hero(true, true);
+    s.hero(victim).set_pools(1, 100);
+    let gold0 = s.player(lina).gold();
+    let lina_slot = s.player(lina).slot;
+    let v_id = s.seen_hero(lina, victim).id;
+    let ev = s.measure(lina, |s| {
+        s.hero(lina)
+            .cast_on(AbilityId::LAGUNA_BLADE, victim)
+            .until_death_of(victim);
+    });
+    let bounty: i32 = ev
+        .all()
+        .filter_map(|e| match e.kind {
+            EventKind::Paid {
+                to,
+                payment:
+                    dotaoss_proto::Payment::Gold {
+                        amount,
+                        why: dotaoss_proto::GoldWhy::KillBounty | dotaoss_proto::GoldWhy::Assist,
+                        ..
+                    },
+                from: Some(u),
+                ..
+            } if to == lina_slot && u == v_id => Some(amount),
+            _ => None,
+        })
+        .sum();
+    assert!(bounty > 0, "kill bounty");
+    s.player(lina).gold() - gold0 - bounty
+}
+
 #[test]
 fn red_ledger_lists_two_enemies_and_auto_renews_when_exhausted() {
-    let run_ledger = |enemies: &[HeroId], use_ledger: bool| {
-        let mut lina_seat = Seat::rad(HeroId::LINA)
-            .east(-150)
-            .level(6)
-            .learn(AbilityId::LAGUNA_BLADE, 1);
-        if use_ledger {
-            lina_seat = lina_seat.neutral(1, "item_red_ledger", None);
-        }
-        let offsets = [arena_east(130), ARENA_WEST + Vec2::from_ints(130, 130)];
-        let mut specs = vec![lina_seat];
-        for (i, &h) in enemies.iter().enumerate() {
-            specs.push(Seat::dire(h).at(offsets[i]));
-        }
-        let (mut s, seats) = TestServer::builder()
-            .arena_defaults()
-            .seats_vec(specs)
-            .build();
-        s.start_game();
-        if use_ledger {
-            s.hero(seats[0]).use_neutral().until_cast();
-        } else {
-            s.advance(200.ms());
-        }
-        (s, seats)
-    };
-    let exec_laguna = |s: &mut TestServer, seats: &[SeatHandle], victim_idx: usize| -> i32 {
-        let (lina, victim) = (seats[0], seats[victim_idx]);
-        s.hero(lina).refresh_hero(true, true);
-        s.hero(victim).set_pools(1, 100);
-        let gold0 = s.player(lina).gold();
-        let lina_slot = s.player(lina).slot;
-        let v_id = s.seen_hero(lina, victim).id;
-        let ev = s.measure(lina, |s| {
-            s.hero(lina)
-                .cast_on(AbilityId::LAGUNA_BLADE, victim)
-                .until_death_of(victim);
-        });
-        let bounty: i32 = ev
-            .all()
-            .filter_map(|e| match e.kind {
-                EventKind::Paid {
-                    to,
-                    payment:
-                        dotaoss_proto::Payment::Gold {
-                            amount,
-                            why:
-                                dotaoss_proto::GoldWhy::KillBounty | dotaoss_proto::GoldWhy::Assist,
-                            ..
-                        },
-                    from: Some(u),
-                    ..
-                } if to == lina_slot && u == v_id => Some(amount),
-                _ => None,
-            })
-            .sum();
-        assert!(bounty > 0, "kill bounty");
-        s.player(lina).gold() - gold0 - bounty
-    };
-
-    let (mut plain, ps) = run_ledger(&[HeroId::AXE, HeroId::JUGGERNAUT], false);
-    let (mut ledger, ls) = run_ledger(&[HeroId::AXE, HeroId::JUGGERNAUT], true);
-    let r0 = exec_laguna(&mut ledger, &ls, 1) - exec_laguna(&mut plain, &ps, 1);
-    let r1 = exec_laguna(&mut ledger, &ls, 2) - exec_laguna(&mut plain, &ps, 2);
+    let (mut plain, ps) = run_red_ledger_arena(&[HeroId::AXE, HeroId::JUGGERNAUT], false);
+    let (mut ledger, ls) = run_red_ledger_arena(&[HeroId::AXE, HeroId::JUGGERNAUT], true);
+    let r0 =
+        exec_red_ledger_laguna(&mut ledger, &ls, 1) - exec_red_ledger_laguna(&mut plain, &ps, 1);
+    let r1 =
+        exec_red_ledger_laguna(&mut ledger, &ls, 2) - exec_red_ledger_laguna(&mut plain, &ps, 2);
     assert_eq!(
         [r0, r1],
         [50, 50],
         "Red Ledger pays 50g for each of two targets"
     );
-
-    let (mut plain, ps) = run_ledger(&[HeroId::AXE], false);
-    let (mut ledger, ls) = run_ledger(&[HeroId::AXE], true);
-    assert_eq!(
-        exec_laguna(&mut ledger, &ls, 1) - exec_laguna(&mut plain, &ps, 1),
-        50
-    );
+    // Exhausting both marks auto-renews the hit list.
     for (battle, seats) in [(&mut plain, &ps), (&mut ledger, &ls)] {
         battle.hero(seats[1]).respawn().at(arena_east(130)).stop();
     }
     assert_eq!(
-        exec_laguna(&mut ledger, &ls, 1) - exec_laguna(&mut plain, &ps, 1),
+        exec_red_ledger_laguna(&mut ledger, &ls, 1) - exec_red_ledger_laguna(&mut plain, &ps, 1),
         50,
         "Red Ledger auto-renews exhausted list"
+    );
+
+    // Live `min_hit_list_size = 2`: a lone enemy does not qualify for a bounty mark.
+    let (mut plain1, ps1) = run_red_ledger_arena(&[HeroId::AXE], false);
+    let (mut ledger1, ls1) = run_red_ledger_arena(&[HeroId::AXE], true);
+    assert_eq!(
+        exec_red_ledger_laguna(&mut ledger1, &ls1, 1)
+            - exec_red_ledger_laguna(&mut plain1, &ps1, 1),
+        0,
+        "lone enemy below min_hit_list_size (2) is not marked"
     );
 }
 

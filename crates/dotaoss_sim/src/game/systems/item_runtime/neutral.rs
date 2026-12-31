@@ -733,13 +733,13 @@ impl World {
         if enemies.is_empty() {
             return None;
         }
-        // Match live Dota: a ranked category qualifies at `min_hit_list_size` and marks up to
-        // `min(3, enemies)` targets (falling back to available enemies in 1v1 test arenas).
+        // Live `libserver.so` requires `>= min_hit_list_size` (2) enemies for a ranked category to
+        // qualify (marking 0 in a 1-enemy match) and marks up to `min(3, enemies)` targets.
         let min_limit = def.value_int("min_hit_list_size").max(1) as usize;
         let limit = if enemies.len() >= min_limit {
             enemies.len().min(3)
         } else {
-            enemies.len()
+            0
         };
         let marks = &mut self.neutral_items_rt.red_ledger_marks;
         marks.retain(|&(holder, _)| holder != slot);

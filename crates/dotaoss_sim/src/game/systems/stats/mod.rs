@@ -615,6 +615,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         self.apply_health_regeneration_shares();
         self.settle_regeneration();
         self.settle_chilling_touch_and_presence();
+        self.apply_demo_no_damage();
     }
 
     fn new(
@@ -2617,6 +2618,9 @@ impl<'a, 'data> Derivation<'a, 'data> {
             self.now.invulnerable = true;
             self.now.out_of_world = true;
         }
+    }
+
+    fn apply_demo_no_damage(&mut self) {
         if self
             .cx
             .seats

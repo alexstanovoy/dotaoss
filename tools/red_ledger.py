@@ -2011,6 +2011,57 @@ _IDS_FULL_RE = re.compile(r"^([a-z_]+)\s+(\d+)\s+(live|retired)\s+(\S+)$")
 _RUST_NAME_RE = re.compile(r"^(hero|ability|item|effect)\s+(\S+)(?:\s+(\S+))?$")
 
 
+def _symbol_freed_by_retirement(
+    space: str,
+    symbol: str,
+    retired_freed_symbols: dict[str, set[str]],
+    retired_keys: set[tuple[str, str]],
+) -> bool:
+    if not symbol or symbol == "-":
+        return False
+    if symbol in retired_freed_symbols.get(space, set()):
+        return True
+    suffix = f"_{symbol}"
+    return any(
+        rsp == space and (rkey.upper() == symbol or rkey.upper().endswith(suffix))
+        for rsp, rkey in retired_keys
+    )
+
+
+def _rebound_rust_names(
+    rn_del: dict[str, dict[tuple[str, str], str]],
+    rn_add: dict[str, dict[tuple[str, str], str]],
+    retired_keys: set[tuple[str, str]],
+) -> dict[str, set[tuple[str, str]]]:
+    rebound_names: dict[str, set[tuple[str, str]]] = {}
+    for path, dels in rn_del.items():
+        adds = rn_add.get(path, {})
+        retired_freed: dict[str, set[str]] = {}
+        live_removed: dict[str, set[str]] = {}
+        for (sp, key), old_sym in dels.items():
+            if not old_sym or old_sym == "-":
+                continue
+            bucket = retired_freed if (sp, key) in retired_keys else live_removed
+            bucket.setdefault(sp, set()).add(old_sym)
+        appended_syms: dict[str, set[str]] = {}
+        for (sp, key), sym in adds.items():
+            if (sp, key) not in dels and sym and sym != "-":
+                appended_syms.setdefault(sp, set()).add(sym)
+        allowed = {
+            pair
+            for pair, old_sym in dels.items()
+            if pair not in retired_keys
+            and (new_sym := adds.get(pair)) is not None
+            and new_sym != old_sym
+            and _symbol_freed_by_retirement(pair[0], new_sym, retired_freed, retired_keys)
+            and new_sym not in live_removed.get(pair[0], set())
+            and (old_sym == "-" or old_sym in appended_syms.get(pair[0], set()))
+        }
+        if allowed:
+            rebound_names[path] = allowed
+    return rebound_names
+
+
 def _collect_diff_retirements(
     diff_text: str,
 ) -> tuple[
@@ -2045,36 +2096,14 @@ def _collect_diff_retirements(
 
     lawful_retirements: dict[str, set[tuple[str, str, str]]] = {}
     retired_keys: set[tuple[str, str]] = set()
-    retired_spaces: set[str] = set()
     for path, dels in ids_del.items():
         paired = dels & ids_add.get(path, set())
         if paired:
             lawful_retirements[path] = paired
             for sp, _, key in paired:
                 retired_keys.add((sp, key))
-                retired_spaces.add(sp)
 
-    rebound_names: dict[str, set[tuple[str, str]]] = {}
-    for path, dels in rn_del.items():
-        adds = rn_add.get(path, {})
-        live_removed_symbols: dict[str, set[str]] = {}
-        for (sp, key), old_sym in dels.items():
-            if (sp, key) not in retired_keys and old_sym and old_sym != "-":
-                live_removed_symbols.setdefault(sp, set()).add(old_sym)
-        allowed: set[tuple[str, str]] = set()
-        for pair, old_sym in dels.items():
-            sp = pair[0]
-            new_sym = adds.get(pair)
-            if (
-                new_sym is not None
-                and sp in retired_spaces
-                and new_sym != old_sym
-                and new_sym not in live_removed_symbols.get(sp, set())
-            ):
-                allowed.add(pair)
-        if allowed:
-            rebound_names[path] = allowed
-    return lawful_retirements, retired_keys, rebound_names
+    return lawful_retirements, retired_keys, _rebound_rust_names(rn_del, rn_add, retired_keys)
 
 
 def _validate_ids_added_key(

@@ -3925,6 +3925,68 @@ fn ogre_seal_flop_wears_its_modifier_and_is_airborne_in_flight() {
     );
 }
 
+#[test]
+fn ogre_seal_flop_hops_last_fifteen_ticks_with_live_ballistic_arc() {
+    let (mut s, [rad, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .east(-250)
+            .item("item_helm_of_the_overlord"),
+        Seat::dire(HeroId::SVEN)
+            .east(400)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    let seal = s.spawn_demo_neutral_at(rad, NeutralKind::OgreSeal, DRY);
+    s.hero(rad)
+        .use_item_on("item_helm_of_the_overlord", seal)
+        .until_cast();
+    s.advance(300.ms());
+    s.unit(seal).at(DRY).face_toward(arena_east(400)).hold();
+    let mark = s.checkpoint();
+    s.unit(seal)
+        .cast(NeutralAbility::SealFlop.id())
+        .until_cast();
+
+    // Tick 1 of the 15-tick hop (`distance / speed = 400 / 800 = 0.5 s`): height ~9.71.
+    s.advance(1.ms());
+    let h1 = s
+        .unit_view(seal)
+        .forced
+        .expect("Seal Flop forced motion active on tick 1")
+        .height;
+    assert!(
+        (Fixed::from_ratio(95, 10)..=Fixed::from_ratio(100, 10)).contains(&h1),
+        "expected tick-1 Seal Flop height ~9.71 (live 9.72), got {h1:?}"
+    );
+
+    // Must not land before tick 15 (no damage/slow after 14 ticks), and lands on tick 15.
+    for _ in 0..13 {
+        s.advance(1.ms());
+    }
+    assert!(
+        !s.events_for(rad)
+            .since(mark)
+            .damaged(foe)
+            .by_ability(NeutralAbility::SealFlop.id())
+            .any(),
+        "Seal Flop hop 1 must not land early at tick 14"
+    );
+    s.advance(1.ms());
+    assert!(
+        s.events_for(rad)
+            .since(mark)
+            .damaged(foe)
+            .by_ability(NeutralAbility::SealFlop.id())
+            .any(),
+        "Seal Flop hop 1 must land and deal damage at tick 15 (0.5 s)"
+    );
+    assert!(
+        s.view(foe).has_effect(spell_fx(NeutralAbility::SealFlop)),
+        "Seal Flop hop 1 must apply slow on tick 15 landing"
+    );
+}
+
 /// `ogre_seal_flop` applies a -100% movement speed slow (`modifier_ogre_seal_flop_slow`).
 #[test]
 fn ogre_seal_flop_slow_has_a_stat_row_for_its_100_percent_slow() {

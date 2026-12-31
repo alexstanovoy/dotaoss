@@ -581,6 +581,50 @@ class RedLedgerTests(unittest.TestCase):
         )
         self.assertGreaterEqual(len(ledger.check_append_only_diff(bad_diff)), 1)
 
+    def test_registries_rejects_live_rust_name_rename_with_unrelated_retirement(self) -> None:
+        base_ids = {"crates/dotaoss_proto/registry/ids.txt": {("effect", "128")}}
+        for space, key in [("effect", "modifier_a"), ("ability", "ability_a"), ("item", "item_a")]:
+            ids_hdr = (
+                "diff --git a/crates/dotaoss_proto/registry/ids.txt "
+                "b/crates/dotaoss_proto/registry/ids.txt\n"
+                "--- a/crates/dotaoss_proto/registry/ids.txt\n"
+                "+++ b/crates/dotaoss_proto/registry/ids.txt\n"
+                f"@@ -5,1 +5,1 @@\n-{space} 999 live unrelated_old\n"
+                f"+{space} 999 retired unrelated_old\n"
+                "diff --git a/crates/dotaoss_proto/registry/rust-names.txt "
+                "b/crates/dotaoss_proto/registry/rust-names.txt\n"
+                "--- a/crates/dotaoss_proto/registry/rust-names.txt\n"
+                "+++ b/crates/dotaoss_proto/registry/rust-names.txt\n"
+            )
+            rename_diff = ids_hdr + f"@@ -10,1 +10,1 @@\n-{space} {key} FOO\n+{space} {key} NEW\n"
+            self.assertEqual(
+                len(ledger.check_append_only_diff(rename_diff, existing_ids_by_file=base_ids)),
+                1,
+                f"expected live rename failure with unrelated retirement for {space}",
+            )
+            hijack_diff = (
+                ids_hdr
+                + f"@@ -10,2 +10,1 @@\n-{space} unrelated_old UNRELATED_SYM\n"
+                + f"-{space} {key} FOO\n+{space} {key} UNRELATED_SYM\n"
+            )
+            self.assertEqual(
+                len(ledger.check_append_only_diff(hijack_diff, existing_ids_by_file=base_ids)),
+                1,
+                f"expected live rename failure when dropping old symbol for {space}",
+            )
+        # Lawful promotion of a previously table-only (`-`) live key to a retired key's symbol PASSES.
+        promote_diff = (
+            "diff --git a/crates/dotaoss_proto/registry/ids.txt b/crates/dotaoss_proto/registry/ids.txt\n"
+            "--- a/crates/dotaoss_proto/registry/ids.txt\n+++ b/crates/dotaoss_proto/registry/ids.txt\n"
+            "@@ -5,1 +5,1 @@\n-effect 675 live modifier_silencer_brain_drain_loss\n"
+            "+effect 675 retired modifier_silencer_brain_drain_loss\n"
+            "diff --git a/crates/dotaoss_proto/registry/rust-names.txt b/crates/dotaoss_proto/registry/rust-names.txt\n"
+            "--- a/crates/dotaoss_proto/registry/rust-names.txt\n+++ b/crates/dotaoss_proto/registry/rust-names.txt\n"
+            "@@ -10,1 +10,1 @@\n-effect modifier_silencer_brain_drain_permanent_debuff -\n"
+            "+effect modifier_silencer_brain_drain_permanent_debuff BRAIN_DRAIN_LOSS\n"
+        )
+        self.assertEqual(ledger.check_append_only_diff(promote_diff, existing_ids_by_file=base_ids), [])
+
     def test_run_pending_derives_all_targets_from_test_groups_toml_and_matches_full_path(self) -> None:
         # Verify real repo test_groups.toml maps multi-target groups completely (combat, economy, oracle).
         group_targets = ledger.load_scenario_targets_by_group(ledger.ROOT)

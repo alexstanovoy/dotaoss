@@ -6,7 +6,7 @@ use dotaoss_proto::{
 };
 
 use super::local::mid_config;
-use super::support::run;
+use super::support::{picks, run};
 use crate::game::{Command, Entity, Event, World};
 
 pub const RADIANT: SlotId = SlotId::of::<0>();
@@ -350,25 +350,10 @@ fn equip_neutral_pair(
     world.settle();
 }
 
-#[test]
-fn f4b_ro_review_regressions_coexistence_sr_bauble_ledger_cleanup_and_dispel() {
-    let mut world = duel_world(true, 104);
-    start_game(&mut world);
-    let rad = hero_of(&world, RADIANT);
-    let dire = hero_of(&world, DIRE);
-    let rad_pos = world.pos(rad).unwrap();
-    world.transform.get_mut(dire).unwrap().pos =
-        Vec2::from_ints(rad_pos.x.to_int() + 200, rad_pos.y.to_int());
-    world.settle();
-
+fn assert_ceremonial_robe_and_effect_coexistence(world: &mut World, rad: Entity, dire: Entity) {
     // 1. Ceremonial Robe negative status resistance actually extends debuff durations by +10%!
-    equip(
-        &mut world,
-        rad,
-        "item_ceremonial_robe",
-        "item_enhancement_vital",
-    );
-    run(&mut world, 2);
+    equip(world, rad, "item_ceremonial_robe", "item_enhancement_vital");
+    run(world, 2);
     assert_eq!(world.stats.get(dire).unwrap().status_resist_bp, -1000);
     world.put_modifier(
         dire,
@@ -425,52 +410,64 @@ fn f4b_ro_review_regressions_coexistence_sr_bauble_ledger_cleanup_and_dispel() {
                 .any(|m| matches!(m.kind, dotaoss_core::ModifierKind::ItemBuff { item, .. } if item == idol_id)),
         "Pavise and Idol of Scree'auk must coexist without overwriting each other"
     );
+}
 
-    // 3. Enchanter's Bauble preserves & scales Quickened L3 evasion!
-    equip_neutral_pair(
-        &mut world,
-        rad,
-        RADIANT,
-        "item_enchanters_bauble",
-        "item_enhancement_quickened",
-        3,
-    );
-    assert!(
-        world.stats.get(rad).unwrap().evasion != dotaoss_core::Odds::NEVER,
-        "Enchanter's Bauble must not drop Quickened L3 evasion"
-    );
-
-    // 4. Red Ledger only pays bonus gold when target is marked!
-    equip(&mut world, rad, "item_red_ledger", "item_enhancement_vital");
-    let gold_unmarked_before = world.seats[0].gold;
-    let fall = world.fallen_body(dire, dire, Some(rad), crate::game::DeathCause::Killed);
-    world.on_hero_death_neutral(&fall, Some(rad), 0);
-    assert_eq!(
-        world.seats[0].gold, gold_unmarked_before,
-        "Red Ledger must NOT pay bonus gold for an unmarked hero death"
-    );
+fn assert_red_ledger_marks_and_bonus_gold(world: &mut World, rad: Entity) {
+    // 4a. Lone-enemy match falls below `min_hit_list_size` (2), so Red Ledger marks 0 targets.
+    equip(world, rad, "item_red_ledger", "item_enhancement_vital");
     assert!(world.begin_item(rad, dotaoss_proto::NEUTRAL_SLOT, Target::None));
     assert!(
-        world
-            .neutral_items_rt
+        world.neutral_items_rt.red_ledger_marks.is_empty(),
+        "Red Ledger must mark 0 targets when fewer than min_hit_list_size enemies exist"
+    );
+
+    // 4b. With >= 2 enemies, Red Ledger pays bonus gold only once the target is marked.
+    let mut cfg = mid_config();
+    cfg.cheats = true;
+    cfg.neutral_items = true;
+    cfg.stream = 105;
+    cfg.picks = picks(&[Team::Radiant, Team::Dire, Team::Dire]);
+    let mut trio = World::for_match(&crate::KITS, &cfg, cfg.rng());
+    trio.settle();
+    start_game(&mut trio);
+    let trio_rad = hero_of(&trio, RADIANT);
+    let trio_dire = hero_of(&trio, DIRE);
+    equip(
+        &mut trio,
+        trio_rad,
+        "item_red_ledger",
+        "item_enhancement_vital",
+    );
+    let gold_unmarked_before = trio.seats[0].gold;
+    let fall = trio.fallen_body(
+        trio_dire,
+        trio_dire,
+        Some(trio_rad),
+        crate::game::DeathCause::Killed,
+    );
+    trio.on_hero_death_neutral(&fall, Some(trio_rad), 0);
+    assert_eq!(
+        trio.seats[0].gold, gold_unmarked_before,
+        "Red Ledger must NOT pay bonus gold for an unmarked hero death"
+    );
+    assert!(trio.begin_item(trio_rad, dotaoss_proto::NEUTRAL_SLOT, Target::None));
+    assert!(
+        trio.neutral_items_rt
             .red_ledger_marks
             .iter()
-            .any(|&(s, t)| s == RADIANT && t == dire)
+            .any(|&(s, t)| s == RADIANT && t == trio_dire)
     );
-    world.on_hero_death_neutral(&fall, Some(rad), 0);
+    trio.on_hero_death_neutral(&fall, Some(trio_rad), 0);
     assert_eq!(
-        world.seats[0].gold,
+        trio.seats[0].gold,
         gold_unmarked_before + 50,
         "Red Ledger must pay +50 base gold for a marked hero death"
     );
+}
 
+fn assert_dispel_reset_and_crozier_coexistence(world: &mut World, rad: Entity, dire: Entity) {
     // Basic dispel drops the periodic debuff and its remaining damage.
-    equip(
-        &mut world,
-        rad,
-        "item_jidi_pollen_bag",
-        "item_enhancement_vital",
-    );
+    equip(world, rad, "item_jidi_pollen_bag", "item_enhancement_vital");
     assert!(world.begin_item(rad, dotaoss_proto::NEUTRAL_SLOT, Target::None));
     assert!(world.has_effect(dire, dotaoss_proto::EffectId::JIDI_POLLEN_BAG));
     world.dispel(
@@ -483,7 +480,7 @@ fn f4b_ro_review_regressions_coexistence_sr_bauble_ledger_cleanup_and_dispel() {
     // 6. ResetHero clears all NeutralItemsState for the reset hero (incl. broken_regalia & curio_boost)!
     world.neutral_items_rt.broken_regalia.push(rad);
     world.neutral_items_rt.curio_boost.push((RADIANT, 30));
-    cheat(&mut world, RADIANT, Cheat::ResetHero);
+    cheat(world, RADIANT, Cheat::ResetHero);
     assert!(!world.neutral_items_rt.broken_regalia.contains(&rad));
     assert!(
         !world
@@ -499,12 +496,12 @@ fn f4b_ro_review_regressions_coexistence_sr_bauble_ledger_cleanup_and_dispel() {
     world.transform.get_mut(dire).unwrap().pos =
         Vec2::from_ints(rad_pos.x.to_int() + 150, rad_pos.y.to_int());
     equip(
-        &mut world,
+        world,
         rad,
         "item_helm_of_the_hivemind",
         "item_enhancement_vital",
     );
-    run(&mut world, 2);
+    run(world, 2);
     let crossbow_id = item_by_key("item_crippling_crossbow").unwrap();
     let crossbow_def = item_def(crossbow_id).unwrap();
     world.grant_modifier(rad, dire, (crossbow_id, crossbow_def), 0);
@@ -528,6 +525,37 @@ fn f4b_ro_review_regressions_coexistence_sr_bauble_ledger_cleanup_and_dispel() {
                 .any(|m| matches!(m.kind, dotaoss_core::ModifierKind::ItemBuff { item, .. } if item == crozier_id)),
         "Crella's Crozier movement-steal debuff must stack independently of Crippling Crossbow"
     );
+}
+
+#[test]
+fn f4b_ro_review_regressions_coexistence_sr_bauble_ledger_cleanup_and_dispel() {
+    let mut world = duel_world(true, 104);
+    start_game(&mut world);
+    let rad = hero_of(&world, RADIANT);
+    let dire = hero_of(&world, DIRE);
+    let rad_pos = world.pos(rad).unwrap();
+    world.transform.get_mut(dire).unwrap().pos =
+        Vec2::from_ints(rad_pos.x.to_int() + 200, rad_pos.y.to_int());
+    world.settle();
+
+    assert_ceremonial_robe_and_effect_coexistence(&mut world, rad, dire);
+
+    // 3. Enchanter's Bauble preserves & scales Quickened L3 evasion!
+    equip_neutral_pair(
+        &mut world,
+        rad,
+        RADIANT,
+        "item_enchanters_bauble",
+        "item_enhancement_quickened",
+        3,
+    );
+    assert!(
+        world.stats.get(rad).unwrap().evasion != dotaoss_core::Odds::NEVER,
+        "Enchanter's Bauble must not drop Quickened L3 evasion"
+    );
+
+    assert_red_ledger_marks_and_bonus_gold(&mut world, rad);
+    assert_dispel_reset_and_crozier_coexistence(&mut world, rad, dire);
 }
 
 // Item review wave I3: crafting regressions.

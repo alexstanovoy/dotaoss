@@ -1486,13 +1486,9 @@ impl World {
         leaps_left: u8,
     ) -> bool {
         let Spell::Cast {
-            act:
-                Act::Leap {
-                    distance,
-                    speed,
-                    acceleration,
-                    ..
-                },
+            act: Act::Leap {
+                distance, speed, ..
+            },
             ..
         } = *ability.spell()
         else {
@@ -1530,7 +1526,7 @@ impl World {
             )
             .in_arc(
                 self.tick,
-                ticks_of_ms(leap_ms(distance, speed, acceleration)),
+                ticks_of_ms(leap_ms(distance, speed)),
                 dotaoss_core::OGRE_SEAL_FLOP_FORCED_HEIGHT,
                 0,
                 Some(landing),
@@ -2085,20 +2081,12 @@ fn clamp_step(from: Vec2, to: Vec2, clear: impl Fn(Vec2) -> bool) -> Vec2 {
     interpolate(low)
 }
 
-/// How long a leap of `distance` takes, in milliseconds, starting at `speed` and speeding up by
-/// `acceleration` each second: the time `t` with `distance = speed * t + acceleration * t^2 / 2`.
-fn leap_ms(distance: i32, speed: i32, acceleration: i32) -> i32 {
-    assert!(distance > 0 && speed > 0 && acceleration > 0);
-    let (distance, speed, acceleration) = (
-        i64::from(distance),
-        i64::from(speed),
-        i64::from(acceleration),
-    );
-    // sqrt(speed^2 + 2 * acceleration * distance), in thousandths.
-    let root = (speed * speed + 2 * acceleration * distance)
-        .saturating_mul(1_000_000)
-        .isqrt();
-    ((root - speed * 1000) / acceleration) as i32
+/// Flight time of a constant-speed horizontal leap of `distance` at `speed`, in milliseconds
+/// (`T = distance / speed`, matching live `modifier_ogre_seal_flop` where `leap_acceleration` is
+/// vertical gravity rather than horizontal acceleration).
+fn leap_ms(distance: i32, speed: i32) -> i32 {
+    assert!(distance > 0 && speed > 0);
+    ((i64::from(distance) * 1000 + i64::from(speed) / 2) / i64::from(speed)) as i32
 }
 
 impl World {
