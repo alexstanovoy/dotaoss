@@ -9,7 +9,9 @@
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Observed, Seat, SeatHandle, TestServer, arena_east,
+};
 
 use super::{cw_passive_vs_axe, fx};
 
@@ -813,4 +815,135 @@ fn hitch_a_ride_walking_mid_toss_arcs_lands_on_tick_15_and_rides_along() {
             "walk_start_tick={walk_start_tick}: settled passenger must sit 240u behind Centaur (gap={settled_gap:.2}u)"
         );
     }
+}
+
+/// "Trampled enemies take damage based on Centaur Warrunner's strength": the strength he has as
+/// he tramples them, not the strength he cast with.
+#[test]
+#[ignore = "pv3 RED: Stampede tramples with Centaur's strength of that moment (live 119.7 * 2.5 after losing a Reaver; dotaoss the strength at the cast)"]
+fn stampede_tramples_with_the_strength_centaur_has_at_the_trample() {
+    let (mut s, [c, lion]) = TestServer::arena([
+        Seat::rad(HeroId::CENTAUR)
+            .level(20)
+            .learn(Ab::STAMPEDE, 3)
+            .item("item_reaver")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(700)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    s.hero(c).cast(Ab::STAMPEDE).until_cast();
+    s.hero(c).backpack("item_reaver", 0);
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(c).move_to(arena_east(700));
+    s.advance(1.5.s());
+    // 109.7 strength * 2.5 = 274.25, on 26.8% magic resistance.
+    s.observe_damage_since(mark, lion)
+        .by_ability(Ab::STAMPEDE)
+        .assert_in(Interval::data("274.25 * 0.732 = 200.75", 200..=201));
+}
+
+/// Work Horse gives Centaur a Stampede of his own rank; one already running is lengthened by it.
+#[test]
+#[ignore = "pv3 RED: Work Horse adds its Stampede to one already running (live 4.5 s left -> 8.97 s; dotaoss 4.5 s)"]
+fn work_horse_lengthens_a_stampede_already_running() {
+    let (mut s, [c, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::CENTAUR)
+            .level(20)
+            .learn(Ab::STAMPEDE, 3)
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE).east(1200).held().no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    s.hero(c).cast(Ab::STAMPEDE).until_cast();
+    s.advance(1.s());
+    let running = s
+        .view(c)
+        .effect_remaining(Ef::CENTAUR_STAMPEDE)
+        .expect("Stampede runs");
+    s.hero(c).cast(Ab::WORK_HORSE).until_cast();
+    let lengthened = s
+        .view(c)
+        .effect_remaining(Ef::CENTAUR_STAMPEDE)
+        .expect("Stampede still runs");
+    // Rank 3 lasts 4.5 s; the cast itself takes up to three ticks.
+    let expected = running + 4500.ms();
+    assert!(
+        lengthened <= expected && lengthened >= expected - 100.ms(),
+        "{running:?} left, Work Horse cast: expected about {expected:?}, got {lengthened:?}"
+    );
+}
+
+/// What Centaur's Stampede deals to `lion` as he runs over him under `spell`.
+fn trampled_by(
+    s: &mut TestServer,
+    centaur: SeatHandle,
+    lion: SeatHandle,
+    spell: Ab,
+) -> Observed<i32> {
+    s.hero(centaur).at(ARENA_WEST).hold();
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(centaur).cast(spell).until_cast();
+    s.hero(centaur).move_to(arena_east(700));
+    s.advance(1.5.s());
+    let dealt = s
+        .observe_damage_since(mark, lion)
+        .by_ability(Ab::STAMPEDE)
+        .total();
+    s.hero(centaur).hold();
+    s.wait_effect_end(centaur, Ef::CENTAUR_STAMPEDE);
+    dealt
+}
+
+fn scepter_centaur_before_lion() -> (TestServer, [SeatHandle; 2]) {
+    TestServer::arena([
+        Seat::rad(HeroId::CENTAUR)
+            .level(20)
+            .learn(Ab::STAMPEDE, 3)
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(400)
+            .items([ItemId::HEART; 2])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build()
+}
+
+/// "While active, Centaur gains the benefit of Stampede for the current level of Stampede": he
+/// tramples whoever he runs over, for all that Stampede deals.
+#[test]
+#[ignore = "pv3 RED: Work Horse tramples for all Stampede deals (live 299.25 and the slow once Stampede was cast; dotaoss 0)"]
+fn work_horse_tramples_like_the_stampede_cast_before_it() {
+    let (mut s, [c, lion]) = scepter_centaur_before_lion();
+    let stampede = trampled_by(&mut s, c, lion, Ab::STAMPEDE).into_inner();
+    assert!(stampede > 0, "control: Stampede itself tramples Lion");
+    trampled_by(&mut s, c, lion, Ab::WORK_HORSE).assert_eq(stampede);
+}
+
+/// The same trample when Stampede was learned but not cast yet. Live Dota tramples then too, but
+/// for nothing: the damage and the slow are only filled in by a cast of Stampede itself. The rule
+/// is the current level of Stampede, whether or not it was ever used.
+#[test]
+#[ignore = "pv3 RED: Work Horse tramples for all Stampede deals before Stampede was ever cast too (live tramples for 0, a Dota bug; dotaoss 0)"]
+fn work_horse_tramples_before_stampede_was_ever_cast() {
+    let (mut s, [c, lion]) = scepter_centaur_before_lion();
+    let work_horse = trampled_by(&mut s, c, lion, Ab::WORK_HORSE);
+    let stampede = trampled_by(&mut s, c, lion, Ab::STAMPEDE).into_inner();
+    assert!(stampede > 0, "control: Stampede itself tramples Lion");
+    work_horse.assert_eq(stampede);
 }

@@ -3,7 +3,9 @@
 //! hit timing (disjointed attacks do NOT trigger), Ethereal immunity, and Blade Mail
 //! non-reflection.
 
-use dotaoss_proto::{AbilityId as Ab, ControlKind, HeroId, ItemId, Team};
+use dotaoss_proto::{
+    AbilityId as Ab, ControlKind, EffectId as Ef, HeroId, ItemId, TalentSlot, Team,
+};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
@@ -480,4 +482,202 @@ fn retaliate_l25l_aura_lingers_for_half_a_second_after_leaving_range() {
     s.observe_damage_since(m_gone, attacker)
         .by_ability(Ab::RETALIATE)
         .assert_eq(0);
+}
+
+/// Retaliate is an ability's damage and carries no flag against amplification, so Centaur's own
+/// spell amplification raises it: 45 + 38 (whole points of 35% of 109.7 strength) = 83, with
+/// Kaya 83 * 1.06.
+#[test]
+#[ignore = "pv3 RED: Retaliate is amplified by Centaur's own spell amplification (live 83 * 1.06 with Kaya; dotaoss 83)"]
+fn retaliate_is_raised_by_spell_amplification() {
+    let (mut s, [c, lion]) = cw_vs_lion(20, &[(Ab::RETALIATE, 4)], 350);
+    s.hero(lion).item(ItemId::HEART).item(ItemId::HEART);
+    s.advance(100.ms());
+
+    let plain = s.checkpoint();
+    s.hero(lion).attack(c).until_hit_on(c);
+    s.hero(lion).stop();
+    s.observe_damage_since(plain, lion)
+        .by_ability(Ab::RETALIATE)
+        .assert_eq(lion_l1_phys(83));
+
+    s.hero(c).item("item_kaya");
+    s.advance(2.s());
+    let amplified = s.checkpoint();
+    s.hero(lion).attack(c).until_hit_on(c);
+    s.hero(lion).stop();
+    s.observe_damage_since(amplified, lion)
+        .by_ability(Ab::RETALIATE)
+        .assert_in(Interval::data(
+            "83 * 1.06 = 87.98 on 3-armor Lion (100 / 118) = 74.56",
+            74..=75,
+        ));
+}
+
+/// "Retaliate triggers when the attack hits": a missile thrown at a Centaur who is broken before it
+/// arrives gets no answer.
+#[test]
+#[ignore = "pv3 RED: Retaliate is settled when a missile hits (live silent under a Break laid in flight; dotaoss answers for 69)"]
+fn retaliate_is_silent_when_centaur_is_broken_before_a_missile_lands() {
+    let (mut s, [c, lina]) = TestServer::arena([
+        Seat::rad(HeroId::CENTAUR)
+            .level(20)
+            .learn(Ab::RETALIATE, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LINA).east(600).held().no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    // Control: an unbroken Centaur answers the missile that hits him.
+    let control = s.checkpoint();
+    s.hero(lina).attack(c).until_hit_on(c);
+    s.hero(lina).stop();
+    s.advance(200.ms());
+    s.observe_damage_since(control, lina)
+        .by_ability(Ab::RETALIATE)
+        .assert_gt(0);
+
+    s.advance(2.s());
+    let mark = s.checkpoint();
+    s.hero(lina).attack(c).until_launched();
+    s.hero(lina).stop();
+    s.break_passives(c, 3.s());
+    s.advance(1.s());
+    s.observe_damage_since(mark, c).by_attack().assert_gt(0);
+    s.observe_damage_since(mark, lina)
+        .by_ability(Ab::RETALIATE)
+        .assert_eq(0);
+}
+
+/// Retaliate answers heroes, creeps and buildings. A ward that strikes Centaur gets nothing back.
+#[test]
+#[ignore = "pv3 RED: Retaliate leaves wards alone (live a Plague Ward and a Serpent Ward take 0; dotaoss strikes the Plague Ward)"]
+fn retaliate_does_not_answer_a_plague_ward() {
+    let (mut s, [c, veno]) = TestServer::arena([
+        Seat::rad(HeroId::CENTAUR)
+            .level(20)
+            .learn(Ab::RETALIATE, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::VENOMANCER)
+            .east(400)
+            .level(20)
+            .learn(Ab::PLAGUE_WARD, 4)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.advance(100.ms());
+
+    // Control: Venomancer's own attack is answered.
+    let control = s.checkpoint();
+    s.hero(veno).attack(c).until_hit_on(c);
+    s.hero(veno).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(control, veno)
+        .by_ability(Ab::RETALIATE)
+        .assert_gt(0);
+
+    s.hero(veno)
+        .cast_on(Ab::PLAGUE_WARD, arena_east(300))
+        .until_cast();
+    s.advance(300.ms());
+    let ward = s.summoned(veno, Ab::PLAGUE_WARD, "npc_dota_venomancer_plague_ward", 0);
+    let mark = s.checkpoint();
+    s.unit(ward).attack(c).until_hit_on(c);
+    s.advance(100.ms());
+    s.observe_damage_since(mark, ward)
+        .by_ability(Ab::RETALIATE)
+        .assert_eq(0);
+}
+
+/// An illusion in the aura carries the modifier but strikes nobody back, just as Centaur's own
+/// illusions do not.
+#[test]
+#[ignore = "pv3 RED: the Retaliate aura does nothing for an illusion that is struck (live 0; dotaoss 60)"]
+fn retaliate_l25l_aura_does_not_answer_for_an_allys_illusion() {
+    let (mut s, [_c, ally, lion]) = TestServer::arena([
+        Seat::rad(HeroId::CENTAUR)
+            .level(25)
+            .learn(Ab::RETALIATE, 4)
+            .talent("special_bonus_unique_centaur_1")
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN)
+            .east(300)
+            .items([ItemId::HEART, ItemId::MANTA])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(600)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.advance(500.ms());
+    // Control: Sven himself strikes back under the aura.
+    let control = s.checkpoint();
+    s.hero(lion).attack(ally).until_hit_on(ally);
+    s.hero(lion).stop();
+    s.observe_damage_since(control, lion)
+        .by_ability(Ab::RETALIATE)
+        .assert_gt(0);
+
+    s.hero(ally).use_item(ItemId::MANTA).until_cast();
+    s.advance(300.ms());
+    let image = s.illusion(ally, 0);
+    s.unit(image).at(arena_east(300)).hold();
+    s.advance(600.ms());
+    let mark = s.checkpoint();
+    s.hero(lion).attack(image).until_hit_on(image);
+    s.hero(lion).stop();
+    s.observe_damage_since(mark, lion)
+        .by_ability(Ab::RETALIATE)
+        .assert_eq(0);
+}
+
+/// The shots Lil' Shredder sends at others beside its target are attacks of Snapfire's own, and
+/// each one that hits Centaur is answered.
+#[test]
+#[ignore = "pv3 RED: Retaliate answers Lil' Shredder's side shots at Centaur (live 7 of 7; dotaoss none)"]
+fn retaliate_answers_the_side_shots_of_lil_shredder() {
+    let (mut s, [snapfire, ally, c]) = TestServer::arena([
+        Seat::dire(HeroId::SNAPFIRE)
+            .level(25)
+            .learn(Ab::LIL_SHREDDER, 4)
+            .talent(TalentSlot::of::<5>())
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN)
+            .east(500)
+            .items([ItemId::HEART; 3])
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::CENTAUR)
+            .offset(500, 150)
+            .level(20)
+            .learn(Ab::RETALIATE, 4)
+            .items([ItemId::HEART; 3])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    let mark = s.checkpoint();
+    s.hero(snapfire)
+        .cast(Ab::LIL_SHREDDER)
+        .until_effect(snapfire, Ef::SNAPFIRE_LIL_SHREDDER_BUFF);
+    s.hero(snapfire).attack(ally);
+    s.advance(3.s());
+    s.hero(snapfire).stop();
+
+    // Control: the side shots reach Centaur.
+    s.observe_damage_since(mark, c).total().assert_gt(0);
+    s.observe_damage_since(mark, snapfire)
+        .by_ability(Ab::RETALIATE)
+        .assert_gt(0);
 }
