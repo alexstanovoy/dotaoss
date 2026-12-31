@@ -406,3 +406,34 @@ fn marci_unleash_recovery_allows_slow_attack_at_fixed_rate() {
             70..=160,
         ));
 }
+
+/// A strike that misses spends a Fury charge like any other: five misses end the flurry.
+#[test]
+#[ignore = "pv3 RED: a Fury strike that misses spends its charge (live 5 misses end the flurry; dotaoss spends none)"]
+fn unleash_missed_strikes_spend_fury_charges() {
+    let (mut s, [marci, wind]) = TestServer::arena([
+        Seat::rad(HeroId::MARCI)
+            .level(20)
+            .learn(Ab::MARCI_UNLEASH, 3)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::WINDRUNNER)
+            .east(130)
+            .level(20)
+            .learn(Ab::WINDRUN, 4)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(marci).cast(Ab::MARCI_UNLEASH).until_cast();
+    s.hero(wind).cast(Ab::WINDRUN).until_cast();
+    let mark = s.checkpoint();
+    s.hero(marci).attack(wind);
+    s.advance(1.5.s());
+    // Control: every strike missed.
+    s.observe_damage_since(mark, wind).by_attack().assert_eq(0);
+    s.observe(marci)
+        .has_effect(Ef::MARCI_UNLEASH_FLURRY)
+        .assert_false();
+}

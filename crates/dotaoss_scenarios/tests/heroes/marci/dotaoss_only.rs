@@ -6,7 +6,7 @@ use dotaoss_proto::{
     AbilityId as Ab, BarrierKind, DamageKind, EffectId as Ef, HeroId, Inflictor, ItemId,
 };
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 /// Live's `modifier_marci_unleash_flurry` counts the blows left of the five.
 #[test]
@@ -159,4 +159,93 @@ fn marci_bodyguard_shared_barrier_drains_replenishes_and_projects_on_both_bearer
     s.hero(foe).hit(ally, 350, DamageKind::Pure);
     assert!(s.view(marci).barriers.is_empty());
     assert!(s.view(ally).barriers.is_empty());
+}
+
+/// 30% of what a blow on a hero deals restores the barrier. An illusion counts as the hero it
+/// looks like, but the triple damage it takes does not: only the blow itself is counted.
+#[test]
+#[ignore = "pv3 RED: Bodyguard's barrier is restored by the blow itself, not by the triple damage an image takes (live 28 of 273 lost; dotaoss 97 of 321)"]
+fn bodyguard_barrier_refill_leaves_out_the_extra_damage_an_illusion_takes() {
+    let (mut s, [marci, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARCI)
+            .level(20)
+            .learn(Ab::MARCI_BODYGUARD, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN)
+            .offset(0, 300)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .east(600)
+            .items([ItemId::HEART, ItemId::MANTA])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(foe).use_item(ItemId::MANTA).until_cast();
+    s.advance(300.ms());
+    let image = s.illusion(foe, 0);
+    s.unit(image).at(arena_east(120)).hold();
+    s.hero(marci)
+        .cast_on(Ab::MARCI_BODYGUARD, ally)
+        .until_effect(ally, Ef::MARCI_BODYGUARDED);
+    s.hero(foe).hit(marci, 200, DamageKind::Pure);
+    s.advance(100.ms());
+    let spent = s.view(marci).barriers[0].remaining;
+
+    let mark = s.checkpoint();
+    s.hero(marci).attack(image).until_hit_on(image);
+    s.hero(marci).stop();
+    let dealt = s
+        .observe_damage_since(mark, image)
+        .by_attack()
+        .total()
+        .into_inner();
+    let refill = s.view(marci).barriers[0].remaining - spent;
+    // A melee hero's Manta image takes 300%, so 30% of the blow is a tenth of what it lost.
+    Interval::data(
+        "a tenth of what the image lost",
+        dealt / 10 - 1..=dealt / 10 + 1,
+    )
+    .assert_contains(refill as i32, "barrier restored");
+}
+
+/// A Spirit Bear counts as a hero for the shared barrier, as it does for lifesteal.
+#[test]
+#[ignore = "pv3 RED: a blow on a Spirit Bear restores Bodyguard's barrier (live 42 for 140; dotaoss 0)"]
+fn bodyguard_barrier_is_restored_by_a_hit_on_a_spirit_bear() {
+    let (mut s, [marci, ally, druid]) = TestServer::arena([
+        Seat::rad(HeroId::MARCI)
+            .level(20)
+            .learn(Ab::MARCI_BODYGUARD, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN)
+            .offset(0, 300)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LONE_DRUID)
+            .level(7)
+            .east(1100)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(120)).hold();
+    s.hero(marci)
+        .cast_on(Ab::MARCI_BODYGUARD, ally)
+        .until_effect(ally, Ef::MARCI_BODYGUARDED);
+    s.hero(druid).hit(marci, 200, DamageKind::Pure);
+    s.advance(100.ms());
+    let spent = s.view(marci).barriers[0].remaining;
+
+    s.hero(marci).attack(bear).until_hit_on(bear);
+    s.hero(marci).stop();
+    assert!(
+        s.view(marci).barriers[0].remaining > spent,
+        "a blow on the bear restores the barrier from {spent}"
+    );
 }
