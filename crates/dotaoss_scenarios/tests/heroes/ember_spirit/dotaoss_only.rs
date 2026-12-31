@@ -8,7 +8,6 @@ use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_offset};
 /// Live holds one `modifier_ember_spirit_fire_remnant_timer`, "Fire Remnants expire after 45
 /// seconds", for each Remnant.
 #[test]
-#[ignore = "pv3 RED: no effect tells when a Fire Remnant runs out: live counts 45 s down for each of two, dotaoss for none"]
 fn each_fire_remnant_counts_down_on_ember() {
     let (mut s, [ember, _]) = TestServer::arena([
         Seat::rad(HeroId::EMBER_SPIRIT)
@@ -87,7 +86,6 @@ fn immolation_lays_its_burn_debuff_on_burned_enemies() {
 /// Live build 7029: Flame Guard puts `modifier_ember_spirit_flame_guard_debuff` (`d = 0.50`) on
 /// enemies burned by the aura.
 #[test]
-#[ignore = "pv3 RED: Flame Guard damages enemies without applying modifier_ember_spirit_flame_guard_debuff (live Dota 7029: present with 0.5 s linger; dotaoss: absent)"]
 fn flame_guard_lays_its_burn_debuff_on_burned_enemies() {
     let (mut s, [ember, pudge]) = TestServer::arena([
         Seat::rad(HeroId::EMBER_SPIRIT)

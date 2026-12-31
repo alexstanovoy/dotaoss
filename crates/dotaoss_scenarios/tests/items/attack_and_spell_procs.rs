@@ -864,10 +864,13 @@ fn dotaoss_bug_mjollnir_cannot_apply_static_charge_to_an_invulnerable_ally() {
 
     let (mut s, [holder, ally]) = TestServer::arena([
         Seat::rad(HeroId::AXE).item("item_mjollnir").passive(),
-        Seat::rad(HeroId::LINA).east(130).passive(),
+        Seat::rad(HeroId::LINA)
+            .east(130)
+            .item("item_cyclone")
+            .passive(),
     ])
     .build();
-    s.hero(ally).invulnerable(true);
+    s.hero(ally).use_item_on("item_cyclone", ally).until_cast();
     s.observe(ally).invulnerable.assert_true();
     s.hero(holder)
         .try_use_item_on("item_mjollnir", ally)

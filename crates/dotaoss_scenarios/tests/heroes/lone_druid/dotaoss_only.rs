@@ -12,7 +12,6 @@ use super::ld_passive_vs_pudge;
 /// `modifier_lone_druid_true_form_transform` (dur=1.93), NOT `modifier_lone_druid_true_form`
 /// (which is applied only once the transformation finishes, dur=25.00).
 #[test]
-#[ignore = "pv3 RED: True Form lays modifier_lone_druid_true_form immediately during the 1.933s transform: live 7029 mid-transform [modifier_lone_druid_true_form_transform], dotaoss [modifier_lone_druid_true_form]"]
 fn true_form_transform_lays_the_transform_modifier_before_true_form() {
     let (mut s, [ld, _]) = ld_passive_vs_pudge(18, &[(Ab::LONE_DRUID_TRUE_FORM, 3)], 800);
     s.hero(ld).cast(Ab::LONE_DRUID_TRUE_FORM).until_cast();
@@ -43,7 +42,6 @@ fn true_form_transform_lays_the_transform_modifier_before_true_form() {
 /// with `GetStackCount() == 2` and `GetDuration() == 10.00` so the client sees the 1..4 stack buildup
 /// before the 5th stack roots.
 #[test]
-#[ignore = "pv3 RED: Entangle buildup hides its stack counter modifier before the 5th hit: live 7029 modifier_lone_druid_entangle_counter stacks=Some(Some(2)), dotaoss None"]
 fn entangle_counter_is_told_as_a_counted_modifier_before_the_fifth_hit() {
     let (mut s, [ld, foe]) = ld_passive_vs_pudge(7, &[(Ab::LONE_DRUID_ENTANGLE, 4)], 350);
     s.hero(ld)
@@ -69,7 +67,6 @@ fn entangle_counter_is_told_as_a_counted_modifier_before_the_fifth_hit() {
 /// Live Dota 7.42a (`build 7029`): Aghanim's Shard Savage Roar lays `modifier_lone_druid_rabid`
 /// (dur=4.00) on Lone Druid and nearby allies, NOT `modifier_lone_druid_savage_roar`.
 #[test]
-#[ignore = "pv3 RED: Shard Savage Roar ally haste lays modifier_lone_druid_savage_roar instead of modifier_lone_druid_rabid: live 7029 [modifier_lone_druid_rabid] (control MS 319==319), dotaoss [modifier_lone_druid_savage_roar]"]
 fn savage_roar_shard_lays_rabid_on_allies_not_savage_roar() {
     let (mut s, [ld, ally, _foe]) = TestServer::arena([
         Seat::rad(HeroId::LONE_DRUID)

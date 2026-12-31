@@ -527,10 +527,13 @@ fn skills_dotaoss_bug_false_promise_refuses_an_invulnerable_ally() {
             .level(6)
             .learn(Ab::FALSE_PROMISE, 1)
             .passive(),
-        Seat::rad(HeroId::SVEN).east(100).passive(),
+        Seat::rad(HeroId::SVEN)
+            .east(100)
+            .item("item_cyclone")
+            .passive(),
     ])
     .build();
-    s.hero(ally).invulnerable(true);
+    s.hero(ally).use_item_on("item_cyclone", ally).until_cast();
     s.observe(ally).invulnerable.assert_true();
     s.hero(oracle)
         .try_cast_on(Ab::FALSE_PROMISE, ally)

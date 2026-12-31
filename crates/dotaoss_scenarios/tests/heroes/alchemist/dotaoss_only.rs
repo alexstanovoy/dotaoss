@@ -103,7 +103,6 @@ fn corrosive_weaponry_has_a_stat_row_for_its_tooltip() {
 /// Live Dota 7.42a (`build 7029`): during the 0.35 s Chemical Rage transformation, Alchemist
 /// wears `modifier_alchemist_chemical_rage_transform` (duration 0.35 s), not generic `modifier_stunned`.
 #[test]
-#[ignore = "pv3 RED: Chemical Rage 0.35 s transform lays generic modifier_stunned: live shows modifier_alchemist_chemical_rage_transform (dur 0.35 s)"]
 fn chemical_rage_transform_uses_its_own_modifier_name() {
     let (mut s, [alch, _]) = TestServer::arena([
         Seat::rad(HeroId::ALCHEMIST)

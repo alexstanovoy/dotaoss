@@ -396,6 +396,19 @@ impl World {
             .get()
     }
 
+    fn grip_held_active(&self, grip: &FiendsGripEntry) -> bool {
+        let Some(mods) = self.modifiers.get(grip.victim) else {
+            return false;
+        };
+        mods.active().any(|held| {
+            (grip.caster_channeling
+                && held.source == Some(grip.caster)
+                && held.kind.effect_id() == Ef::BANE_FIENDS_GRIP)
+                || (held.kind.effect_id() == Ef::BANE_FIENDS_GRIP_ILLUSION
+                    && held.source.is_some_and(|src| grip.illusions.contains(&src)))
+        })
+    }
+
     fn spawn_fiends_grip_illusions(
         &mut self,
         caster: Entity,
@@ -443,6 +456,19 @@ impl World {
                 copy_hp_mana: true,
             }) {
                 self.set_order(ill, UnitOrder::Stand);
+                self.put_stat_modifier(
+                    victim,
+                    Modifier::from_delta(
+                        Mk::stat_mod_stackable(
+                            Ef::BANE_FIENDS_GRIP_ILLUSION,
+                            StatDelta::ZERO,
+                            ModFlags::NONE,
+                        ),
+                        Some(ill),
+                        fg_inf,
+                        Some(channel_ticks),
+                    ),
+                );
                 illusions.push(ill);
             }
         }
@@ -465,17 +491,26 @@ impl World {
     }
 
     fn end_bane_grip_for_instance(&mut self, caster: Entity, instance: u32) {
+        let mut victims = Vec::new();
         for grip in &mut self.bane.grips {
             if grip.caster == caster && grip.instance == instance {
                 grip.caster_channeling = false;
+                victims.push(grip.victim);
             }
+        }
+        for victim in victims {
+            self.remove_stat_modifiers_where(victim, RemovalReason::Teardown, |held| {
+                held.source == Some(caster) && held.kind.effect_id() == Ef::BANE_FIENDS_GRIP
+            });
         }
         self.teardown_grips(|grip| !grip.caster_channeling && grip.illusions.is_empty());
     }
 
     fn release_grip(&mut self, grip: &FiendsGripEntry) {
         self.remove_stat_modifiers_where(grip.victim, RemovalReason::Teardown, |held| {
-            held.source == Some(grip.caster) && held.kind.effect_id() == Ef::BANE_FIENDS_GRIP
+            (held.source == Some(grip.caster) && held.kind.effect_id() == Ef::BANE_FIENDS_GRIP)
+                || (held.kind.effect_id() == Ef::BANE_FIENDS_GRIP_ILLUSION
+                    && held.source.is_some_and(|src| grip.illusions.contains(&src)))
         });
         for &illusion in &grip.illusions {
             self.despawn(illusion);
@@ -498,24 +533,33 @@ impl World {
     }
 
     fn tick_fiends_grip(&mut self, grip: &mut FiendsGripEntry) -> bool {
-        if self.tick >= grip.expires
-            || !self.alive(grip.victim)
-            || self.grip_ticks(grip.caster, grip.victim).is_none()
-        {
+        if self.tick >= grip.expires || !self.alive(grip.victim) || !self.grip_held_active(grip) {
             self.release_grip(grip);
             return false;
         }
-        if self.grip_interrupted(grip.caster) {
+        if grip.caster_channeling && self.grip_interrupted(grip.caster) {
             grip.caster_channeling = false;
+            let caster = grip.caster;
+            self.remove_stat_modifiers_where(grip.victim, RemovalReason::Teardown, |held| {
+                held.source == Some(caster) && held.kind.effect_id() == Ef::BANE_FIENDS_GRIP
+            });
         }
+        let mut lost = Vec::new();
         grip.illusions.retain(|&illusion| {
             if self.grip_interrupted(illusion) {
-                self.despawn(illusion);
+                lost.push(illusion);
                 false
             } else {
                 true
             }
         });
+        for illusion in lost {
+            self.remove_stat_modifiers_where(grip.victim, RemovalReason::Teardown, |held| {
+                held.source == Some(illusion)
+                    && held.kind.effect_id() == Ef::BANE_FIENDS_GRIP_ILLUSION
+            });
+            self.despawn(illusion);
+        }
         if !grip.caster_channeling && grip.illusions.is_empty() {
             self.release_grip(grip);
             return false;

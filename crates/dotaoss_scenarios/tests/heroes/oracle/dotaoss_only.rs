@@ -378,11 +378,7 @@ fn fortunes_end_l25r_publishes_visible_purge_modifier() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Diviner's Deck The Tower reports barrier capacity as stacks and omits the upcoming *_next card modifier (live 7029 stacks=0 + modifier_oracle_diviners_deck_*_next; dotaoss stacks=400, no *_next)"]
-fn diviners_deck_the_tower_reports_zero_stacks_and_exposes_next_card() {
-    // Live Dota 7029: `modifier_oracle_diviners_deck_the_tower` reports `GetStackCount() == 0`,
-    // and Scepter always publishes a `modifier_oracle_diviners_deck_*_next` modifier for the
-    // upcoming card.
+fn diviners_deck_the_tower_reports_zero_stacks() {
     let (s, oracle, _, _) = oracle_with_card(Ef::ORACLE_DECK_THE_TOWER);
     let view = s.view(oracle);
     let tower = view
@@ -393,18 +389,33 @@ fn diviners_deck_the_tower_reports_zero_stacks_and_exposes_next_card() {
     assert_eq!(
         tower.stacks.unwrap_or(0),
         0,
-        "live modifier_oracle_diviners_deck_the_tower has 0 stacks"
+        "modifier_oracle_diviners_deck_the_tower has 0 stacks"
     );
-    let keys: Vec<_> = view
-        .effects
-        .iter()
-        .filter_map(|row| dotaoss_core::effect_def(row.id))
-        .map(|def| def.key)
-        .collect();
+}
+
+#[test]
+fn diviners_deck_exposes_next_card_to_wearer_side_only() {
+    let (s, oracle, ally, foe) = oracle_with_card(Ef::ORACLE_DECK_THE_TOWER);
+    let next_keys = |viewer| -> Vec<&'static str> {
+        s.seen_hero(viewer, oracle)
+            .effects
+            .iter()
+            .filter_map(|row| dotaoss_core::effect_def(row.id))
+            .map(|def| def.key)
+            .filter(|k| k.starts_with("modifier_oracle_diviners_deck_") && k.ends_with("_next"))
+            .collect()
+    };
+    let own = next_keys(oracle);
+    assert_eq!(own.len(), 1, "expected upcoming *_next card, got {own:?}");
+    assert_eq!(next_keys(ally), own, "allies see Oracle's upcoming card");
+    // Control: enemy sees Oracle and his active card, but never his upcoming *_next card.
     assert!(
-        keys.iter()
-            .any(|k| k.starts_with("modifier_oracle_diviners_deck_") && k.ends_with("_next")),
-        "expected upcoming *_next Tarot card modifier, got {keys:?}"
+        s.seen_hero(foe, oracle)
+            .has_effect(Ef::ORACLE_DECK_THE_TOWER)
+    );
+    assert!(
+        next_keys(foe).is_empty(),
+        "enemies must not see Oracle's upcoming *_next card"
     );
 }
 

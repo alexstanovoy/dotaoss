@@ -116,6 +116,16 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::rip_tide),
+    buff(EffectId::NAGA_RIPTIDE_COUNTER.0, "modifier_naga_riptide_counter", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
     buff(EffectId::SONG_OF_THE_SIREN_AURA.0, "modifier_naga_siren_song_of_the_siren_aura", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,

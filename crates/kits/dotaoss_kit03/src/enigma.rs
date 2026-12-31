@@ -18,7 +18,8 @@ use dotaoss_sim::game::systems::enigma::{
     BlackHoleChannel, EidolonTrack, MAX_BLACK_HOLES, MAX_EIDOLONS_GLOBAL, MAX_EIDOLONS_PER_OWNER,
 };
 use dotaoss_sim::game::{
-    CastCx, CastResult, GroundZone, Hit, RemovalReason, StatBonus, WENT_OFF, World, push_bounded,
+    CastCx, CastResult, GroundZone, Hit, Modifier, RemovalReason, StatBonus, WENT_OFF, World,
+    push_bounded,
 };
 
 #[dotaoss_derive::kit(EnigmaKit)]
@@ -560,6 +561,10 @@ impl World {
         );
         for &victim in &inner {
             bh.held.push(victim);
+            self.remove_modifiers_where(victim, RemovalReason::Replaced, |m| {
+                m.kind.effect_id() == Ef::ENIGMA_BLACK_HOLE_SCEPTER_PULL
+                    && m.source == Some(bh.caster)
+            });
             self.lay_stat_mod(
                 victim,
                 Mk::state(
@@ -586,23 +591,7 @@ impl World {
 
         // The Scepter ring pulls without stunning, debuff-immune units included.
         if bh.scepter_radius > bh.radius && bh.scepter_drag_per_tick > Fixed::ZERO {
-            let outer = self.enemy_area_targets(
-                bh.caster,
-                bh.center,
-                dotaoss_sim::game::Radius::aoe(bh.scepter_radius),
-                true,
-            );
-            for victim in outer {
-                if !inner.contains(&victim) {
-                    self.black_hole_pull(
-                        bh,
-                        victim,
-                        bh.scepter_drag_per_tick,
-                        bh.scepter_rotate_brads_per_tick,
-                        &previously_pulled,
-                    );
-                }
-            }
+            self.step_black_hole_scepter_ring(bh, &inner, &previously_pulled);
         }
         for victim in previously_held {
             if !bh.held.contains(&victim) {
@@ -613,6 +602,43 @@ impl World {
             if !bh.pulled.iter().any(|&(unit, _)| unit == victim) {
                 self.settle_black_hole_pull(victim, origin);
             }
+        }
+    }
+
+    fn step_black_hole_scepter_ring(
+        &mut self,
+        bh: &mut BlackHoleChannel,
+        inner: &[Entity],
+        previously_pulled: &[(Entity, Vec2)],
+    ) {
+        let outer = self.enemy_area_targets(
+            bh.caster,
+            bh.center,
+            dotaoss_sim::game::Radius::aoe(bh.scepter_radius),
+            true,
+        );
+        for victim in outer {
+            if inner.contains(&victim) {
+                continue;
+            }
+            self.put_modifier(
+                victim,
+                Modifier::new(
+                    Mk::Marker {
+                        effect: Ef::ENIGMA_BLACK_HOLE_SCEPTER_PULL,
+                    },
+                    Some(bh.caster),
+                    Some(Inflictor::Ability(Ab::BLACK_HOLE)),
+                    Some(rules::AURA_LINGER_TICKS),
+                ),
+            );
+            self.black_hole_pull(
+                bh,
+                victim,
+                bh.scepter_drag_per_tick,
+                bh.scepter_rotate_brads_per_tick,
+                previously_pulled,
+            );
         }
     }
 

@@ -1110,13 +1110,6 @@ impl ActiveStats {
                 self.ethereal_pct = self.ethereal_pct.max(amp);
                 stat.delta.magic_resist_pct = 0;
             }
-            EffectId::BRISTLEBACK_VISCOUS_NASAL_GOO => {
-                use dotaoss_core::heroes::bristleback::data::BRISTLEBACK_VISCOUS_NASAL_GOO_V as GOO;
-                let slow = laying.int(&GOO.base_move_slow) * 100;
-                stat.delta.move_speed_bp = stat.delta.move_speed_bp.saturating_sub(slow);
-                let armor = stat_points(laying.int(&GOO.base_armor) * 10);
-                stat.delta.armor_tenths = stat.delta.armor_tenths.saturating_sub(armor);
-            }
             _ => {
                 if let Some(told) = modifier.told_pace {
                     stat.delta.move_speed_bp = told;

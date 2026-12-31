@@ -26,7 +26,6 @@ fn eelskin_icon_counts_the_nagas_near() {
 }
 
 #[test]
-#[ignore = "pv3 RED: nothing shows how many hits Rip Tide has counted, where Dota's icon counts them (live act 1 and 2; dotaoss None and None)"]
 fn rip_tide_shows_the_hits_it_has_counted() {
     // Dota 7029: `modifier_naga_riptide_counter`, "Rip Tide attack counter", on Naga Siren.
     let (mut s, [naga, foe]) = TestServer::arena([

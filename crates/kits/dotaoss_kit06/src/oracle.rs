@@ -9,7 +9,7 @@ use dotaoss_sim::game::systems::oracle::{
     CARD_COUNT, CARD_DEATH, CARD_THE_FOOL, CARD_THE_LOVERS, CARD_THE_TOWER, CARD_THE_WORLD,
     ConstantPurge, DivinersDeckState, FortunesEndChannel, MAX_CONSTANT_PURGE_TARGETS,
     MAX_DIVINERS_DECKS, MAX_ORACLE_CHANNELS, PromiseSettlement, RainOfDestinyZone,
-    is_diviners_deck_effect, roll_next_tarot_card,
+    diviners_next_effect, is_diviners_deck_effect, is_diviners_next_effect, roll_next_tarot_card,
 };
 use dotaoss_sim::game::{
     CastCx, CastResult, Dispel, DispelPower, Entity, FortunesEndImpact, Hit, Landed, Modifier,
@@ -527,7 +527,7 @@ impl World {
         }
     }
 
-    fn apply_diviners_card(&mut self, unit: Entity, card: u8, duration: u32) {
+    fn apply_diviners_card(&mut self, unit: Entity, card: u8, next_card: u8, duration: u32) {
         self.remove_modifiers_where(unit, RemovalReason::Teardown, |h| {
             is_diviners_deck_effect(h.kind.effect_id())
         });
@@ -549,6 +549,26 @@ impl World {
             }
         };
         self.lay_stat_mod(unit, kind, unit, AbilityId::DIVINERS_DECK, duration);
+        self.sync_diviners_next_card(unit, next_card);
+    }
+
+    fn sync_diviners_next_card(&mut self, unit: Entity, next_card: u8) {
+        let wanted = diviners_next_effect(next_card);
+        if self.has_effect(unit, wanted) {
+            return;
+        }
+        self.remove_modifiers_where(unit, RemovalReason::Teardown, |h| {
+            is_diviners_next_effect(h.kind.effect_id())
+        });
+        self.put_modifier(
+            unit,
+            Modifier::new(
+                ModifierKind::Marker { effect: wanted },
+                Some(unit),
+                Some(Inflictor::Ability(AbilityId::DIVINERS_DECK)),
+                None,
+            ),
+        );
     }
 
     /// Damage hook for Oracle: resets Diviner's Deck (The Tower) barrier restore timer.
@@ -702,6 +722,7 @@ impl World {
                 self.oracle.decks.remove(pos);
                 self.remove_stat_modifiers_where(hero, RemovalReason::Teardown, |h| {
                     is_diviners_deck_effect(h.kind.effect_id())
+                        || is_diviners_next_effect(h.kind.effect_id())
                 });
             }
             return;
@@ -724,7 +745,7 @@ impl World {
                     tower_cd_ticks: 0,
                 },
             );
-            self.apply_diviners_card(hero, cur, dur);
+            self.apply_diviners_card(hero, cur, next, dur);
             return;
         };
         if self.oracle.decks[pos].ticks_left <= 1 {
@@ -735,7 +756,7 @@ impl World {
             d.next_card = new_next;
             d.ticks_left = dur;
             d.tower_cd_ticks = 0;
-            self.apply_diviners_card(hero, new_cur, dur);
+            self.apply_diviners_card(hero, new_cur, new_next, dur);
         } else {
             self.oracle.decks[pos].ticks_left -= 1;
             let d = &mut self.oracle.decks[pos];
@@ -743,7 +764,8 @@ impl World {
                 d.tower_cd_ticks -= 1;
                 if d.tower_cd_ticks == 0 {
                     let left = d.ticks_left;
-                    self.apply_diviners_card(hero, CARD_THE_TOWER, left);
+                    let next_card = d.next_card;
+                    self.apply_diviners_card(hero, CARD_THE_TOWER, next_card, left);
                 }
             }
             self.restore_stripped_diviners_card(hero, pos);
@@ -761,7 +783,9 @@ impl World {
                 .any(|h| is_diviners_deck_effect(h.kind.effect_id()))
         });
         if !held && !restoring_tower {
-            self.apply_diviners_card(hero, deck.current_card, deck.ticks_left);
+            self.apply_diviners_card(hero, deck.current_card, deck.next_card, deck.ticks_left);
+        } else {
+            self.sync_diviners_next_card(hero, deck.next_card);
         }
     }
 

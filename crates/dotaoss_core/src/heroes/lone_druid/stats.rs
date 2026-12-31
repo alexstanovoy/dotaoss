@@ -50,6 +50,15 @@ pub fn savage_roar(laying: &Laying<'_>) -> EffectStat {
     })
 }
 
+/// Aghanim's Shard Savage Roar ally haste (`modifier_lone_druid_rabid`).
+pub fn rabid(laying: &Laying<'_>) -> EffectStat {
+    EffectStat::of(StatDelta {
+        move_speed_bp: percent_to_bp(laying.int(&SAVAGE_ROAR.shard_movement_speed_pct) as i16),
+        attack_speed: laying.int(&SAVAGE_ROAR.shard_attack_speed) as i16,
+        ..StatDelta::ZERO
+    })
+}
+
 /// The flat haste Spirit Link gives while the druid and his bear are linked.
 pub fn spirit_link_speed(laying: &Laying<'_>) -> EffectStat {
     let speed = match laying.form::<SpiritLinkForm>() {

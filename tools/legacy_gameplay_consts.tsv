@@ -886,7 +886,6 @@ const	crates/dotaoss_sim/src/game/components/leshrac.rs	MAX_LIGHTNING_CHAINS
 const	crates/dotaoss_sim/src/game/components/leshrac.rs	MAX_PULSE_NOVAS
 const	crates/dotaoss_sim/src/game/components/lina.rs	MAX_PENDING_LAGUNA
 const	crates/dotaoss_sim/src/game/components/lina.rs	MAX_PENDING_LSA
-const	crates/dotaoss_sim/src/game/components/lone_druid.rs	MAX_ENTANGLE_COUNTERS
 const	crates/dotaoss_sim/src/game/components/mars.rs	MAX_ARENAS
 const	crates/dotaoss_sim/src/game/components/mars.rs	MAX_ARENAS_PER_OWNER
 const	crates/dotaoss_sim/src/game/components/mars.rs	MAX_MARS_SPEARS

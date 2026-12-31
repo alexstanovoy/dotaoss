@@ -100,6 +100,27 @@ pub fn is_diviners_deck_effect(effect: EffectId) -> bool {
     )
 }
 
+pub fn diviners_next_effect(card: u8) -> EffectId {
+    match card {
+        CARD_DEATH => EffectId::ORACLE_DECK_DEATH_NEXT,
+        CARD_THE_FOOL => EffectId::ORACLE_DECK_THE_FOOL_NEXT,
+        CARD_THE_WORLD => EffectId::ORACLE_DECK_THE_WORLD_NEXT,
+        CARD_THE_LOVERS => EffectId::ORACLE_DECK_THE_LOVERS_NEXT,
+        _ => EffectId::ORACLE_DECK_THE_TOWER_NEXT,
+    }
+}
+
+pub fn is_diviners_next_effect(effect: EffectId) -> bool {
+    matches!(
+        effect,
+        EffectId::ORACLE_DECK_DEATH_NEXT
+            | EffectId::ORACLE_DECK_THE_FOOL_NEXT
+            | EffectId::ORACLE_DECK_THE_WORLD_NEXT
+            | EffectId::ORACLE_DECK_THE_LOVERS_NEXT
+            | EffectId::ORACLE_DECK_THE_TOWER_NEXT
+    )
+}
+
 impl World {
     /// Returns whether `unit` currently has Diviner's Deck: The Fool (+100% gold gain) active.
     #[must_use]

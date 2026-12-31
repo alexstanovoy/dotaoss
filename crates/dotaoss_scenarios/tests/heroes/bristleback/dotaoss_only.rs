@@ -154,7 +154,6 @@ fn bristleback_scepter_active_wears_the_name_of_dota() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Viscous Nasal Goo's effect_stat omits base_armor and base_move_slow (live R4 1 stack: -8 armor and -24% move speed; dotaoss effect_stat: -4 armor and -12% move speed)"]
 fn viscous_nasal_goo_effect_stat_includes_base_armor_and_base_slow() {
     use dotaoss_core::{Laying, effect_stat};
     let stat = effect_stat(

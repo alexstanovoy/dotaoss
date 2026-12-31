@@ -66,9 +66,6 @@ fn reality_rift_reach_follows_its_rank() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the speed Armageddon gathers on the move is told by no row: live \
-            modifier_chaos_knight_armageddon counts it (stack count 5 with 330 move speed), Rust \
-            has no such row"]
 fn armageddon_row_counts_the_speed_gathered_on_the_move() {
     let (mut s, ck) = chaos_knight_far_from_pudge();
     s.hero(ck).move_to(arena_east(1200));

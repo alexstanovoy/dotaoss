@@ -19,10 +19,10 @@ use dotaoss_sim::game::systems::lone_druid::{
     bear_book,
 };
 use dotaoss_sim::game::{
-    AbilityState, BAG_SLOTS, BearFetch, BearSlot, CastCx, CastResult, Drift, EntangleCounter,
-    Entity, Event, EventVisibility, HeroBodyRole, Inventory, InventoryRole, ItemStack, Landed,
-    Level, MAX_BEAR_SLOTS, MAX_ENTANGLE_COUNTERS, MAX_TRUE_FORMS, Radius, RemovalReason,
-    TrueFormRun, UnitOrder, WENT_OFF, World, plain,
+    AbilityState, BAG_SLOTS, BearFetch, BearSlot, CastCx, CastResult, Drift, Entity, Event,
+    EventVisibility, HeroBodyRole, Inventory, InventoryRole, ItemStack, Landed, Level,
+    MAX_BEAR_SLOTS, MAX_TRUE_FORMS, Modifier, Radius, RemovalReason, TrueFormRun, UnitOrder,
+    WENT_OFF, World, plain,
 };
 
 #[dotaoss_derive::kit(LoneDruidKit)]
@@ -648,33 +648,47 @@ impl World {
             return;
         }
         let required = self.lv_int(druid, &data.hits_required, level).max(1);
-        let expires_at = self.tick + self.lv_ticks(druid, &data.counter_duration, level);
-        let held = self
-            .lone_druid
-            .counters
-            .iter()
-            .position(|counter| counter.target == target);
-        let before = held.map_or(0, |at| i32::from(self.lone_druid.counters[at].stacks));
+        let duration = self.lv_ticks(druid, &data.counter_duration, level).max(1);
+        let before = self
+            .modifiers
+            .get(target)
+            .and_then(|mods| {
+                mods.active().find_map(|held| match held.kind {
+                    ModifierKind::Counter {
+                        effect: EffectId::LONE_DRUID_ENTANGLE_COUNTER,
+                        count,
+                    } => Some(count as i32),
+                    _ => None,
+                })
+            })
+            .unwrap_or(0);
         let stacks = (before + count).min(required);
         if stacks >= required {
-            if let Some(at) = held {
-                self.lone_druid.counters.swap_remove(at);
-            }
+            self.remove_effect(
+                target,
+                RemovalReason::Consumed,
+                EffectId::LONE_DRUID_ENTANGLE_COUNTER,
+            );
             self.entangle(druid, source, target, level);
             return;
         }
-        let counter = EntangleCounter {
-            target,
-            stacks: u8::try_from(stacks).unwrap_or(u8::MAX),
-            expires_at,
+        let ability = if source == druid {
+            AbilityId::LONE_DRUID_ENTANGLE
+        } else {
+            AbilityId::SPIRIT_BEAR_ENTANGLE
         };
-        match held {
-            Some(at) => self.lone_druid.counters[at] = counter,
-            None if self.lone_druid.counters.len() < MAX_ENTANGLE_COUNTERS => {
-                self.lone_druid.counters.push(counter);
-            }
-            None => {}
-        }
+        self.put_modifier(
+            target,
+            Modifier::new(
+                ModifierKind::Counter {
+                    effect: EffectId::LONE_DRUID_ENTANGLE_COUNTER,
+                    count: stacks.max(1) as u32,
+                },
+                Some(source),
+                Some(Inflictor::Ability(ability)),
+                Some(duration),
+            ),
+        );
     }
 
     /// Roots `target` and burns it for the duration: the script's damage is per second.
@@ -786,11 +800,7 @@ impl World {
             );
         }
         let radius = self.lv_int(druid, &v.shard_radius, level);
-        let buff = ModifierKind::stat_mod(
-            EffectId::LONE_DRUID_SAVAGE_ROAR_FEAR,
-            self.savage_roar_stat(druid, SavageRoarForm::ShardHaste, level),
-            ModFlags::NONE,
-        );
+        let buff = self.laid_mod(EffectId::LONE_DRUID_RABID, druid, level);
         let mut centers = Vec::new();
         if let Some(pos) = self.pos(druid).filter(|_| self.alive(druid)) {
             centers.push(pos);
@@ -894,12 +904,14 @@ impl World {
         let (caster, level) = (cast.caster, cast.level);
         if !self.alive(caster)
             || self.has_effect(caster, EffectId::LONE_DRUID_TRUE_FORM)
+            || self.has_effect(caster, EffectId::LONE_DRUID_TRUE_FORM_TRANSFORM)
             || self.lone_druid.forms.len() >= MAX_TRUE_FORMS
         {
             return None;
         }
         let data = &LONE_DRUID_TRUE_FORM_V;
-        let changes_at = self.tick + self.lv_ticks(caster, &data.transformation_time, level);
+        let transform_ticks = self.lv_ticks(caster, &data.transformation_time, level);
+        let changes_at = self.tick + transform_ticks;
         let ends_at = changes_at + self.lv_ticks(caster, &data.duration, level);
         self.lone_druid.forms.push(TrueFormRun {
             druid: caster,
@@ -912,11 +924,11 @@ impl World {
             caster,
             ModifierKind::Control {
                 control: dotaoss_core::Control::Stun,
-                effect: EffectId::LONE_DRUID_TRUE_FORM,
+                effect: EffectId::LONE_DRUID_TRUE_FORM_TRANSFORM,
             },
             caster,
             AbilityId::LONE_DRUID_TRUE_FORM,
-            ends_at - self.tick,
+            transform_ticks.max(1),
         );
         WENT_OFF
     }
@@ -937,7 +949,10 @@ impl World {
             ..Default::default()
         });
         self.remove_modifiers_where(druid, RemovalReason::Replaced, |held| {
-            held.kind.effect_id() == effect
+            matches!(
+                held.kind.effect_id(),
+                EffectId::LONE_DRUID_TRUE_FORM | EffectId::LONE_DRUID_TRUE_FORM_TRANSFORM
+            )
         });
         self.put_modifier(druid, form);
         let hp = self.lv_int(druid, &LONE_DRUID_TRUE_FORM_V.bonus_hp, level);
@@ -969,6 +984,11 @@ impl World {
             RemovalReason::Removed,
             EffectId::LONE_DRUID_TRUE_FORM,
         );
+        self.remove_effect(
+            run.druid,
+            RemovalReason::Removed,
+            EffectId::LONE_DRUID_TRUE_FORM_TRANSFORM,
+        );
         if let Some(hp) = run.added_hp {
             self.change_form_health(run.druid, -hp);
         }
@@ -994,7 +1014,6 @@ impl World {
             .filter_map(|slot| slot.bear)
             .collect();
         state.bears.retain(|slot| slot.druid != druid);
-        state.counters.retain(|counter| counter.target != druid);
 
         for bear in bears {
             self.end_bear_fetch_for(bear, false);
@@ -1285,12 +1304,9 @@ impl World {
 
     /// Drops what refers to bodies that are gone: a druid that left the match takes his
     /// bear's identity and bag with him.
-    fn prune_lone_druid_state(&mut self, now: u32) {
+    fn prune_lone_druid_state(&mut self, _now: u32) {
         let entities = &self.entities;
         let state = &mut self.lone_druid;
-        state
-            .counters
-            .retain(|c| c.expires_at > now && entities.contains(c.target));
 
         // A bear body that vanished without a death settled was torn down with its druid's
         // reset, taking its bag with it; a slot with no body, bag or talent is nothing.
@@ -1413,10 +1429,13 @@ impl World {
     fn tick_true_forms(&mut self) {
         for at in (0..self.lone_druid.forms.len()).rev() {
             let run = self.lone_druid.forms[at];
-            if !self.alive(run.druid)
-                || self.tick >= run.ends_at
-                || !self.has_effect(run.druid, EffectId::LONE_DRUID_TRUE_FORM)
-            {
+            let has_mod = if run.added_hp.is_none() {
+                self.has_effect(run.druid, EffectId::LONE_DRUID_TRUE_FORM_TRANSFORM)
+                    || self.tick >= run.changes_at
+            } else {
+                self.has_effect(run.druid, EffectId::LONE_DRUID_TRUE_FORM)
+            };
+            if !self.alive(run.druid) || self.tick >= run.ends_at || !has_mod {
                 self.end_true_form(at);
             } else if run.added_hp.is_none() && self.tick >= run.changes_at {
                 self.lone_druid.forms[at].added_hp = Some(self.change_into_true_form(run));

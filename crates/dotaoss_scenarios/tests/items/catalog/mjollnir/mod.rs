@@ -136,7 +136,7 @@ fn mjollnir_static_charge_buff_12s_dispel_procs_225_magic_invuln_ally_and_mute_v
         Seat::rad(HeroId::EARTHSHAKER)
             .item(ItemId::MJOLLNIR)
             .item(ItemId::HEART),
-        Seat::rad(HeroId::LINA).offset(0, 200),
+        Seat::rad(HeroId::LINA).offset(0, 200).item("item_cyclone"),
         Seat::dire(HeroId::LINA)
             .east(300)
             .item("item_hyperstone")
@@ -147,7 +147,7 @@ fn mjollnir_static_charge_buff_12s_dispel_procs_225_magic_invuln_ally_and_mute_v
     .build();
 
     // 1. Cannot apply Static Charge to an invulnerable ally (CD stays 0).
-    s.hero(ally).invulnerable(true);
+    s.hero(ally).use_item_on("item_cyclone", ally).until_cast();
     s.advance(100.ms());
     s.hero(es)
         .try_use_item_on(ItemId::MJOLLNIR, ally)
@@ -158,7 +158,7 @@ fn mjollnir_static_charge_buff_12s_dispel_procs_225_magic_invuln_ally_and_mute_v
         .cooldown
         .assert_eq(0.s());
     s.observe(ally).has_effect(static_ef).assert_false();
-    s.hero(ally).invulnerable(false);
+    s.wait_status_end(ally, dotaoss_proto::StatusFlags::INVULNERABLE);
 
     // 2. Silence allows casting Static Charge on self (35 s CD, 50 mana, 12 s buff, basic dispellable).
     s.hero(es).control(es, ControlKind::Silence, 2.s());

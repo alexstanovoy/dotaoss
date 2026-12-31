@@ -179,6 +179,19 @@ impl World {
             )
             .with_cached_radius(Some(eff_lvl as i32)),
         );
+        if self.has_scepter(dk) {
+            self.put_modifier(
+                dk,
+                Modifier::new(
+                    Mk::Marker {
+                        effect: Ef::BLACK_DRAGON_TOOLTIP,
+                    },
+                    Some(dk),
+                    Some(Inflictor::Ability(Ab::ELDER_DRAGON_FORM)),
+                    Some(dur),
+                ),
+            );
+        }
         WENT_OFF
     }
 

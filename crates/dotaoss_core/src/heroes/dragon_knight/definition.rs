@@ -80,6 +80,16 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::elder_dragon_form),
+    buff(EffectId::BLACK_DRAGON_TOOLTIP.0, "modifier_dragon_knight_black_dragon_tooltip", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
     dispellable_debuff(EffectId::CORROSIVE_BREATH_DOT.0, "modifier_dragon_knight_corrosive_breath_dot", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,

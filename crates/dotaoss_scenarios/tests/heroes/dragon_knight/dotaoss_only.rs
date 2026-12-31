@@ -77,7 +77,6 @@ fn breathe_fire_reach_includes_aether_lens_and_elder_dragon_form() {
 /// Live Dota 7.42a (`build 7029`): casting Elder Dragon Form with Aghanim's Scepter lays
 /// `modifier_dragon_knight_black_dragon_tooltip` (60 s) alongside `modifier_dragon_knight_dragon_form`.
 #[test]
-#[ignore = "pv3 RED: Black Dragon Scepter form omits modifier_dragon_knight_black_dragon_tooltip: live shows both dragon_form and black_dragon_tooltip (60 s), dotaoss shows only dragon_form"]
 fn black_dragon_scepter_shows_its_tooltip_modifier() {
     let (mut s, [dk, _]) = TestServer::arena([
         Seat::rad(HeroId::DRAGON_KNIGHT)

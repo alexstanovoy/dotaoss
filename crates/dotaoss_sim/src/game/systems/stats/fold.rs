@@ -1,11 +1,10 @@
 //! Folding what is on a unit, its modifiers and what is applied to it, into its stat block.
 
 use dotaoss_core::heroes::alchemist::data::ALCHEMIST_GOBLINS_GREED_V;
-use dotaoss_core::heroes::bristleback::data::BRISTLEBACK_VISCOUS_NASAL_GOO_V;
 use dotaoss_core::heroes::snapfire::data::SNAPFIRE_LIL_SHREDDER_V;
 use dotaoss_core::{
     AMPLIFY_DAMAGE_PCT, AMPLIFY_SPELL_AMP_BP, Buff, HASTE_RUNE_SPEED, INVISIBILITY_FADE_TICKS,
-    ModifierKind, NeutralAbility, Odds, Stat, cut_rate, item_def, percent_to_bp, rules, spell_buff,
+    ModifierKind, NeutralAbility, Odds, Stat, cut_rate, item_def, rules, spell_buff,
 };
 use dotaoss_proto::{EffectId, Fixed, ItemId, ModifierSpec};
 
@@ -311,14 +310,6 @@ fn fold_modifier(
                     scaled.armor_tenths = 0;
                     let armor = crate::game::World::effect_stat(effect, &laying).armor;
                     add_flat_armor(now, sums, wearer.illusion, armor);
-                }
-                if effect == EffectId::BRISTLEBACK_VISCOUS_NASAL_GOO && stacks > 0 {
-                    scaled.armor_tenths =
-                        scaled.armor_tenths.saturating_add(per_stack.armor_tenths);
-                    let base_slow = BRISTLEBACK_VISCOUS_NASAL_GOO_V.base_move_slow.first().int();
-                    scaled.move_speed_bp = scaled.move_speed_bp.saturating_sub(percent_to_bp(
-                        base_slow.clamp(0, i32::from(i16::MAX)) as i16,
-                    ));
                 }
                 add_stat_delta(
                     now,

@@ -20,6 +20,11 @@ impl World {
     pub fn clear_naga_siren_state(&mut self, entity: Entity, full: bool) {
         self.naga_siren.splits.retain(|s| s.caster != entity);
         self.naga_siren.rip_tide_hits.retain(|&(e, _)| e != entity);
+        self.remove_effect(
+            entity,
+            RemovalReason::Teardown,
+            EffectId::NAGA_RIPTIDE_COUNTER,
+        );
         let family = if self.carried_level(entity, AbilityId::EELSKIN) > 0 {
             self.illusion_family(entity)
         } else {
@@ -335,6 +340,18 @@ impl World {
             1
         };
         if count < threshold {
+            self.put_modifier(
+                owner,
+                Modifier::new(
+                    ModifierKind::Counter {
+                        effect: EffectId::NAGA_RIPTIDE_COUNTER,
+                        count: u32::from(count),
+                    },
+                    Some(owner),
+                    Some(Inflictor::Ability(AbilityId::RIP_TIDE)),
+                    None,
+                ),
+            );
             return false;
         }
         if let Some(entry) = self
@@ -345,6 +362,11 @@ impl World {
         {
             entry.1 = 0;
         }
+        self.remove_effect(
+            owner,
+            RemovalReason::Consumed,
+            EffectId::NAGA_RIPTIDE_COUNTER,
+        );
         true
     }
 

@@ -42,9 +42,11 @@ fn storm_can_attack_mid_zip() {
 
 #[test]
 fn ball_lightning_rejects_an_invulnerable_unit_target() {
-    let (mut s, [hero, foe]) =
-        arena_facing([me().level(6).learn(Ab::BALL_LIGHTNING, 1), pudge_at(500)]);
-    s.hero(foe).invulnerable(true);
+    let (mut s, [hero, foe]) = arena_facing([
+        me().level(6).learn(Ab::BALL_LIGHTNING, 1),
+        pudge_at(500).item("item_cyclone"),
+    ]);
+    s.hero(foe).use_item_on("item_cyclone", foe).until_cast();
     let start_pos = s.view(hero).pos;
     let foe_id = s.entity_of(hero, foe).unwrap();
     s.measure(hero, |s| {

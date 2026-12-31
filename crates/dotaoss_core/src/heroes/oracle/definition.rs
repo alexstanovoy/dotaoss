@@ -191,6 +191,71 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }),
+    EffectDef {
+    audience: crate::EffectAudience::WearerSide,
+    ..buff(EffectId::ORACLE_DECK_DEATH_NEXT.0, "modifier_oracle_diviners_deck_death_next", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
+    EffectDef {
+    audience: crate::EffectAudience::WearerSide,
+    ..buff(EffectId::ORACLE_DECK_THE_FOOL_NEXT.0, "modifier_oracle_diviners_deck_the_fool_next", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
+    EffectDef {
+    audience: crate::EffectAudience::WearerSide,
+    ..buff(EffectId::ORACLE_DECK_THE_WORLD_NEXT.0, "modifier_oracle_diviners_deck_the_world_next", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
+    EffectDef {
+    audience: crate::EffectAudience::WearerSide,
+    ..buff(EffectId::ORACLE_DECK_THE_LOVERS_NEXT.0, "modifier_oracle_diviners_deck_the_lovers_next", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
+    EffectDef {
+    audience: crate::EffectAudience::WearerSide,
+    ..buff(EffectId::ORACLE_DECK_THE_TOWER_NEXT.0, "modifier_oracle_diviners_deck_the_tower_next", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+})
+},
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

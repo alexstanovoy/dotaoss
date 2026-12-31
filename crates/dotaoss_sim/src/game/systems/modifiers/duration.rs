@@ -109,12 +109,10 @@ impl World {
             return;
         };
         if modifier.is_hostile() {
-            modifier.ticks_left = crate::game::OptTicks::some(self.resisted_ticks_on(
-                on,
-                modifier.source,
-                modifier.kind,
-                ticks,
-            ));
+            let scale = |t: u32| self.resisted_ticks_on(on, modifier.source, modifier.kind, t);
+            modifier.ticks_left = crate::game::OptTicks::some(scale(ticks));
+            modifier.ticks_total =
+                crate::game::OptTicks::from_option(modifier.ticks_total.map(scale));
             return;
         }
         if let Some(src) = modifier.source

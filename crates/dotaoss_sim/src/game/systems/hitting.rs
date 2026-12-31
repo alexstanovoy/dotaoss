@@ -1165,19 +1165,7 @@ impl HitCx<'_> {
             })
         });
         // Aeon Disk Combo Breaker blocks regular damage, NEVER HP Removal (`DOTA_DAMAGE_FLAG_HPLOSS`).
-        let target_combo_breaker = !hp_loss
-            && on_it.is_some_and(|m| {
-                m.active()
-                    .any(|held| held.kind == ModifierKind::ComboBreaker)
-            });
-        let source_combo_breaker = !hp_loss
-            && blow.effect != HitEffect::PendulumRepayment
-            && blow.source.is_some_and(|src| {
-                modifiers.get(src).is_some_and(|m| {
-                    m.active()
-                        .any(|held| held.kind == ModifierKind::ComboBreaker)
-                })
-            });
+        let combo_blocked = Self::blocked_by_combo_breaker(modifiers, blow, hp_loss);
         if !standing
             && blow.riders != Riders::NONE
             && let Some(source) = blow.source
@@ -1205,13 +1193,30 @@ impl HitCx<'_> {
         standing
             && (!(stat.out_of_world || stat.invulnerable) || bypasses_banish)
             && !shielded
-            && !target_combo_breaker
-            && !source_combo_breaker
+            && !combo_blocked
             && !(blow.reflected
                 && blow.effect != HitEffect::FlingShare
                 && !blow.pierces_immunity
                 && stat.spell_immune)
             && !self.damage_passes_by(blow, stat, ignore_reflectable_blocks)
+    }
+
+    fn blocked_by_combo_breaker(
+        modifiers: &crate::game::ModifierTable,
+        blow: Hit,
+        hp_loss: bool,
+    ) -> bool {
+        if hp_loss {
+            return false;
+        }
+        let has_cb = |unit| {
+            modifiers.get(unit).is_some_and(|m| {
+                m.active()
+                    .any(|held| held.kind == ModifierKind::ComboBreaker)
+            })
+        };
+        has_cb(blow.target)
+            || (blow.effect != HitEffect::PendulumRepayment && blow.source.is_some_and(has_cb))
     }
 
     fn reflect_blocked_damage(&mut self, blow: Hit, dealer: Dealer, stat: &Stats) {

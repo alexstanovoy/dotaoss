@@ -541,7 +541,7 @@ impl World {
         if transform_ticks > 0 {
             self.lay_stat_mod(
                 caster,
-                Mk::Stunned,
+                Mk::state(Ef::CHEMICAL_RAGE_TRANSFORM, ModFlags::STUNNED),
                 caster,
                 Ab::CHEMICAL_RAGE,
                 transform_ticks,

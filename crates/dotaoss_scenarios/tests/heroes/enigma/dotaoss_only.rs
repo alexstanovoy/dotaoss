@@ -39,7 +39,6 @@ fn the_pull_of_black_hole_is_told_for_the_half_second_it_is_put_on_for() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Black Hole outer ring lays no modifier on outer-ring victims (live Dota 7029: modifier_enigma_black_hole_pull_scepter dur=0.50; dotaoss: none)"]
 fn black_hole_scepter_outer_pull_lays_scepter_modifier() {
     // Axe at 700u from Black Hole center (outside 420u inner stun, inside 1000u Scepter pull).
     let (mut s, [enigma, axe]) = TestServer::arena([

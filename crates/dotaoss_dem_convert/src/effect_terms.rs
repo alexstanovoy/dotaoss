@@ -146,7 +146,6 @@ fn is_told_without_count(effect: &str) -> bool {
     matches!(
         effect,
         "modifier_abyssal_underlord_atrophy_aura_dmg_buff_counter"
-            | "modifier_chaos_knight_armageddon"
             | "modifier_faceless_void_time_dilation_slow"
             | "modifier_frogmen_water_bubble"
             | "modifier_grimstroke_ink_creature_debuff"

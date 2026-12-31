@@ -4,8 +4,8 @@ use dotaoss_core::heroes::bristleback::data::{
     BRISTLEBACK_VISCOUS_NASAL_GOO_V as VISCOUS_NASAL_GOO_V, BRISTLEBACK_WARPATH_V as WARPATH_V,
 };
 use dotaoss_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, degrees_to_brads, facing_gap,
-    facing_towards, move_towards, per_tick, rules,
+    DeltaModifier, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta,
+    degrees_to_brads, facing_gap, facing_towards, move_towards, per_tick, rules,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Inflictor, Target, Vec2,
@@ -61,7 +61,7 @@ impl World {
     }
 
     /// Applies `count` stacks of Viscous Nasal Goo to `victim` (up to `stack_limit`), refreshing
-    /// duration. Base armor & base slow are applied in `stats.rs` when `stacks > 0`.
+    /// duration. Base armor & base slow are computed directly by `effect_stat`.
     /// Attaches dormantly through BKB (excluding only spell-immune couriers / invulnerable units).
     pub fn apply_nasal_goo_stacks(
         &mut self,
@@ -79,17 +79,39 @@ impl World {
         let duration = self
             .lv_ticks(caster, &VISCOUS_NASAL_GOO_V.goo_duration, level)
             .max(1);
-        self.add_modifier_stacks(
+        let existing = self
+            .modifiers
+            .get(victim)
+            .and_then(|on_it| {
+                on_it.active().find_map(|held| match held.kind {
+                    Mk::Counter {
+                        effect: Ef::BRISTLEBACK_VISCOUS_NASAL_GOO,
+                        count,
+                    } => Some(count.min(u32::from(u16::MAX)) as u16),
+                    _ => None,
+                })
+            })
+            .unwrap_or(0);
+        let new_stacks = existing.saturating_add(count).min(max_stacks);
+        let delta = {
+            let values = self.caster_values(caster);
+            let laying = Laying::new(level, &values).with_stacks(new_stacks);
+            Self::effect_stat(Ef::BRISTLEBACK_VISCOUS_NASAL_GOO, &laying).delta
+        };
+        self.put_stat_modifier(
             victim,
-            Some(caster),
-            Some(Inflictor::Ability(Ab::VISCOUS_NASAL_GOO)),
-            Ef::BRISTLEBACK_VISCOUS_NASAL_GOO,
-            CoreDispel::Basic,
-            count,
-            max_stacks,
-            self.laid_stat(Ef::BRISTLEBACK_VISCOUS_NASAL_GOO, caster, level)
-                .delta,
-            Some(duration),
+            Modifier::from_delta(
+                DeltaModifier {
+                    kind: Mk::Counter {
+                        effect: Ef::BRISTLEBACK_VISCOUS_NASAL_GOO,
+                        count: u32::from(new_stacks),
+                    },
+                    delta,
+                },
+                Some(caster),
+                Some(Inflictor::Ability(Ab::VISCOUS_NASAL_GOO)),
+                Some(duration),
+            ),
         );
     }
 

@@ -420,10 +420,13 @@ fn hero_aggressive_and_chasing_flags_follow_reach_items_provocation_and_low_hp()
     );
 
     // Invulnerable enemy does not provoke aggressive.
-    s.hero(dire).invulnerable(true);
+    s.hero(dire)
+        .item("item_cyclone")
+        .use_item_on("item_cyclone", dire)
+        .until_cast();
     s.advance(100.ms());
     assert!(!aggro_flags(&s, rad).0);
-    s.hero(dire).invulnerable(false);
+    s.wait_status_end(dire, dotaoss_proto::StatusFlags::INVULNERABLE);
 
     // Dragon Lance lengthens attack range and aggressive reach together.
     s.hero(dire).at(arena_east(range + 330));

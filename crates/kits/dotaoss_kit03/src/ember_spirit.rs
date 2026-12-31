@@ -307,13 +307,44 @@ impl World {
         let dur = self
             .lv_ticks(caster, &data.duration, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
+        self.evict_excess_fire_remnants(caster);
+        let id = self.spawn_remnant_unit(
+            caster,
+            &dotaoss_core::FIRE_REMNANT_UNIT,
+            AbilityId::FIRE_REMNANT,
+            origin,
+            u32::from(dur),
+        );
+        self.put_modifier(
+            caster,
+            Modifier::new(
+                ModifierKind::Marker {
+                    effect: EffectId::FIRE_REMNANT_TIMER,
+                },
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::FIRE_REMNANT)),
+                Some(u32::from(dur)),
+            )
+            .with_cached_radius(Some(id.index().0 as i32)),
+        );
+        self.ember_spirit.remnants.push(FireRemnant {
+            id,
+            owner: caster,
+            pos: origin,
+            target_pos,
+            speed_per_tick: per_tick(Fixed::from_int(speed)),
+            arrived: origin == target_pos,
+        });
+    }
 
+    fn evict_excess_fire_remnants(&mut self, caster: Entity) {
         let owned = self
             .ember_spirit
             .remnants
             .iter()
-            .filter(|r| r.owner == caster);
-        if owned.clone().count() >= MAX_FIRE_REMNANTS_PER_HERO
+            .filter(|r| r.owner == caster)
+            .count();
+        if owned >= MAX_FIRE_REMNANTS_PER_HERO
             && let Some(oldest) = self
                 .ember_spirit
                 .remnants
@@ -338,25 +369,21 @@ impl World {
                 .unwrap_or(0);
             self.remove_fire_remnant(victim);
         }
-        let id = self.spawn_remnant_unit(
-            caster,
-            &dotaoss_core::FIRE_REMNANT_UNIT,
-            AbilityId::FIRE_REMNANT,
-            origin,
-            u32::from(dur),
-        );
-        self.ember_spirit.remnants.push(FireRemnant {
-            id,
-            owner: caster,
-            pos: origin,
-            target_pos,
-            speed_per_tick: per_tick(Fixed::from_int(speed)),
-            arrived: origin == target_pos,
-        });
     }
 
     fn remove_fire_remnant(&mut self, index: usize) -> FireRemnant {
         let remnant = self.ember_spirit.remnants.remove(index);
+        let tag = Some(remnant.id.index().0 as i32);
+        let modifiers = &self.modifiers;
+        let idx = modifiers.get(remnant.owner).and_then(|mods| {
+            mods.iter().position(|held| {
+                held.effect_id() == EffectId::FIRE_REMNANT_TIMER
+                    && modifiers.cached_radius(held) == tag
+            })
+        });
+        if let Some(at) = idx {
+            self.modifiers.remove_at(remnant.owner, at);
+        }
         self.despawn(remnant.id);
         remnant
     }
@@ -807,10 +834,22 @@ impl World {
         };
         let data = &EMBER_SPIRIT_FLAME_GUARD_V;
         let radius = self.lv_int(caster, &data.radius, 0);
-        let until = self.tick + self.lv_ticks(caster, &data.linger_duration, 0);
+        let linger = self.lv_ticks(caster, &data.linger_duration, 0).max(1);
+        let until = self.tick + linger;
         for victim in
             self.enemy_area_targets(caster, origin, dotaoss_sim::game::Radius::aoe(radius), true)
         {
+            self.put_modifier(
+                victim,
+                Modifier::new(
+                    ModifierKind::Marker {
+                        effect: EffectId::FLAME_GUARD_DEBUFF,
+                    },
+                    Some(caster),
+                    Some(Inflictor::Ability(AbilityId::FLAME_GUARD)),
+                    Some(linger),
+                ),
+            );
             if let Some(burn) = self
                 .ember_spirit
                 .burns

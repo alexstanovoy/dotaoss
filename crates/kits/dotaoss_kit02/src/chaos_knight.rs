@@ -860,9 +860,11 @@ impl World {
 
     fn set_armageddon_speed_mod(&mut self, unit: Entity, flat: i32) {
         if flat > 0 {
-            let kind = Mk::stat_mod(Ef::ARMAGEDDON_SPEED, StatDelta::ZERO, ModFlags::NONE);
-            let modifier = Modifier::from_delta(
-                kind,
+            let modifier = Modifier::new(
+                Mk::Counter {
+                    effect: Ef::ARMAGEDDON_SPEED,
+                    count: flat as u32,
+                },
                 Some(unit),
                 Some(Inflictor::Ability(Ab::ARMAGEDDON)),
                 None,

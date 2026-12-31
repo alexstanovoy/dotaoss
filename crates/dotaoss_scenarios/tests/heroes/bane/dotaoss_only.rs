@@ -43,7 +43,6 @@ fn enfeeble_shortens_the_told_reach_of_its_victim() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Fiend's Grip illusions tell modifier_bane_fiends_grip instead of modifier_bane_fiends_grip_cast_illusion (live two modifier_bane_fiends_grip_cast_illusion rows; dotaoss one modifier_bane_fiends_grip)"]
 fn scepter_fiends_grip_illusions_tell_their_own_modifier_name() {
     // Live Dota 7029: when Bane with Scepter casts Fiend's Grip and stops channeling, the two
     // Scepter illusions hold the victim under `modifier_bane_fiends_grip_cast_illusion` (not

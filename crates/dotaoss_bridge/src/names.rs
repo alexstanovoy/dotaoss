@@ -224,10 +224,6 @@ pub const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
         "modifier_shadow_shaman_fowl_play_invuln",
     ),
     (
-        "modifier_lone_druid_rabid",
-        "modifier_lone_druid_savage_roar",
-    ),
-    (
         "modifier_lycan_summon_wolves_crit_maim",
         "modifier_lycan_summon_wolves_critical_strike",
     ),

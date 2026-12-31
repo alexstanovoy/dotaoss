@@ -10,9 +10,6 @@ use crate::game::{Entity, IdleState, Inventory};
 /// One bear identity per seat's druid.
 pub const MAX_BEAR_SLOTS: usize = dotaoss_proto::limits::MAX_SEATS;
 
-/// Targets carrying Entangle stacks at once, across the match.
-pub const MAX_ENTANGLE_COUNTERS: usize = 128;
-
 /// Concurrent True Form runs: one per druid.
 pub const MAX_TRUE_FORMS: usize = dotaoss_proto::limits::MAX_SEATS;
 
@@ -58,14 +55,6 @@ impl BearSlot {
     }
 }
 
-/// Entangle stacks on one enemy, shared by the druid and the bear.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct EntangleCounter {
-    pub target: Entity,
-    pub stacks: u8,
-    pub expires_at: u32,
-}
-
 /// True Form starts with a windup, then grants flat health until its modifier ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TrueFormRun {
@@ -98,8 +87,6 @@ pub struct BearFetch {
 #[state_hash(ext = 0xd9)]
 pub struct LoneDruidState {
     pub bears: Vec<BearSlot>,
-    pub counters: Vec<EntangleCounter>,
-
     pub forms: Vec<TrueFormRun>,
     pub fetches: Vec<BearFetch>,
 }

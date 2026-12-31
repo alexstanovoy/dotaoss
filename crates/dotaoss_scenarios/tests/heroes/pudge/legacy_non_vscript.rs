@@ -297,7 +297,10 @@ fn meat_hook_instantly_kills_enemy_illusion() {
 #[test]
 fn meat_hook_passes_invulnerable_hero_and_fortified_creep() {
     let (mut s, [p, foe]) = hook_duel(600);
-    s.hero(foe).invulnerable(true);
+    s.hero(foe)
+        .item("item_cyclone")
+        .use_item_on("item_cyclone", foe)
+        .until_cast();
     let inv_pos = s.view(foe).pos;
     hook_cycle(&mut s, p, inv_pos);
     assert_eq!(s.view(foe).pos, inv_pos);

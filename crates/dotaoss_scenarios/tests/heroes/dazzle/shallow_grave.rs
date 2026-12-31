@@ -187,10 +187,13 @@ fn dotaoss_bug_shallow_grave_rejects_an_invulnerable_ally() {
         Seat::rad(HeroId::DAZZLE)
             .learn(Ab::SHALLOW_GRAVE, 1)
             .passive(),
-        Seat::rad(HeroId::SVEN).east(145).passive(),
+        Seat::rad(HeroId::SVEN)
+            .east(145)
+            .item("item_cyclone")
+            .passive(),
     ])
     .build();
-    s.hero(ally).invulnerable(true);
+    s.hero(ally).use_item_on("item_cyclone", ally).until_cast();
     s.observe(ally).invulnerable.assert_true();
     s.hero(dazzle)
         .try_cast_on(Ab::SHALLOW_GRAVE, ally)
