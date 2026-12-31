@@ -34,6 +34,7 @@ DotaOSS ships no Valve game assets and needs no Dota 2 installation to build or 
 
 - [**Development**](docs/development.md): The project's goals, non-goals, guides for developers and specific general approaches.
 - [**DotaOSS structure**](docs/structure.md): A high level structure of the project.
+- [**Lua bots leaderboard**](docs/lua_leaderboard.md): Steam Workshop bots leaderboard.
 
 ## Donations
 
