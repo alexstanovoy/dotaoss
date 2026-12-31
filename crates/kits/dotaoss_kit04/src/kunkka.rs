@@ -441,8 +441,7 @@ impl World {
             remaining = remaining.max(rum.ticks_left.unwrap_or(0));
             if prev_absorb > absorb_pct {
                 rum.ticks_left = dotaoss_sim::game::OptTicks::some(remaining);
-                rum.ticks_total =
-                    dotaoss_sim::game::OptTicks::some(remaining.max(rum.ticks_total.unwrap_or(0)));
+                rum.set_ticks_total(rum.ticks_total.unwrap_or(0));
                 return;
             }
         }

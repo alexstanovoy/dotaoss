@@ -17,7 +17,7 @@ use dotaoss_proto::{
 };
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, IntoTarget, Seat, SeatHandle, TestServer, arena_east,
-    arena_offset, assert_dota_prd_runs, dist, offset,
+    arena_offset, assert_dota_prd_runs, dist, item, offset,
 };
 
 fn boost_attack_speed(s: &mut TestServer, caster: SeatHandle, target: impl IntoTarget) {
@@ -975,4 +975,58 @@ fn a_butterfly_on_the_target_makes_level_swings_miss_and_both_seats_are_told() {
     // n to one and each hit advances it.
     assert!((8..=16).contains(&misses), "misses={misses}");
     assert_eq!(played.target_blows, played.attacker_blows);
+}
+
+/// A swing slowed to a crawl is counted in whole beats a tick, so it outlasts the attack point its
+/// client reads: the session has to take every timer the server tells, down to the slowest speed.
+/// Hulking slows Techies by a share of the speed the flat slows leave, to fractions as low as 10.5.
+#[test]
+fn swings_at_crawling_attack_speeds_are_told_within_the_client_bound() {
+    let (mut s, [techies, foe]) = TestServer::arena([
+        Seat::rad(HeroId::TECHIES).neutral(
+            4,
+            "item_safety_bubble",
+            Some(item("item_enhancement_hulking")),
+        ),
+        Seat::dire(HeroId::PUDGE).level(25).east(300),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    let agility = s.view(techies).attributes.agility.to_int();
+    let unslowed = dotaoss_core::hero_def(HeroId::TECHIES)
+        .expect("Techies")
+        .unit
+        .attack_speed
+        + agility;
+    let mut told = Vec::new();
+    for flat in 10..=30 {
+        s.hero(techies).stop().apply_modifier(
+            techies,
+            ModifierSpec {
+                attack_speed: flat - unslowed,
+                ..ModifierSpec::NOMINAL
+            },
+            30.s(),
+        );
+        s.advance(100.ms());
+        let (id, speed) = (s.view(techies).id, s.view(techies).attack_speed);
+        told.push(speed);
+        s.hero(techies).attack(foe);
+        s.wait_until(1.s(), "the slowed swing begins", |s| {
+            s.view_of(techies)
+                .as_view()
+                .aggro
+                .iter()
+                .any(|entry| entry.unit == id && entry.swing.is_some())
+        });
+    }
+    assert_eq!(
+        told[0],
+        Fixed::from_int(dotaoss_core::rules::MIN_ATTACK_SPEED)
+    );
+    assert!(told.is_sorted(), "{told:?}");
+    let crawling =
+        |speed: &&Fixed| speed.to_int() < 12 && **speed != Fixed::from_int(speed.to_int());
+    assert!(told.iter().filter(crawling).count() >= 2, "{told:?}");
 }

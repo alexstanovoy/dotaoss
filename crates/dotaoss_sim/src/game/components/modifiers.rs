@@ -1004,10 +1004,18 @@ impl Modifier {
         }
     }
 
-    /// Sets the reported full duration (`ticks_total`) while keeping `ticks_left` intact.
+    /// Sets a timed modifier's reported full duration (`ticks_total`), never below the time left,
+    /// which stays.
+    pub fn set_ticks_total(&mut self, total: u32) {
+        if let Some(left) = self.ticks_left.get() {
+            self.ticks_total = OptTicks::some(total.max(left));
+        }
+    }
+
+    /// [`set_ticks_total`](Self::set_ticks_total) on a modifier not laid yet.
+    #[must_use]
     pub fn with_ticks_total(mut self, total: u32) -> Self {
-        let clamped = self.ticks_left.get().map_or(total, |left| total.max(left));
-        self.ticks_total = OptTicks::from_option(Some(clamped));
+        self.set_ticks_total(total);
         self
     }
 

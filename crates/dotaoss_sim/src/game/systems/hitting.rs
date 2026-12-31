@@ -4325,13 +4325,14 @@ fn stack_wild_axes(
         && let Some(mods) = modifiers.get_mut(blow.target)
     {
         let mut modifier = super::beastmaster::wild_axes_stack(mods, source, amp, duration);
-        modifier.modifier.ticks_left =
-            crate::game::OptTicks::some(super::modifiers::resisted_with_amp(
-                Some(stat),
-                modifier.modifier.kind,
-                duration,
-                attacker_amp,
-            ));
+        let ticks = super::modifiers::resisted_with_amp(
+            Some(stat),
+            modifier.modifier.kind,
+            duration,
+            attacker_amp,
+        );
+        modifier.modifier.ticks_left = crate::game::OptTicks::some(ticks);
+        modifier.modifier.set_ticks_total(ticks);
         modifiers.put_raw(blow.target, modifier);
     }
 }

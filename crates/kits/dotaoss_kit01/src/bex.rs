@@ -854,13 +854,8 @@ impl World {
                 if matches!(
                     h.kind.effect_id(),
                     Ef::BEX_HOWLING_MASS | Ef::BEX_HOWLING_MASS_HORROR_RETALIATE_TRACKER
-                ) && let Some(left) = h.ticks_left.get()
-                {
-                    h.ticks_left =
-                        dotaoss_sim::game::OptTicks::some(left.saturating_add(u32::from(extra)));
-                    h.ticks_total = dotaoss_sim::game::OptTicks::from_option(
-                        h.ticks_total.map(|t| t.saturating_add(u32::from(extra))),
-                    );
+                ) {
+                    h.prolong(u32::from(extra));
                 }
             }
         }

@@ -111,6 +111,21 @@ pub fn attack_duration(ms: u32, attack_speed: Fixed) -> u32 {
         as u32
 }
 
+/// The most ticks a swing can have left, as `(attack_point, attack_speed)` of its unit's view tell.
+///
+/// The simulation counts the base attack point in the whole beats of [`attack_gain`], while the
+/// view tells the point [`attack_duration`] scaled in full, so a slow swing outlasts the point it
+/// is told by more than a rounded tick. This goes back to the base point, rounded up, and counts
+/// it as the simulation does.
+#[must_use]
+pub fn swing_ticks_bound(attack_point: GameSpan, attack_speed: Fixed, rate: TickRate) -> u64 {
+    let nominal = (rules::BASE_ATTACK_SPEED as u64) << Fixed::FRAC_BITS;
+    let speed = clamped_raw(attack_speed, Fixed::from_int(rules::MAX_ATTACK_SPEED).raw) as u64;
+    let base_ms = ((u64::from(attack_point.millis()) + 1) * speed).div_ceil(nominal);
+    let beats = base_ms * u64::from(rate.per_second());
+    beats.div_ceil(u64::from(attack_gain(attack_speed)))
+}
+
 /// Milliseconds of a cast point or backswing after cast-time reduction: linear sources
 /// (`linear_red_pct`, e.g. Manic `20%` and Shadow Fiend L25 Feast `30%`) compose additively
 /// with rate-based `cast_speed_pct` (Yasha and Kaya `+25%` -> `20%` reduction = `0.80x`).
@@ -264,6 +279,42 @@ pub fn cast_ticks_left_at(unit: &UnitView, now: Tick, rate: TickRate) -> Option<
         Fixed::from_int(rules::BASE_ATTACK_SPEED),
         rate,
     )
+}
+
+#[cfg(test)]
+mod swing_bound_tests {
+    use super::*;
+
+    /// Every hero's swing at speeds all over the legal range, below it and above it: the bound a
+    /// client works out of the view holds the timer the simulation tells, with at most a tick over.
+    #[test]
+    fn swing_bound_holds_the_timer_of_a_new_swing_at_every_attack_speed() {
+        let points: std::collections::BTreeSet<u32> = crate::HEROES
+            .iter()
+            .map(|hero| hero.unit.attack_point)
+            .collect();
+        let past = Fixed::from_int(rules::MAX_ATTACK_SPEED + 50).raw;
+        for &base in &points {
+            for raw in (0..=past).step_by(211) {
+                let speed = Fixed { raw };
+                let told = GameSpan::from_millis(attack_duration(base, speed));
+                let counted = u64::from(phase_ticks_left(base, 0, speed));
+                let bound = swing_ticks_bound(told, speed, TickRate::DOTA);
+                assert!(
+                    (counted..=counted + 1).contains(&bound),
+                    "{base} ms at {speed:?}: {counted} ticks, bound {bound}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn swing_bound_of_an_extreme_attack_point_does_not_overflow() {
+        let longest = GameSpan::from_millis(u32::MAX);
+        for speed in [Fixed::MIN, Fixed::ZERO, Fixed::ONE, Fixed::MAX] {
+            assert!(swing_ticks_bound(longest, speed, TickRate::DOTA) < u64::from(u32::MAX));
+        }
+    }
 }
 
 #[cfg(test)]

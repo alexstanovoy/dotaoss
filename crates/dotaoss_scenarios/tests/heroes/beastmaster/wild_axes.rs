@@ -2,9 +2,13 @@
 //! sources, L10L talent, L25R 0s CD & recast lock, Shard attack debuff, BKB, dispel, Gleipnir,
 //! Kaya snapshot vs dynamic, and death-mid-flight.
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_proto::{
+    AbilityId as Ab, CooldownView, EffectId as Ef, HeroId, ItemId, TalentSlot, Team,
+};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, item, offset,
+};
 
 use super::{axe_l1_bkb_magic, axe_l1_magic, bm_passive_vs_axe, land_one_hit};
 
@@ -492,4 +496,39 @@ fn wild_axes_spell_amp_is_evaluated_dynamically_when_kaya_dropped_mid_flight() {
             "R4 Wild Axes after Kaya & Sange dropped mid-flight: bare 266",
             265..=267,
         ));
+}
+
+/// A Wild Axes stack is told a full clock as it lands: longer by the caster's debuff
+/// amplification, shorter by the target's status resistance.
+#[test]
+fn wild_axes_stacks_are_told_a_whole_clock_whatever_lengthens_or_shortens_them() {
+    let caster = Seat::rad(HeroId::BEASTMASTER)
+        .level(7)
+        .learn(Ab::WILD_AXES, 1);
+    let timeless = Some(item("item_enhancement_timeless"));
+    let amplifier = caster.clone().neutral(4, "item_safety_bubble", timeless);
+    let foe = Seat::dire(HeroId::AXE).east(450);
+    let resister = foe.clone().item(ItemId::SANGE_AND_YASHA);
+    let clocks = [
+        first_stack_clock(caster.clone(), foe.clone()),
+        first_stack_clock(amplifier, foe),
+        first_stack_clock(caster, resister),
+    ];
+    let ran = clocks.map(|clock| clock.total.count() - clock.left.count());
+    assert!(ran.iter().all(|&ticks| ticks <= 1), "{clocks:?}");
+    let [plain, amplified, resisted] = clocks.map(|clock| clock.total);
+    assert!(resisted < plain && plain < amplified, "{clocks:?}");
+}
+
+/// The clock of the stack the first axe lays, as it lands.
+fn first_stack_clock(caster: Seat, foe: Seat) -> CooldownView {
+    let (mut s, [caster, foe]) = TestServer::arena([caster, foe]).passive().build();
+    s.advance(100.ms());
+    s.hero(caster)
+        .cast_on(Ab::WILD_AXES, arena_east(450))
+        .until_effect(foe, Ef::WILD_AXES_AMP);
+    s.view(foe)
+        .effect(Ef::WILD_AXES_AMP)
+        .and_then(|effect| effect.time)
+        .expect("a hit foe")
 }

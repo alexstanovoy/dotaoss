@@ -13,7 +13,7 @@ mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, DamageKind, EffectId as Ef, HeroId, ItemId, ItemSlot};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, item};
 
 use dotaoss_scenarios::helpers::fx;
 
@@ -327,4 +327,47 @@ fn crellas_crozier_active_survives_moving_the_crozier_to_the_backpack() {
     s.observe(lina)
         .has_effect(Ef::CRELLAS_CROZIER_ACTIVE)
         .assert_true();
+}
+
+/// Each pulse of the movement steal gives its stacks a fresh clock of one length: status
+/// resistance, debuff amplification and Encore change that length once, not once a pulse.
+#[test]
+fn crellas_crozier_steal_clocks_keep_one_length_over_every_pulse() {
+    let (mut s, [largo, foe, resister]) = TestServer::arena([
+        Seat::rad(HeroId::LARGO)
+            .level(10)
+            .item("item_crellas_crozier")
+            .neutral(
+                4,
+                "item_safety_bubble",
+                Some(item("item_enhancement_timeless")),
+            ),
+        Seat::dire(HeroId::EARTHSHAKER).east(400),
+        Seat::dire(HeroId::EARTHSHAKER)
+            .offset(400, 200)
+            .item(ItemId::SANGE_AND_YASHA),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(largo).use_item("item_crellas_crozier").until_cast();
+    s.advance(200.ms());
+    let mut pulses = Vec::new();
+    for _ in 0..4 {
+        let worn = [
+            (largo, Ef::CRELLAS_CROZIER_MOVESPEED_BUFF),
+            (foe, Ef::CRELLAS_CROZIER_MOVESPEED_DEBUFF),
+            (resister, Ef::CRELLAS_CROZIER_MOVESPEED_DEBUFF),
+        ];
+        pulses.push(worn.map(|(seat, effect)| {
+            s.view(seat)
+                .effect(effect)
+                .and_then(|effect| effect.time)
+                .expect("a hero under the steal")
+        }));
+        s.advance(1.0.s());
+    }
+    assert!(pulses.iter().all(|pulse| *pulse == pulses[0]), "{pulses:?}");
+    let [buff, slow, resisted] = pulses[0].map(|clock| clock.total);
+    assert!(resisted < slow && slow < buff, "{pulses:?}");
 }

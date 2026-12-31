@@ -555,9 +555,7 @@ impl World {
         self.modifiers.edit_matching(
             ally,
             |h| h.kind.effect_id() == EffectId::WINTERS_CURSE_TAUNT && h.source == Some(cursed),
-            |h, _| {
-                h.ticks_total = dotaoss_sim::game::OptTicks::some(total);
-            },
+            |h, _| h.set_ticks_total(total),
         );
         if self.target_of(ally) != Some(cursed) {
             self.set_target(ally, cursed);

@@ -507,6 +507,7 @@ impl World {
             self.order_cast_off(wearer);
             let mut modifier = duel(opponent, flags);
             modifier.modifier.ticks_left = on_target.modifier.ticks_left;
+            modifier.modifier.ticks_total = on_target.modifier.ticks_total;
             self.apply_modifier(ApplyCtx::fixed(wearer), modifier);
             if let Some(last_seen) = self.pos(opponent) {
                 self.set_order(

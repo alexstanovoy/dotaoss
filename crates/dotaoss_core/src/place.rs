@@ -3,7 +3,7 @@
 //! Everything here follows from the map alone, so it is the same for every
 //! match played on it.
 
-use dotaoss_proto::{Angle, Fixed, Team, Vec2};
+use dotaoss_proto::{Angle, Team, Vec2};
 
 use crate::{HeroStart, MapDef, ShopGeometry, rules, segment_distance_squared};
 
@@ -40,12 +40,6 @@ pub fn at_home_shop(map: &impl ShopGeometry, team: Team, pos: Vec2) -> bool {
         Team::Neutral | Team::Demo => Vec2::from_ints(rules::MAP_SIZE / 2, rules::MAP_SIZE / 2),
     };
     pos.within(fountain, rules::units(map.shop_range()))
-}
-
-/// Either base shop serves every player, including access to their own stash.
-#[inline]
-pub fn at_base_shop(map: &impl ShopGeometry, pos: Vec2) -> bool {
-    crate::reaches_stash(map, pos, Fixed::ZERO)
 }
 
 /// The map's player starts for one team, in entity order.

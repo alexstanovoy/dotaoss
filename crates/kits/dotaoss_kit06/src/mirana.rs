@@ -17,8 +17,9 @@ use dotaoss_sim::game::systems::mirana::{
     MAX_MIRANA_LEAPS, MAX_MOONLIGHT_BUFFS, MAX_SACRED_ARROWS, MAX_SCEPTER_HITS_PER_ARROW,
     MiranaChargeSlot, MiranaLeap, MoonlightBuff, SacredArrow,
 };
+use dotaoss_sim::game::systems::modifiers::ApplyCtx;
 use dotaoss_sim::game::{
-    CastCx, CastResult, HitEffect, Prefer, RemovalReason, WENT_OFF, World, push_bounded,
+    CastCx, CastResult, HitEffect, Modifier, Prefer, RemovalReason, WENT_OFF, World, push_bounded,
     retain_state,
 };
 
@@ -424,9 +425,7 @@ impl World {
         let fade_delay = self
             .lv_ticks(caster, &MIRANA_INVIS_V.fade_delay, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let duration = self
-            .lv_ticks(caster, &MIRANA_INVIS_V.duration, lvl)
-            .clamp(1, u32::from(u16::MAX)) as u16;
+        let duration = self.lv_ticks(caster, &MIRANA_INVIS_V.duration, lvl);
         let [ally_bonus, own_bonus] = [MoonlightForm::Ally, MoonlightForm::Own].map(|form| {
             let values = self.caster_values(caster);
             let laying = Laying::new(lvl, &values).with_form(form);
@@ -445,13 +444,16 @@ impl World {
             .collect();
 
         for ally in allies {
+            let lasts = self
+                .lengthened_buff_ticks(ally, Some(caster), duration)
+                .clamp(1, u32::from(u16::MAX)) as u16;
             let buff = MoonlightBuff {
                 unit: ally,
                 caster,
                 fade_delay,
                 fade_left: fade_delay,
-                remaining: duration,
-                total: duration,
+                remaining: lasts,
+                total: lasts,
                 move_pct: ally_bonus.move_speed_pct(),
                 evasion_pct: ally_bonus.evasion_pct,
                 outgoing_dmg_pct: if ally == caster {
@@ -470,14 +472,15 @@ impl World {
         WENT_OFF
     }
 
+    /// Lays the modifier of `buff` anew, with the clock the buff has run: its length was settled
+    /// when it was cast, so nothing lengthens what is left of it again.
     fn sync_moonlight_modifier(&mut self, buff: MoonlightBuff, invisible: bool) {
         let flags = if invisible {
             ModFlags::INVISIBLE
         } else {
             ModFlags::NONE
         };
-        self.lay_stat_mod(
-            buff.unit,
+        let mut worn = Modifier::from_delta(
             Mk::stat_mod(
                 Ef::MOONLIGHT_SHADOW,
                 StatDelta {
@@ -488,17 +491,13 @@ impl World {
                 },
                 flags,
             ),
-            buff.caster,
-            Ab::MOONLIGHT_SHADOW,
-            u32::from(buff.remaining).max(1),
+            Some(buff.caster),
+            Some(Inflictor::Ability(Ab::MOONLIGHT_SHADOW)),
+            Some(u32::from(buff.remaining).max(1)),
         );
-        self.modifiers.edit_matching(
-            buff.unit,
-            |held| held.ticks_left != Some(0) && held.kind.effect_id() == Ef::MOONLIGHT_SHADOW,
-            |held, _| {
-                held.ticks_total = dotaoss_sim::game::OptTicks::some(u32::from(buff.total).max(1));
-            },
-        );
+        worn.modifier.set_ticks_total(u32::from(buff.total));
+        self.apply_modifier(ApplyCtx::fixed(buff.unit), worn);
+        self.ensure_stats(buff.unit);
     }
 
     /// Resets Moonlight Shadow fade delay when an affected hero attacks or casts, allowing

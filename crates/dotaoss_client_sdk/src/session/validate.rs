@@ -965,9 +965,11 @@ fn aggro(view: &WorldView) -> Result<(), SessionError> {
         {
             return Err(SessionError::UnknownAggroUnit(target));
         }
-        // Widened: the attack point is the view's word, and `ms_to_ticks_ceil` is u32.
-        let point = u64::from(unit.attack_point.millis()) * u64::from(rules::TICKS_PER_SECOND);
-        let strike_bound = point.div_ceil(1000) + 1;
+        let strike_bound = dotaoss_core::swing_ticks_bound(
+            unit.attack_point,
+            unit.attack_speed,
+            dotaoss_proto::TickRate::DOTA,
+        );
         let strikes_in_bounds = entry
             .swing
             .is_none_or(|swing| (1..=strike_bound).contains(&u64::from(swing.strike_in.count())));

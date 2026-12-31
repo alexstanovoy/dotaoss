@@ -699,7 +699,7 @@ impl World {
             victim,
             |held| held.effect_id() == effect && held.source == Some(owner),
             |held, extra| {
-                held.ticks_total = dotaoss_sim::game::OptTicks::some(ticks_total);
+                held.set_ticks_total(ticks_total);
                 extra.origin = origin;
             },
         );

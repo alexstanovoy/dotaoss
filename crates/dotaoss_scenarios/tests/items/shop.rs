@@ -1936,3 +1936,55 @@ fn dropped_cheese_exits_net_worth_and_hexed_hero_cannot_drop_items() {
     s.advance(200.ms());
     assert!(s.view(axe).has_item(ItemId::IRON_BRANCH));
 }
+
+/// A hero whose hull reaches into the home shop's volume, its centre outside, is in the shop: the
+/// server lets it at its stash, its sales and its split recipes, as the client says it will.
+#[test]
+fn hero_touching_the_home_shop_with_its_hull_reaches_its_stash_as_the_client_says() {
+    let (mut s, [hero, _]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .seats([
+            Seat::rad(HeroId::SVEN).at(ARENA_WEST).gold(20_000),
+            Seat::dire(HeroId::PUDGE),
+        ])
+        .build();
+    s.start_game();
+    let edge = Vec2::from_ints(3264, 2750);
+    let stash = ItemSlot::new(HERO_ITEM_SLOTS as u8).expect("slot");
+    let take = Order::Swap {
+        from: stash,
+        to: ItemSlot::of::<3>(),
+    };
+    // How far past the volume's edge the centre stands, and whether the hull still reaches in.
+    for (past, touches) in [(-15, true), (15, true), (60, false)] {
+        s.hero(hero).at(ARENA_WEST).buy("item_gloves");
+        assert_eq!(s.player(hero).stash_item_ids().len(), 1);
+        s.hero(hero).at(offset(edge, past, 0));
+        let body = s.view(hero);
+        assert_eq!(body.pos, offset(edge, past, 0), "open ground");
+        assert_eq!(Fixed::from_int(past) <= body.bound, touches);
+        assert_eq!(
+            DOTA_HOME_SHOPS.iter().any(|zone| zone.contains(body.pos)),
+            past < 0
+        );
+        let view = s.view_of(hero);
+        let told = purchase_context(
+            view.as_view(),
+            view.seat_player(hero).expect("own seat").as_view(),
+            s.session(hero).statics(),
+        )
+        .hero
+        .expect("a living carrier")
+        .shops
+        .base;
+        assert_eq!(told, touches, "client at {past}");
+        let (verdict, outcome) = s.hero(hero).try_order_with_parity(take);
+        assert_eq!(verdict.is_legal(), touches, "client verdict at {past}");
+        assert_eq!(outcome.is_accepted(), touches, "server at {past}");
+        if touches {
+            assert!(s.player(hero).stash_item_ids().is_empty());
+            s.hero(hero).sell("item_gloves");
+        }
+    }
+}

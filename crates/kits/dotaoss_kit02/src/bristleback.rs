@@ -14,6 +14,7 @@ use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::systems::bristleback::{
     MAX_QUILL_STACKS_PER_VICTIM, bristleback_back_half_brads, opposite_facing,
 };
+use dotaoss_sim::game::systems::modifiers::ApplyCtx;
 use dotaoss_sim::game::{
     BristlebackBarrage, BristlebackCounter, BristlebackHairball, CastCx, CastResult, Landed,
     MAX_BB_BARRAGES, MAX_BB_COUNTERS, MAX_HAIRBALLS, MAX_QUILL_WAVES, Modifier, QuillWave,
@@ -373,7 +374,7 @@ impl World {
         }
         let idx = usize::from(lvl - 1);
         let max_stacks = self.warpath_cap(caster, idx);
-        let duration = self.lv_ticks(caster, &WARPATH_V.stack_duration, idx).max(1);
+        let duration = self.warpath_stack_ticks(caster, idx);
         let ends_at = self.tick.saturating_add(duration);
         let warpath = &mut self.bristleback.warpath;
         let held = warpath.iter().filter(|stack| stack.owner == caster).count();
@@ -387,6 +388,14 @@ impl World {
             ends_at,
         });
         self.lay_warpath(caster, idx);
+    }
+
+    /// How long a stack `caster` gains now holds: its own time, lengthened as any buff of its
+    /// caster's is.
+    fn warpath_stack_ticks(&self, caster: Entity, level: usize) -> u32 {
+        let ticks = self.lv_ticks(caster, &WARPATH_V.stack_duration, level);
+        self.lengthened_buff_ticks(caster, Some(caster), ticks)
+            .max(1)
     }
 
     fn warpath_cap(&self, caster: Entity, level: usize) -> u16 {
@@ -403,9 +412,7 @@ impl World {
                 last = last.max(stack.ends_at);
             }
         }
-        let full = self
-            .lv_ticks(caster, &WARPATH_V.stack_duration, level)
-            .max(1);
+        let full = self.warpath_stack_ticks(caster, level);
         let buff = Mk::stacks_mod(
             Ef::BRISTLEBACK_WARPATH,
             CoreDispel::No,
@@ -413,20 +420,16 @@ impl World {
             self.warpath_cap(caster, level),
             self.laid_stat(Ef::BRISTLEBACK_WARPATH, caster, level).delta,
         );
-        let modifier = Modifier::from_delta(
+        let mut worn = Modifier::from_delta(
             buff,
             Some(caster),
             Some(Inflictor::Ability(Ab::WARPATH)),
             Some(last.saturating_sub(self.tick).max(1)),
         );
-        self.put_stat_modifier(caster, modifier);
-        if let Some(held) = self.modifiers.get_mut(caster).and_then(|mods| {
-            mods.iter_mut().find(|held| {
-                held.ticks_left != Some(0) && held.kind.effect_id() == Ef::BRISTLEBACK_WARPATH
-            })
-        }) {
-            held.ticks_total = dotaoss_sim::game::OptTicks::from_option(Some(full));
-        }
+        worn.modifier.set_ticks_total(full);
+        // The stacks were lengthened as they were gained; the buff runs with the last of them.
+        self.apply_modifier(ApplyCtx::fixed(caster), worn);
+        self.ensure_stats(caster);
     }
 
     /// Takes off the stacks whose time is up. The buff itself ends with the last of them.

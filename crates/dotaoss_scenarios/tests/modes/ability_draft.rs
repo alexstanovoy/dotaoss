@@ -13,7 +13,7 @@ use dotaoss_core::{
 };
 use dotaoss_proto::{
     AbilityId as Ab, AbilitySlot, Aim, DamageKind, DraftedKit, EffectId as Ef, EventKind, Fixed,
-    HeroId, ItemId, Order, RejectReason, SlotId, StatusFlags, TalentSlot, Target, Vec2,
+    HeroId, ItemId, Order, RejectReason, SlotId, StatusFlags, TalentSlot, Target, Ticks, Vec2,
     game_limits::MAX_ABILITY_SLOTS,
 };
 use dotaoss_testkit::{
@@ -1219,4 +1219,51 @@ fn ad_drafted_books_with_hidden_innates_keep_exact_admission_parity() {
             );
         }
     }
+}
+
+/// Largo's innate lengthens the buffs he gives, a drafted Warpath included: each stack holds for
+/// the lengthened time, and the buff that bears them never tells more time left than its length.
+#[test]
+fn ad_warpath_stacks_hold_for_the_time_encore_lengthens_them_to() {
+    // `stack_duration` of the first rank: 16 seconds.
+    let plain = 16 * dotaoss_core::rules::TICKS_PER_SECOND;
+    let (mut s, [largo, _]) = ad_one(
+        [Ab::QUILL_SPRAY, Ab::STORM_BOLT, Ab::WARCRY],
+        Ab::WARPATH,
+        Seat::rad(HeroId::LARGO)
+            .level(20)
+            .learn(Ab::QUILL_SPRAY, 1)
+            .learn(Ab::WARPATH, 1),
+    )
+    .passive()
+    .build();
+    s.advance(100.ms());
+    let clock = |s: &TestServer| {
+        s.view(largo)
+            .effect(Ef::BRISTLEBACK_WARPATH)
+            .and_then(|effect| effect.time)
+            .expect("Largo holds Warpath stacks")
+    };
+    s.hero(largo).cast(Ab::QUILL_SPRAY).until_cast();
+    let first = clock(&s);
+    assert!(first.total.count() > plain, "{first:?} against {plain}");
+    assert!(first.left <= first.total, "{first:?}");
+
+    s.advance(4.s());
+    s.hero(largo).refresh_hero(true, true);
+    s.hero(largo).cast(Ab::QUILL_SPRAY).until_cast();
+    let second = clock(&s);
+    assert_eq!(second.total, first.total);
+    assert_eq!(second.left, first.left);
+    assert_eq!(
+        s.view(largo).effect_stacks(Ef::BRISTLEBACK_WARPATH),
+        Some(2)
+    );
+    s.advance(s.ticks_to_dur(Ticks::new(second.left.count() - 2)));
+    assert_eq!(
+        s.view(largo).effect_stacks(Ef::BRISTLEBACK_WARPATH),
+        Some(1)
+    );
+    s.advance(s.ticks_to_dur(Ticks::new(3)));
+    assert!(!s.view(largo).has_effect(Ef::BRISTLEBACK_WARPATH));
 }

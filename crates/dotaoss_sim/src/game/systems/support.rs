@@ -570,7 +570,9 @@ impl World {
             *amount = count;
             *since = self.tick;
         }
+        // What it carries over was already resisted or lengthened as it was laid.
         fresh.modifier.ticks_left = crate::game::OptTicks::some(template.ticks);
+        fresh.modifier.ticks_total = crate::game::OptTicks::some(template.ticks);
         self.put_modifier(target, fresh);
     }
 

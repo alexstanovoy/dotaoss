@@ -1,7 +1,7 @@
 //! Casting abilities: the checks, the cost, and the charges a cast hands
 //! enemy items.
 
-use dotaoss_core::{NeutralAbility, ability_def, at_base_shop};
+use dotaoss_core::{NeutralAbility, ability_def};
 use dotaoss_proto::{AbilityId, Inflictor, Target, UnitKind, Vec2};
 
 use crate::game::{CastCx, CastOrigin, Entity, World, ability_hooks};
@@ -155,30 +155,18 @@ impl World {
             || (id == AbilityId::ARCTIC_BURN && self.has_scepter(entity))
     }
 
-    /// Whether an entity stands at either base shop.
+    /// Whether an entity stands at either base shop: its hull touches the shop's volume, as it
+    /// does for a purchase ([`dotaoss_core::shop_access`]) and for what a client is told.
     pub fn at_shop(&self, entity: Entity) -> bool {
         let shop = self.shop_geometry();
-        if self.kind.get(entity) == Some(&UnitKind::Courier) {
-            return self
-                .pos(entity)
-                .zip(self.hull.get(entity))
-                .is_some_and(|(at, hull)| dotaoss_core::reaches_stash(&shop, at, hull.bound));
-        }
-        self.pos(entity).is_some_and(|at| at_base_shop(&shop, at))
+        self.pos(entity)
+            .zip(self.hull.get(entity))
+            .is_some_and(|(pos, hull)| dotaoss_core::reaches_stash(&shop, pos, hull.bound))
     }
 
     /// Any shop location, for selling and backpack inactivity.
     pub fn at_any_shop(&self, entity: Entity) -> bool {
         let shop = self.shop_geometry();
-        if self.kind.get(entity) == Some(&UnitKind::Courier) {
-            return self.at_shop(entity)
-                || self
-                    .pos(entity)
-                    .zip(self.hull.get(entity))
-                    .is_some_and(|(pos, hull)| {
-                        dotaoss_core::at_secret_shop(&shop, pos, hull.bound)
-                    });
-        }
         self.pos(entity)
             .zip(self.hull.get(entity))
             .is_some_and(|(pos, hull)| dotaoss_core::at_any_shop(&shop, pos, hull.bound))

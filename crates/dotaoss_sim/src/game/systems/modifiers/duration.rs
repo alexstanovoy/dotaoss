@@ -101,6 +101,22 @@ impl World {
         }
     }
 
+    /// How long a helpful modifier that `source` puts on `on` holds there for `ticks`: longer by
+    /// what its caster adds to the buffs it gives its own side. Whoever keeps a buff's clock
+    /// beside its modifier asks this once and lays the modifier with the answer.
+    pub fn lengthened_buff_ticks(&self, on: Entity, source: Option<Entity>, ticks: u32) -> u32 {
+        let Some(source) = source.filter(|&source| {
+            self.team.get(source).is_some() && self.team.get(source) == self.team.get(on)
+        }) else {
+            return ticks;
+        };
+        let amp_pct = self.encore_buff_amp_pct(source) + self.curiosity_buff_amp_pct(source);
+        if ticks == 0 || amp_pct <= 0 {
+            return ticks;
+        }
+        ((u64::from(ticks) * (100 + amp_pct as u64)) / 100).clamp(1, u64::from(u32::MAX)) as u32
+    }
+
     pub fn adjust_modifier_duration(&self, on: Entity, modifier: &mut Modifier) {
         if modifier.fixed_duration() {
             return;
@@ -108,24 +124,16 @@ impl World {
         let Some(ticks) = modifier.ticks_left.get() else {
             return;
         };
-        if modifier.is_hostile() {
-            let scale = |t: u32| self.resisted_ticks_on(on, modifier.source, modifier.kind, t);
-            modifier.ticks_left = crate::game::OptTicks::some(scale(ticks));
-            modifier.ticks_total =
-                crate::game::OptTicks::from_option(modifier.ticks_total.map(scale));
-            return;
-        }
-        if let Some(src) = modifier.source
-            && self.team.get(src) == self.team.get(on)
-        {
-            let amp_pct = self.encore_buff_amp_pct(src) + self.curiosity_buff_amp_pct(src);
-            if amp_pct > 0 {
-                let amplify =
-                    |ticks: u32| ((u64::from(ticks) * (100 + amp_pct as u64)) / 100).max(1) as u32;
-                modifier.ticks_left = crate::game::OptTicks::some(amplify(ticks));
-                modifier.ticks_total =
-                    crate::game::OptTicks::from_option(modifier.ticks_total.map(amplify));
+        let (source, kind) = (modifier.source, modifier.kind);
+        let hostile = modifier.is_hostile();
+        let scale = |ticks: u32| {
+            if hostile {
+                self.resisted_ticks_on(on, source, kind, ticks)
+            } else {
+                self.lengthened_buff_ticks(on, source, ticks)
             }
-        }
+        };
+        modifier.ticks_left = crate::game::OptTicks::some(scale(ticks));
+        modifier.ticks_total = crate::game::OptTicks::from_option(modifier.ticks_total.map(scale));
     }
 }

@@ -1,9 +1,11 @@
 //! Moment of Courage (`legion_commander_moment_of_courage`) and
 //! Duel (`legion_commander_duel`) tests (7.42a build 7029).
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_proto::{
+    AbilityId as Ab, CooldownView, EffectId as Ef, HeroId, ItemId, TalentSlot, Team,
+};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, item};
 
 use super::fx;
 
@@ -741,4 +743,47 @@ fn moment_of_courage_does_not_counterattack_while_hexed() {
             150..=1200,
         ));
     s.observe_damage_since(m_hex, sniper).total().assert_eq(0);
+}
+
+/// Both duelists are told one clock, full as the Duel begins: longer by the caster's debuff
+/// amplification, shorter by the challenged hero's status resistance.
+#[test]
+fn both_duelists_are_told_a_whole_clock_whatever_lengthens_or_shortens_the_duel() {
+    let caster = Seat::rad(HeroId::LEGION_COMMANDER)
+        .level(6)
+        .learn(Ab::DUEL, 1);
+    let timeless = Some(item("item_enhancement_timeless"));
+    let amplifier = caster.clone().neutral(4, "item_safety_bubble", timeless);
+    let foe = Seat::dire(HeroId::SNIPER).east(140);
+    let resister = foe.clone().item(ItemId::SANGE_AND_YASHA);
+    let duels = [
+        duel_clocks(caster.clone(), foe.clone()),
+        duel_clocks(amplifier, foe),
+        duel_clocks(caster, resister),
+    ];
+    let ran = duels.map(|pair| pair.map(|clock| clock.total.count() - clock.left.count()));
+    assert!(
+        ran.as_flattened().iter().all(|&ticks| ticks <= 1),
+        "{duels:?}"
+    );
+    let [plain, amplified, resisted] = duels.map(|[on_caster, on_foe]| {
+        assert_eq!(on_caster, on_foe);
+        on_foe.total
+    });
+    assert!(resisted < plain && plain < amplified, "{duels:?}");
+}
+
+/// The Duel's clock on the caster and on the challenged hero as it begins.
+fn duel_clocks(caster: Seat, foe: Seat) -> [CooldownView; 2] {
+    let (mut s, seats) = TestServer::arena([caster, foe]).passive().build();
+    s.advance(100.ms());
+    s.hero(seats[0])
+        .cast_on(Ab::DUEL, seats[1])
+        .until_effect(seats[1], Ef::DUEL);
+    seats.map(|seat| {
+        s.view(seat)
+            .effect(Ef::DUEL)
+            .and_then(|effect| effect.time)
+            .expect("a duelist")
+    })
 }

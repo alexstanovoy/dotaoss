@@ -3,8 +3,8 @@
 use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
-use dotaoss_proto::{AbilityId as Ab, HeroId, TalentSlot};
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_proto::{AbilityId as Ab, CooldownView, EffectId as Ef, HeroId, TalentSlot, Ticks};
+use dotaoss_testkit::{DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east};
 
 #[test]
 fn spell_steal_ranks_cd_mana_stolen_cdr_bkb_linkens_lotus_scepter_two_slots_and_death() {
@@ -282,4 +282,67 @@ fn rubick_scepter_second_stolen_spell_persists_when_scepter_is_backpacked_or_dro
         .ability(Ab::DRAGON_SLAVE)
         .level
         .assert_eq(4);
+}
+
+/// Curiosity lengthens every buff Rubick gives. A stolen Moonlight Shadow holds that long on him
+/// and his ally, a fade broken on the way changes neither its end nor its full length, and the
+/// time left never passes the full length.
+#[test]
+fn stolen_moonlight_shadow_holds_for_its_curiosity_lengthened_duration() {
+    let (mut s, [rubick, ally, mirana]) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK)
+            .level(25)
+            .learn(Ab::SPELL_STEAL, 3)
+            .items(["item_energy_booster", "item_energy_booster"]),
+        Seat::rad(HeroId::AXE)
+            .offset(0, 200)
+            .level(7)
+            .learn(Ab::BERSERKERS_CALL, 1),
+        Seat::dire(HeroId::MIRANA)
+            .level(18)
+            .east(400)
+            .learn(Ab::MOONLIGHT_SHADOW, 3),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(mirana).cast(Ab::MOONLIGHT_SHADOW).until_cast();
+    let plain = moonlight_clock(&s, mirana).total;
+    s.hero(rubick).cast_on(Ab::SPELL_STEAL, mirana).until_cast();
+    s.advance(0.6.s());
+    s.hero(rubick).cast(Ab::MOONLIGHT_SHADOW).until_cast();
+
+    let laid = [rubick, ally].map(|seat| (seat, moonlight_clock(&s, seat)));
+    for (seat, clock) in laid {
+        assert!(clock.total > plain, "{seat:?}: {clock:?} against {plain:?}");
+        assert!(clock.left <= clock.total, "{seat:?}: {clock:?}");
+    }
+    let began = s.view_of(ally).as_view().tick;
+    s.advance(3.s());
+    s.observe(ally).invisible.assert_true();
+    s.hero(ally).cast(Ab::BERSERKERS_CALL).until_cast();
+    s.observe(ally).invisible.assert_false();
+    for (seat, clock) in laid {
+        let now = moonlight_clock(&s, seat);
+        let passed = s.view_of(ally).as_view().tick.index() - began.index();
+        assert_eq!(now.total, clock.total, "{seat:?}");
+        assert_eq!(now.left.count() + passed, clock.left.count(), "{seat:?}");
+    }
+
+    let left = moonlight_clock(&s, ally).left.count();
+    s.advance(s.ticks_to_dur(Ticks::new(left - 2)));
+    s.observe(ally)
+        .has_effect(Ef::MOONLIGHT_SHADOW)
+        .assert_true();
+    s.advance(s.ticks_to_dur(Ticks::new(3)));
+    s.observe(ally)
+        .has_effect(Ef::MOONLIGHT_SHADOW)
+        .assert_false();
+}
+
+fn moonlight_clock(s: &TestServer, seat: SeatHandle) -> CooldownView {
+    s.view(seat)
+        .effect(Ef::MOONLIGHT_SHADOW)
+        .and_then(|effect| effect.time)
+        .expect("a hero under Moonlight Shadow")
 }
