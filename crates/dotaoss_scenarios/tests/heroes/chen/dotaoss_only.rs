@@ -1,9 +1,10 @@
 //! What the client is told about Chen: a persuaded creep's bar and the reach of his casts.
 
 use dotaoss_core::NeutralKind;
+use dotaoss_proto::{AbilitySlot, Order, OutgoingOrder, RejectReason, Target};
 use dotaoss_scenarios::helpers::prelude::*;
 
-use super::{me, persuade};
+use super::{me, persuade, pudge_at};
 
 #[test]
 fn persuaded_creep_shows_its_neutral_upgrade() {
@@ -50,6 +51,58 @@ fn anoint_stands_in_the_fourth_slot_or_behind_four_abilities() {
         assert_eq!(stands(&s, Ab::ANOINT), None, "{kind:?}");
         assert_eq!(stands(&s, Ab::MARTYRDOM), Some(slot), "{kind:?}");
     }
+}
+
+/// Two converts of Chen, the first of them Anointed, and an order for its Martyrdom on a far enemy.
+fn two_converts() -> (TestServer, [UnitHandle; 2], Order) {
+    let (mut s, [chen, foe]) = arena_of([
+        me().level(10).learn(Ab::HOLY_PERSUASION, 4).passive(),
+        pudge_at(2500).passive(),
+    ]);
+    let converts = [300, 400].map(|east| {
+        let creep = s.spawn_demo_neutral_at(chen, NeutralKind::CentaurKhan, arena_east(east));
+        persuade(&mut s, chen, creep);
+        creep
+    });
+    s.unit(converts[0]).cast(Ab::ANOINT);
+    s.advance(200.ms());
+    let foe = s.entity_of(chen, foe).expect("the enemy is in sight");
+    let martyrdom = Order::Cast {
+        slot: AbilitySlot::of::<3>(),
+        target: Target::Unit(foe),
+    };
+    (s, converts, martyrdom)
+}
+
+/// Anoint takes the slot of Martyrdom on a Zealot once Chen anoints another creep. The old Zealot, on
+/// its way to a target of Martyrdom, does not anoint itself again.
+#[test]
+fn a_zealot_on_its_way_to_martyrdom_drops_the_order_when_chen_anoints_another() {
+    let (mut s, [first, second], martyrdom) = two_converts();
+    s.unit(first).order(martyrdom);
+    s.advance(200.ms());
+    s.unit(second).cast(Ab::ANOINT);
+    s.advance(8.s());
+
+    let stands = |creep, id| {
+        let shown = s.unit_view(creep);
+        shown.abilities.iter().any(|held| held.id == id)
+    };
+    assert!(stands(first, Ab::ANOINT));
+    assert!(stands(second, Ab::MARTYRDOM));
+}
+
+#[test]
+fn a_queued_martyrdom_is_refused_as_an_empty_slot_when_chen_anoints_another() {
+    let (mut s, [first, second], martyrdom) = two_converts();
+    s.unit(first).move_to(arena_east(600));
+    s.unit(first).order_queued(martyrdom);
+    s.unit(second).cast(Ab::ANOINT);
+    let nobody: [&[OutgoingOrder]; 2] = [&[], &[]];
+    let refused: Vec<_> = (0..60)
+        .flat_map(|_| s.step_orders_raw(&nobody).swap_remove(0))
+        .collect();
+    assert_eq!(refused, [RejectReason::EmptySlot]);
 }
 
 /// The Zealot that Chen starts with has no ability of its own, so three empty slots stand before it.

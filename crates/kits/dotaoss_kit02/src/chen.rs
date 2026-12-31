@@ -8,7 +8,6 @@ use dotaoss_core::{
     ticks_of_ms,
 };
 use dotaoss_data::measured::ZEALOT_BUTTON_SLOT;
-use dotaoss_proto::game_limits::MAX_ABILITY_SLOTS;
 use dotaoss_proto::{
     AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, Target, Team, Vec2,
 };
@@ -275,45 +274,32 @@ impl World {
     /// Places or swaps the convert's Zealot button: `chen_martyrdom` while Anointed, `chen_anoint`
     /// while a regular convert, in the HUD slot kept for it or behind the creep's own abilities.
     fn set_zealot_button(&mut self, creep: Entity, anointed: bool) {
-        let want = if anointed {
-            AbilityId::MARTYRDOM
-        } else {
-            AbilityId::ANOINT
-        };
-        let other = if anointed {
-            AbilityId::ANOINT
-        } else {
-            AbilityId::MARTYRDOM
-        };
-        let book = self.abilities.get_or_insert_with(creep, Default::default);
-        if let Some(existing) = book.slots.iter_mut().find(|slot| slot.id == want) {
-            existing.level = 1;
-            book.slots.retain(|slot| slot.id != other);
-            return;
-        }
-        if let Some(swap) = book.slots.iter_mut().find(|slot| slot.id == other) {
-            swap.id = want;
-            swap.level = 1;
-            swap.cooldown = 0;
-            swap.auto_cast = false;
-            return;
-        }
-        let own = book.slots.len();
         let button = AbilityState {
-            id: want,
+            id: if anointed {
+                AbilityId::MARTYRDOM
+            } else {
+                AbilityId::ANOINT
+            },
             level: 1,
             cooldown: 0,
             auto_cast: false,
         };
-        let Some(entry) = book.push_entry(button, SlotProvenance::NativeFixed) else {
-            return;
-        };
-        let mut hud: HudSlots = [None; MAX_ABILITY_SLOTS];
-        for (at, slot) in hud.iter_mut().enumerate().take(own) {
-            *slot = u8::try_from(at).ok();
-        }
-        hud[own.clamp(ZEALOT_BUTTON_SLOT, MAX_ABILITY_SLOTS - 1)] = Some(entry);
-        book.set_hud_slots(hud);
+        self.edit_ability_book(creep, |book| {
+            let is_button = |id| matches!(id, AbilityId::ANOINT | AbilityId::MARTYRDOM);
+            if let Some(held) = book.slots.iter_mut().find(|held| is_button(held.id)) {
+                if held.id != button.id {
+                    *held = button;
+                }
+                return true;
+            }
+            let mut hud: HudSlots =
+                std::array::from_fn(|at| book.hud_entry(at).and_then(|e| u8::try_from(e).ok()));
+            let Some(at) = (ZEALOT_BUTTON_SLOT..hud.len()).find(|&at| hud[at].is_none()) else {
+                return false;
+            };
+            hud[at] = book.push_entry(button, SlotProvenance::NativeFixed);
+            hud[at].is_some() && book.set_hud_slots(hud)
+        });
     }
 
     /// The Zealot bonuses a convert carries while Chen holds it: speed, and a base and spell
