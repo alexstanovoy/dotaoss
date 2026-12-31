@@ -445,7 +445,7 @@ STEPS: dict[str, tuple[On, ...]] = {
     "test-dem-convert-minimal": (On(r"crates/dotaoss_dem_convert/.*(?:\.rs|\.toml)", featured),),
     # The matches that take a build of their own to replay: once the pins that are quick to check were recorded anew.
     "bench-pins": (On(PINS), On(r"crates/dotaoss_(?:world/benches/.*|sim/src/bench_support\.rs)")),
-    "bench-pins-lua": (On(PINS), On(r"crates/dotaoss_lua/benches/.*")),
+    "bench-pins-lua": (On(PINS), On(r"crates/dotaoss_(?:lua/(?:benches|tests/support)|world/benches/support)/.*")),
     "workshop-pin-prefix": (On(PINS),),
     "panic-audit": (On(r"crates/dotaoss_(?:proto|wire)/(?:src/.*|registry/.*|build\.rs|id_codegen\.rs|Cargo\.toml)", code), On(r"tools/panic_audit.*")),
     "kani-gate": (On(r"tools/kani.*"),),

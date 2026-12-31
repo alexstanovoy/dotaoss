@@ -190,6 +190,9 @@ class DirectRouting(unittest.TestCase):
         self.assertEqual(direct("crates/dotaoss_lua/benches/lua_host/main.rs"), ({"lua", "game_determinism"}, {"dotaoss_lua"}, False))
         self.assertIn("game_determinism", direct("crates/dotaoss_world/benches/dummy/main.rs")[0])
 
+    def test_the_pack_that_a_bench_fetches_runs_the_tests_of_the_fetcher(self):
+        self.assertEqual(direct("crates/dotaoss_lua/benches/sohai_vs_sohai/packs.json"), ({"lua", "game_determinism", "tooling"}, {"dotaoss_lua"}, False))
+
     def test_a_file_outside_the_crates_runs_the_groups_its_route_names(self):
         self.assertEqual(direct("tools/workshop_determinism_pin.json"), ({"lua", "tooling"}, set(), False))
         self.assertEqual(direct("tools/import_common/lib.rs"), ({"import_items", "import_map"}, set(), False))
@@ -1304,6 +1307,7 @@ class Guards(unittest.TestCase):
         without_commands = [test_groups.Group(g.name, g.paths, g.also_paths, g.selectors, []) for g in GROUPS]
         problems = test_groups.check_harnesses(CRATES, without_commands, [])
         self.assertEqual(problems, ["dotaoss_lua: bench lua_host is run by no group's command (tools/test_groups.toml)",
+                                    "dotaoss_lua: bench sohai_vs_sohai is run by no group's command (tools/test_groups.toml)",
                                     "dotaoss_world: bench creeps_only is run by no group's command (tools/test_groups.toml)",
                                     "dotaoss_world: bench dummy is run by no group's command (tools/test_groups.toml)"])
 

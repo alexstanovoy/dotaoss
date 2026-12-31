@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import io
 import json
 import os
@@ -768,6 +769,13 @@ bwd.write_tape(Path(os.environ["DOTAOSS_WORKSHOP_DUMP_TAPE"]), entries)
         var, cmd = test_groups.LOCAL_CONFORMANCE[key]
         self.assertEqual(var, "DOTAOSS_WORKSHOP_PACK_RADIANT")
         self.assertEqual(cmd, "tools/pins.py verify workshop")
+
+    def test_the_pack_of_the_match_bench_can_be_fetched(self) -> None:
+        packs = bwd.load_pin(Path(__file__).resolve().parents[1] / "crates/dotaoss_lua/benches/sohai_vs_sohai/packs.json")
+        radiant, dire = (bwd.parse_pack_spec(packs, side) for side in ("radiant", "dire"))
+        self.assertEqual(dataclasses.replace(dire, side="radiant"), radiant, "a pack plays against itself")
+        self.assertGreater(radiant.lua_file_count, 0)
+        self.assertRegex(radiant.content_digest, r"^sha256:[0-9a-f]{64}$")
 
     def test_p1a_repo_hooks_never_execute_and_autocrlf_ignored_during_fetch(self) -> None:
         """P1-A + P2-2 regression: hostile core.hooksPath=.githooks and core.autocrlf=true never fire or skew digests."""

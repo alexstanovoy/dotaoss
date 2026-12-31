@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "radiant": {
+    "name": "supercharged-open-hyper-ai",
+    "repo": "https://github.com/anggara-ts/Supercharged-OpenHyperAI.git",
+    "commit": "6163bdd6132ce68e9a74a9f6c2e6fb006295c231",
+    "subdir": "bots",
+    "lua_file_count": 503,
+    "content_digest": "sha256:b66c3efdedb10f44bcbdb73cc59a014fbd8a509e30222c4461198e350459b0e2"
+  },
+  "dire": {
+    "name": "supercharged-open-hyper-ai",
+    "repo": "https://github.com/anggara-ts/Supercharged-OpenHyperAI.git",
+    "commit": "6163bdd6132ce68e9a74a9f6c2e6fb006295c231",
+    "subdir": "bots",
+    "lua_file_count": 503,
+    "content_digest": "sha256:b66c3efdedb10f44bcbdb73cc59a014fbd8a509e30222c4461198e350459b0e2"
+  }
+}

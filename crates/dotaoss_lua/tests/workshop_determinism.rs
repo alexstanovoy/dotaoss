@@ -6,60 +6,40 @@
 
 #[path = "support/mod.rs"]
 mod support;
+#[path = "support/workshop.rs"]
+mod workshop;
 
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use dotaoss_bot_sdk::{
-    BotSession,
-    orders::{Delivery, delivery},
-};
-use dotaoss_client_sdk::{MatchStatic, SessionOptions};
-use dotaoss_lua::{BotSeat, Keys, Limits, LuaTeam, ModuleBank, ModuleName};
-use dotaoss_proto::{HeroId, OutgoingOrder, Pick, ServerMsg, SlotId, Team, encode_frame_to_vec};
-use dotaoss_world::{
-    Event as GameEvent, LocalMatchKits as _,
-    local::{LocalMatch, LocalMessage},
-};
+use dotaoss_bot_sdk::BotSession;
+use dotaoss_lua::{BotSeat, Keys, Limits, LuaTeam, ModuleBank};
+use dotaoss_proto::{HeroId, OutgoingOrder, Pick, SlotId, Team};
+use dotaoss_world::{Event as GameEvent, local::LocalMatch};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use workshop::{
+    FNV_OFFSET, MatchPinConfig, PackDigest, compute_pack_digest, fnv_update, fold_tick_orders,
+    ingest_step_streams, sessions_from_opening, submit_team_turn_orders,
+};
 
 #[cfg(all(feature = "native", target_os = "linux"))]
 use {
-    dotaoss_client_sdk::Lobby,
-    dotaoss_core::{Catalogue, DOTA_ID, rules_for},
-    dotaoss_lua::SCRIPT_LIMITS,
-    dotaoss_lua::native::{
-        DEFAULT_INITIALIZATION_FUEL, HeroSelection, NativeConfig, NativeTeam, load_modules,
-    },
-    dotaoss_proto::{LobbySlot, Role, RulePreset, TickMode},
-    dotaoss_world::{MatchConfig, OrderDelay},
-    std::collections::BTreeSet,
+    dotaoss_lua::native::load_modules,
+    workshop::{Duel, default_match_cfg, open_duel, think_both},
 };
 
 const PIN_SCHEMA_VERSION: u32 = 1;
-const PACK_DIGEST_DOMAIN: &[u8] = b"dotaoss-workshop-pack-sha256/v1\n";
 const TAPE_MAGIC: &[u8; 8] = b"DWTAPE01";
 const TAPE_VERSION: u32 = 1;
 const TAPE_HEADER_LEN: usize = 40;
 const TAPE_ENTRY_LEN: usize = 16;
-const MAX_PACK_ENTRIES: usize = 16_384;
-const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 const DIVERGENCE_BANNER: &str = "DETERMINISM PIN CHANGED — REPORT OLD->NEW HASH, FIRST DIVERGENT TICK, AND ROOT CAUSE TO OWNER BEFORE RE-PINNING!";
 
 static ATOMIC_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 type FlatOrder = (usize, OutgoingOrder);
-
-fn fnv_update(hash: &mut u64, bytes: &[u8]) {
-    for &b in bytes {
-        *hash = (*hash ^ u64::from(b)).wrapping_mul(FNV_PRIME);
-    }
-}
 
 fn fmt_hex_u64(v: u64) -> String {
     format!("0x{v:016x}")
@@ -141,107 +121,9 @@ fn hash_picks(picks: &[Pick]) -> u64 {
     h
 }
 
-fn fold_tick_orders(hash: &mut u64, tick: u32, seat_orders: &[Vec<OutgoingOrder>]) {
-    for (seat, orders) in seat_orders.iter().enumerate() {
-        if orders.is_empty() {
-            continue;
-        }
-        fnv_update(hash, &tick.to_le_bytes());
-        fnv_update(hash, &[seat as u8]);
-        fnv_update(hash, &(orders.len() as u32).to_le_bytes());
-        for order in orders {
-            let enc = encode_frame_to_vec(&order.clone().message()).expect("order encodes");
-            fnv_update(hash, &(enc.len() as u32).to_le_bytes());
-            fnv_update(hash, &enc);
-        }
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Canonical pack content digest (bounded recursion, matches native/files.rs)
 // ---------------------------------------------------------------------------
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct PackDigest {
-    lua_file_count: usize,
-    content_digest: String,
-}
-
-fn compute_pack_digest(root: &Path) -> Result<PackDigest, String> {
-    let meta = fs::symlink_metadata(root).map_err(|e| format!("stat {}: {e}", root.display()))?;
-    if !meta.file_type().is_dir() {
-        return Err(format!("pack path {} is not a directory", root.display()));
-    }
-    let (mut files, mut seen) = (Vec::new(), 0usize);
-    collect_lua_files(root, "", 0, &mut seen, &mut files)?;
-    files.sort_by(|a, b| a.0.cmp(&b.0));
-
-    let mut hasher = Sha256::new();
-    hasher.update(PACK_DIGEST_DOMAIN);
-    for (rel, full) in &files {
-        let bytes = fs::read(full).map_err(|e| format!("read {}: {e}", full.display()))?;
-        hasher.update((rel.len() as u64).to_le_bytes());
-        hasher.update(rel.as_bytes());
-        hasher.update((bytes.len() as u64).to_le_bytes());
-        hasher.update(&bytes);
-    }
-    hasher.update((files.len() as u64).to_le_bytes());
-    let mut hex = String::with_capacity(64);
-    for b in hasher.finalize() {
-        write!(&mut hex, "{b:02x}").expect("hex");
-    }
-    Ok(PackDigest {
-        lua_file_count: files.len(),
-        content_digest: format!("sha256:{hex}"),
-    })
-}
-
-fn collect_lua_files(
-    dir: &Path,
-    prefix: &str,
-    depth: usize,
-    seen: &mut usize,
-    out: &mut Vec<(String, PathBuf)>,
-) -> Result<(), String> {
-    if depth > ModuleName::MAX_COMPONENTS {
-        return Err(format!(
-            "pack depth limit ({}) exceeded",
-            ModuleName::MAX_COMPONENTS
-        ));
-    }
-    for entry in fs::read_dir(dir).map_err(|e| format!("readdir {}: {e}", dir.display()))? {
-        *seen += 1;
-        if *seen > MAX_PACK_ENTRIES {
-            return Err(format!("pack entry limit ({MAX_PACK_ENTRIES}) exceeded"));
-        }
-        let entry = entry.map_err(|e| format!("dirent: {e}"))?;
-        let os_name = entry.file_name();
-        let Some(name) = os_name.to_str() else {
-            continue;
-        };
-        if name.starts_with('.') {
-            continue;
-        }
-        let path = entry.path();
-        let ft = fs::symlink_metadata(&path)
-            .map_err(|e| format!("stat {}: {e}", path.display()))?
-            .file_type();
-        let rel = if prefix.is_empty() {
-            name.to_owned()
-        } else {
-            format!("{prefix}/{name}")
-        };
-        if ft.is_symlink() {
-            return Err(format!("symbolic link forbidden in bot pack: {rel}"));
-        }
-        if ft.is_dir() {
-            collect_lua_files(&path, &rel, depth + 1, seen, out)?;
-        } else if ft.is_file() && name.ends_with(".lua") {
-            out.push((rel, path));
-        }
-    }
-    Ok(())
-}
 
 fn verify_pack_digest(side: &str, exp: &PackMeta, dir: &Path) -> Result<PackDigest, String> {
     let act = compute_pack_digest(dir)?;
@@ -284,30 +166,6 @@ struct PackMeta {
     subdir: String,
     lua_file_count: usize,
     content_digest: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RandomKeysPin {
-    radiant_hash: [u64; 2],
-    radiant_random: u64,
-    dire_hash: [u64; 2],
-    dire_random: u64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct MatchPinConfig {
-    map: String,
-    rules: String,
-    seed: u64,
-    random_keys: RandomKeysPin,
-    no_duplicate_heroes: bool,
-    neutral_items: bool,
-    fuel_per_call: u64,
-    fuel_per_tick: u64,
-    initialization_fuel: u64,
-    max_ticks: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -372,17 +230,6 @@ fn save_pin_file(path: &Path, doc: &PinDocument) -> Result<(), String> {
     let mut out = serde_json::to_string_pretty(doc).map_err(|e| format!("serialize pin: {e}"))?;
     out.push('\n');
     write_atomic(path, out.as_bytes())
-}
-
-#[cfg(all(feature = "native", target_os = "linux"))]
-fn parse_rule_preset(name: &str) -> Result<RulePreset, String> {
-    match name {
-        "default" => Ok(RulePreset::Default),
-        "solo_mid" => Ok(RulePreset::SoloMid),
-        "hero_demo" => Ok(RulePreset::HeroDemo),
-        "captains_mode" => Ok(RulePreset::CaptainsMode),
-        other => Err(format!("unsupported workshop pin rule preset {other:?}")),
-    }
 }
 
 fn winner_label(v: Option<Team>) -> String {
@@ -754,77 +601,6 @@ impl<'a> MatchTracer<'a> {
     }
 }
 
-fn sessions_from_opening(opening: Vec<Vec<ServerMsg>>, heroes: &[HeroId]) -> Vec<BotSession> {
-    opening
-        .into_iter()
-        .enumerate()
-        .map(|(i, msgs)| {
-            let ServerMsg::MatchStart { info } = &msgs[0] else {
-                panic!("expected MatchStart for slot {i}");
-            };
-            let statics = MatchStatic::new(info).expect("statics");
-            let mut s = BotSession::seat(
-                statics,
-                SlotId::new(i as u8).expect("slot"),
-                heroes.get(i).copied(),
-                SessionOptions::default(),
-            )
-            .expect("seat");
-            for m in msgs.into_iter().skip(1) {
-                s.ingest(m, &mut ()).expect("ingest opening");
-            }
-            s
-        })
-        .collect()
-}
-
-/// Applies the host order-delivery filter (`dotaoss_bot_sdk::orders::delivery`) and issues orders
-/// with error propagation (matching refeed/gym unchecked issue semantics).
-fn submit_team_turn_orders(
-    sessions: &mut [BotSession],
-    base: usize,
-    turn: dotaoss_lua::TeamTurn,
-    buf: &mut [Vec<OutgoingOrder>],
-) -> Result<u64, String> {
-    let mut emitted = 0u64;
-    for (local_idx, bot) in turn.bots.into_iter().enumerate() {
-        let seat = base + local_idx;
-        assert_eq!(
-            bot.slot,
-            SlotId::new(seat as u8).expect("slot"),
-            "turn bot slot matches seat"
-        );
-        buf[seat].clear();
-        for issued in bot.orders {
-            if delivery(&sessions[seat], issued.clone()) == Delivery::Send {
-                let out = support::try_issue(&mut sessions[seat], issued.clone())
-                    .map_err(|e| format!("seat {seat} issue {issued:?}: {e}"))?;
-                buf[seat].push(out);
-                emitted += 1;
-            }
-        }
-        let _ = sessions[seat].end_turn();
-    }
-    Ok(emitted)
-}
-
-fn ingest_step_streams(sessions: &mut [BotSession], streams: &[Vec<LocalMessage>]) {
-    for (session, msgs) in sessions.iter_mut().zip(streams) {
-        for msg in msgs {
-            match msg {
-                LocalMessage::Tick(rec) => {
-                    session
-                        .ingest_shared_tick(Arc::clone(rec), &mut ())
-                        .expect("tick");
-                }
-                LocalMessage::Wire(w) => {
-                    session.ingest((**w).clone(), &mut ()).expect("wire");
-                }
-            }
-        }
-    }
-}
-
 fn print_tick_dump(
     label: &str,
     tick: u32,
@@ -846,36 +622,6 @@ fn print_tick_dump(
     for ev in events {
         println!("  event {ev:?}");
     }
-}
-
-#[cfg(all(feature = "native", target_os = "linux"))]
-fn build_match_config(cfg: &MatchPinConfig, picks: Vec<Pick>) -> Result<MatchConfig, String> {
-    if cfg.map != "dota" {
-        return Err(format!("unsupported workshop pin map {:?}", cfg.map));
-    }
-    let mut master_key = [0u8; 32];
-    master_key[..8].copy_from_slice(&cfg.seed.to_le_bytes());
-    Ok(MatchConfig {
-        match_id: 1,
-        master_key,
-        stream: 1,
-        picks,
-        map: DOTA_ID,
-        rules: rules_for(DOTA_ID, parse_rule_preset(&cfg.rules)?),
-        mode: TickMode::Lockstep,
-        ack_timeout_ticks: 150,
-        cheats: false,
-        spawn_modifiers: Vec::new(),
-        immortal_structures: false,
-        immortal_heroes: false,
-        neutral_items: cfg.neutral_items,
-        death_limit_override: None,
-        fixed_respawn_override: None,
-        skip_fountain_linger: false,
-        starting_gold_lost: Vec::new(),
-        catalogue: Catalogue::FULL,
-        economy_events: Vec::new(),
-    })
 }
 
 fn drive_match_loop<F>(
@@ -943,126 +689,24 @@ where
 }
 
 #[cfg(all(feature = "native", target_os = "linux"))]
-fn draft_side(
-    team: Team,
-    dir: &Path,
-    keys: Keys,
-    cfg: &MatchPinConfig,
-    slots: &mut [LobbySlot],
-) -> Result<NativeTeam, String> {
-    const FALLBACK: [HeroId; 10] = [
-        HeroId::SVEN,
-        HeroId::LINA,
-        HeroId::CRYSTAL_MAIDEN,
-        HeroId::AXE,
-        HeroId::ZEUS,
-        HeroId::PUDGE,
-        HeroId::SHADOW_FIEND,
-        HeroId::JUGGERNAUT,
-        HeroId::LION,
-        HeroId::SNIPER,
-    ];
-    let limits = SCRIPT_LIMITS
-        .with_fuel_per_call(cfg.fuel_per_call)
-        .with_fuel_per_tick(cfg.fuel_per_tick);
-    let bank = load_modules(dir, None, limits).map_err(|e| format!("load {team:?}: {e}"))?;
-    let base = if team == Team::Radiant { 0 } else { 5 };
-    let seats = (base..base + 5)
-        .map(|i| BotSeat {
-            slot: SlotId::new(i as u8).expect("slot"),
-            hero: FALLBACK[i],
-        })
-        .collect();
-    let lobby = Lobby {
-        slots: slots.to_vec(),
-        heroes: dotaoss_core::HEROES.iter().map(|h| h.id).collect(),
-        same_heroes: !cfg.no_duplicate_heroes,
-        pick: dotaoss_proto::PickPhase::Selecting {
-            left: dotaoss_proto::GameSpan::from_millis(75_000),
-        },
-        ..Lobby::default()
-    };
-    let mut ncfg = NativeConfig::new(team, seats, keys);
-    ncfg.limits = limits;
-    ncfg.initialization_fuel = cfg.initialization_fuel;
-    ncfg.hero_selection = HeroSelection::Pack;
-    ncfg.selection_lobby = Some((DOTA_ID, parse_rule_preset(&cfg.rules)?, lobby));
-    ncfg.declared_bot_slots = (0..10).map(|s| SlotId::new(s).expect("slot")).collect();
-    ncfg.deterministic = true;
-    let native = NativeTeam::new(ncfg, bank).map_err(|e| format!("NativeTeam {team:?}: {e}"))?;
-    for (offset, seat) in native.seats().iter().enumerate() {
-        slots[base + offset].hero = Some(seat.hero);
-        slots[base + offset].ready = true;
-    }
-    Ok(native)
-}
-
-#[cfg(all(feature = "native", target_os = "linux"))]
 fn run_workshop_5v5(
     rad_dir: &Path,
     dire_dir: &Path,
     cfg: &MatchPinConfig,
     opts: RunOptions<'_>,
 ) -> Result<RunOutcome, String> {
-    let mut slots: Vec<LobbySlot> = (0..10)
-        .map(|i| LobbySlot {
-            slot: SlotId::new(i as u8).expect("slot"),
-            team: if i < 5 { Team::Radiant } else { Team::Dire },
-            name: format!("bot{i}"),
-            role: Some(Role::Bot),
-            hero: None,
-            ready: false,
-        })
-        .collect();
-    let rk = Keys {
-        hash: cfg.random_keys.radiant_hash,
-        random: cfg.random_keys.radiant_random,
+    let load = |team: Team, dir: &Path| {
+        load_modules(dir, None, cfg.limits()).map_err(|e| format!("load {team:?}: {e}"))
     };
-    let dk = Keys {
-        hash: cfg.random_keys.dire_hash,
-        random: cfg.random_keys.dire_random,
-    };
-    let mut rad = draft_side(Team::Radiant, rad_dir, rk, cfg, &mut slots)?;
-    let mut dire = draft_side(Team::Dire, dire_dir, dk, cfg, &mut slots)?;
-    let picks: Vec<Pick> = rad
-        .seats()
-        .iter()
-        .map(|s| Pick {
-            slot: s.slot,
-            team: Team::Radiant,
-            hero: s.hero,
-        })
-        .chain(dire.seats().iter().map(|s| Pick {
-            slot: s.slot,
-            team: Team::Dire,
-            hero: s.hero,
-        }))
-        .collect();
-    if cfg.no_duplicate_heroes && picks.iter().map(|p| p.hero).collect::<BTreeSet<_>>().len() != 10
-    {
-        return Err("duplicate hero drafted with no_duplicate_heroes=true".to_owned());
-    }
-    let (local, opening) = LocalMatch::new(
-        &build_match_config(cfg, picks.clone())?,
-        &[OrderDelay::NONE],
-    )
-    .map_err(|e| format!("LocalMatch::new: {e}"))?;
-    let heroes: Vec<HeroId> = picks.iter().map(|p| p.hero).collect();
-    let sessions = sessions_from_opening(opening, &heroes);
-
+    let banks = [load(Team::Radiant, rad_dir)?, load(Team::Dire, dire_dir)?];
+    let Duel {
+        mut teams,
+        picks,
+        local,
+        sessions,
+    } = open_duel(banks, cfg)?;
     drive_match_loop(local, sessions, &picks, cfg.max_ticks, opts, |rs, ds| {
-        // Each NativeTeam owns a Lua worker thread; this scope overlaps Dire's capture_request
-        // + blocking wait with Radiant's, then merges results in fixed [Radiant, Dire] order.
-        let (r_res, d_res) = std::thread::scope(|s| {
-            let h = s.spawn(|| dire.think(ds));
-            (rad.think(rs), h.join().expect("dire think panicked"))
-        });
-        let (rt, dt) = (
-            r_res.map_err(|e| format!("Radiant think: {e}"))?,
-            d_res.map_err(|e| format!("Dire think: {e}"))?,
-        );
-        let (rf, df) = (rt.failure_count(), dt.failure_count());
-        Ok([(rt, rf), (dt, df)])
+        think_both(&mut teams, rs, ds)
     })
 }
 
@@ -1360,27 +1004,6 @@ fn outcome_to_pin_result(o: &RunOutcome, checkpoint_interval: u32) -> PinResult 
 // ---------------------------------------------------------------------------
 // Top-2 5v5 Workshop test modes (fails loudly on non-Linux)
 // ---------------------------------------------------------------------------
-
-#[cfg(all(feature = "native", target_os = "linux"))]
-fn default_match_cfg(max_ticks: u32) -> MatchPinConfig {
-    MatchPinConfig {
-        map: "dota".to_owned(),
-        rules: "default".to_owned(),
-        seed: 42,
-        random_keys: RandomKeysPin {
-            radiant_hash: [17, 19],
-            radiant_random: 1_001,
-            dire_hash: [23, 29],
-            dire_random: 2_002,
-        },
-        no_duplicate_heroes: true,
-        neutral_items: true,
-        fuel_per_call: SCRIPT_LIMITS.fuel_per_call,
-        fuel_per_tick: SCRIPT_LIMITS.fuel_per_tick,
-        initialization_fuel: DEFAULT_INITIALIZATION_FUEL,
-        max_ticks,
-    }
-}
 
 #[cfg(all(feature = "native", target_os = "linux"))]
 fn print_summary(label: &str, o: &RunOutcome) {

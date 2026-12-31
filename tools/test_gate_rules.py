@@ -442,7 +442,9 @@ class Steps(unittest.TestCase):
             ("tools/import_map/src/main.rs", None, {"import-map-fmt", "import-map-clippy"}), ("tools/panic_audit/src/main.rs", None, {"panic-audit-fmt", "panic-audit-clippy", "panic-audit"}),
             ("fuzz/fuzz_targets/server_orders.rs", None, {"fuzz-smoke"}), ("tools/kani_budgets.tsv", None, {"kani-gate"}), (f"{CORE}/proofs.rs", None, {"kani-gate:dotaoss_core"}),
             ("crates/dotaoss_world/benches/dummy/main.rs", None, {"bench-pins"}), ("crates/dotaoss_world/benches/creeps_only/main.rs", None, {"bench-pins"}),
-            ("crates/dotaoss_lua/benches/lua_host/main.rs", None, {"bench-pins-lua"}),
+            ("crates/dotaoss_world/benches/support/speedup.rs", None, {"bench-pins", "bench-pins-lua"}),
+            ("crates/dotaoss_lua/benches/lua_host/main.rs", None, {"bench-pins-lua"}), ("crates/dotaoss_lua/benches/sohai_vs_sohai/duel.rs", None, {"bench-pins-lua"}),
+            ("crates/dotaoss_lua/tests/support/workshop.rs", None, {"bench-pins-lua"}), ("crates/dotaoss_lua/tests/support/mod.rs", None, {"bench-pins-lua"}),
             # What a feature turns on need not name it: the module above does.
             *((f"crates/dotaoss_dem_convert/{path}.rs", None, {"test-dem-convert-minimal"}) for path in ("src/camera", "tests/converter_hunt/suite_13_aggro_orders_events")),
             ("crates/dotaoss_client_sdk/src/source.rs", None, {"test-client-default"}),

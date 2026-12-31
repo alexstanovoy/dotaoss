@@ -244,6 +244,19 @@ class Standard(unittest.TestCase):
         commands = next(group.commands for group in GROUPS if group.name == "game_determinism")
         self.assertTrue(any("lua_host" in command for command in commands))
 
+    def test_the_benches_of_the_lua_host_run_when_what_they_share_with_its_tests_changes(self):
+        """Nothing else runs the draft and the turns of two packs but the marathon that is left to `extended`."""
+        for path in ("crates/dotaoss_lua/tests/support/workshop.rs", "crates/dotaoss_lua/tests/support/mod.rs"):
+            with self.subTest(path=path):
+                self.assertEqual(steps("standard", path)["test"].units, ("lua", "game_determinism"))
+
+    def test_what_a_bench_borrows_is_linted_by_the_crate_that_borrows_it(self):
+        lua = {"clippy-lua-native", "clippy-lua"}
+        for tier in ("pregate", "standard"):
+            with self.subTest(tier=tier):
+                self.assertLessEqual(lua, needed(steps(tier, "crates/dotaoss_world/benches/support/speedup.rs")))
+                self.assertFalse(lua & needed(steps(tier, "crates/dotaoss_world/benches/creeps_only/main.rs")))
+
     def test_the_browser_is_left_to_the_other_tiers(self):
         for path in (CORE, LUA, "crates/dotaoss_client_sdk/src/lib.rs", "Cargo.toml"):
             with self.subTest(path=path):

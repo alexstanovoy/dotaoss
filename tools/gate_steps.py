@@ -36,6 +36,8 @@ CLIPPY_FEATURES = {
 # The crates of the fuzz targets. The first is the workspace of them all.
 FUZZ_CRATES = {"fuzz/Cargo.toml": "dotaoss_fuzz", "crates/dotaoss_lua/fuzz/Cargo.toml": "dotaoss_lua_fuzz"}
 FUZZ_MANIFESTS = tuple(FUZZ_CRATES)
+# Sources of a crate that a bench of another builds too, which lints them by its own clippy.toml.
+LENT_SOURCES = {"crates/dotaoss_world/benches/support/": "dotaoss_lua"}
 WORKSHOP_PREFIX_TICKS = 9_000
 
 
@@ -160,8 +162,9 @@ def lint_steps(plan: Plan) -> list[Step]:
         return ["cargo", "clippy", *named, *(["--features", features] if features else []), "--all-targets", "--keep-going", "--", "-D", "warnings"]
 
     def variant(name: str, crate: str, *features: str) -> Step:
+        lent = next((f"its benches build {path}" for path, user in LENT_SOURCES.items() if user == crate and plan.touches(path)), None)
         return Step(name, LINT, fixed("cargo", "clippy", "-p", crate, *features, "--all-targets", "--", "-D", "warnings"),
-                    crate in plan.crates, plan.chosen.get(f"clippy:{crate}") or plan.unchanged(crate))
+                    crate in plan.crates or lent is not None, plan.chosen.get(f"clippy:{crate}") or lent or plan.unchanged(crate))
 
     def importer(name: str, group: str) -> Step:
         return Step(name, LINT, fixed("cargo", "clippy", "--manifest-path", f"tools/{group}/Cargo.toml", "--all-targets", "--", "-D", "warnings"),
@@ -307,7 +310,7 @@ def pregate_steps(plan: Plan, wasm: bool) -> list[Step]:
                  lambda manifests: named("-p", "cargo", "check", "--manifest-path", FUZZ_MANIFESTS[0], "--locked", "--all-targets")(tuple(FUZZ_CRATES[each] for each in manifests)),
                  "no fuzz target uses what changed"),
         Step("pregate-tests", "test", python("gate_targets.py", "run", *plan.selection), bool(plan.tests), "the change calls for no test", units=(plan.files,)),
-        *map(by_rule, (*variants, pinned("bench-pins", "dotaoss_world", "bench,testing", "dummy", "creeps_only"), pinned("bench-pins-lua", "dotaoss_lua", "native", "lua_host"))),
+        *map(by_rule, (*variants, pinned("bench-pins", "dotaoss_world", "bench,testing", "dummy", "creeps_only"), pinned("bench-pins-lua", "dotaoss_lua", "native", "lua_host", "sohai_vs_sohai"))),
         by_rule(WORKSHOP_PREFIX),
         by_crate("kani-gate", "proofs", proved, named("--crate", "tools/kani.sh", "--lane", "gate"), "no proof uses what changed",
                  *whole.also_checked_by, *whole.parts().values()),

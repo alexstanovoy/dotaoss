@@ -61,3 +61,9 @@ required-features = ["native"]
 name = "lua_host"
 path = "benches/lua_host/main.rs"
 harness = false
+
+[[bench]]
+name = "sohai_vs_sohai"
+path = "benches/sohai_vs_sohai/main.rs"
+harness = false
+required-features = ["native"]

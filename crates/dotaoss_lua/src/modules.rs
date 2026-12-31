@@ -15,7 +15,7 @@ const ENTRY_OVERHEAD: usize = 2048;
 
 /// Builds a module bank before installing it in a team. Installation makes the bank immutable.
 /// `bots/` addresses pack modules, `game/` runtime modules, and bare names address the pack.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct ModuleBank {
     sources: BTreeMap<String, Vec<u8>>,
     activity_profiles: BTreeMap<String, dotaoss_bot_sdk::ActivityProfile>,

@@ -222,6 +222,7 @@ paths = [
     "tools/test_*.py",
     "tools/baseline_guard.py",
     "tools/bisect_workshop_determinism.py",
+    "crates/dotaoss_lua/benches/sohai_vs_sohai/packs.json",
     "tools/bisect_coverage_determinism.py",
     "tools/bot_api_census.py",
     "tools/bot_api_reference.tsv",
@@ -596,6 +597,8 @@ paths = [
     "crates/dotaoss_sim/src/bench_support.rs",
     "crates/dotaoss_world/benches/**",
     "crates/dotaoss_lua/benches/**",
+    # the matches of the Lua benches
+    "crates/dotaoss_lua/tests/support/**",
 ]
 # a change there runs this group as well, but does not count as naming the file: each still needs a group of its own
 also_paths = [
@@ -608,7 +611,6 @@ also_paths = [
     # what the Lua host's bench runs; whatever that builds on runs this group already, for dotaoss_world builds on it too
     "crates/dotaoss_bot/src/**",
     "crates/dotaoss_lua/src/**",
-    "crates/dotaoss_lua/tests/support/**",
 ]
 tests = [
     { crate = "dotaoss_world", target = "lib", filters = ["game::tests::determinism::"] },
@@ -620,6 +622,7 @@ commands = [
     ["cargo", "test", "--profile", "test-release", "-q", "-p", "dotaoss_world", "--features", "bench", "--bench", "dummy", "--", "--test"],
     ["cargo", "test", "--profile", "test-release", "-q", "-p", "dotaoss_world", "--features", "bench", "--bench", "creeps_only", "--", "--test"],
     ["cargo", "test", "--profile", "test-release", "-q", "-p", "dotaoss_lua", "--features", "native", "--bench", "lua_host", "--", "--test"],
+    ["cargo", "test", "--profile", "test-release", "-q", "-p", "dotaoss_lua", "--features", "native", "--bench", "sohai_vs_sohai", "--", "--test"],
 ]
 
 [[group]]
