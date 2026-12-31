@@ -34,7 +34,6 @@ fn grave_chill_reach_includes_an_aether_lens() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Soul Assumption charges have no modifier row in Visage's client view (live 7029 shows modifier_visage_soul_assumption stacks=3 duration=None, dotaoss None)"]
 fn soul_assumption_charges_appear_as_a_counted_modifier_on_visage() {
     // Live Dota 7029: learning Soul Assumption places `modifier_visage_soul_assumption` on Visage
     // with duration -1 (None) and GetStackCount 0, rising to 3 after 300 nearby hero damage.

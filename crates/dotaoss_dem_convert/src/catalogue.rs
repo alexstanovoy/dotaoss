@@ -399,7 +399,7 @@ mod tests {
         );
         assert_eq!(
             cat.effect_by_key("modifier_slark_depth_shroud"),
-            Some(EffectId::SHADOW_DANCE)
+            Some(EffectId::DEPTH_SHROUD)
         );
         assert_eq!(
             cat.effect_by_key("modifier_miniboss_radiance_debuff"),

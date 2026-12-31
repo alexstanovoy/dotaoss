@@ -145,6 +145,16 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }),
+    buff(EffectId::WISP_TETHER_COOLDOWN.0, "modifier_wisp_tether_cooldown", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

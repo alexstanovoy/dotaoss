@@ -152,6 +152,7 @@ pub const fn is_taunt_effect(effect: EffectId) -> bool {
             | EffectId::DUEL
             | EffectId::WINTERS_CURSE_TAUNT
             | EffectId::RINGMASTER_WHEEL_MESMERIZE
+            | EffectId::RINGMASTER_WHEEL_MESMERIZE_PULL
             | EffectId::HUSKAR_LIFE_BREAK_TAUNT
     )
 }

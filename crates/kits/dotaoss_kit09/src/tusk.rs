@@ -127,21 +127,7 @@ impl World {
         let grow_rate = self.lv_int(caster, &SNOWBALL_V.snowball_grow_rate, level);
         let grab_radius = self.lv_int(caster, &SNOWBALL_V.snowball_grab_radius, level);
 
-        self.handoff_forced_motion_to_owner(caster);
-        self.apply_snowball_hide(caster, caster, u32::from(windup) + u32::from(roll_dur) + 5);
-        self.cancel_action(caster);
-        if let Some(book) = self.abilities.get_mut(caster)
-            && let Some(slot) = book.slots.iter_mut().find(|s| s.id == Ab::LAUNCH_SNOWBALL)
-            && slot.level == 0
-        {
-            slot.level = 1;
-        }
-        self.forget_walk(caster);
-
-        if self.tusk.snowballs.len() >= MAX_SNOWBALLS {
-            let evicted = self.tusk.snowballs.remove(0);
-            self.release_snowball(&evicted);
-        }
+        self.prepare_snowball_launch(caster, uc.target, u32::from(windup) + u32::from(roll_dur));
         let origin = self.running_cast_origin(Some(caster));
         let reflected = self.is_reflecting_cast();
         self.tusk.snowballs.push(SnowballFlight {
@@ -169,6 +155,32 @@ impl World {
             hit: Vec::new(),
         });
         WENT_OFF
+    }
+
+    fn prepare_snowball_launch(&mut self, caster: Entity, target: Entity, mark_dur: u32) {
+        self.handoff_forced_motion_to_owner(caster);
+        self.apply_snowball_hide(caster, caster, mark_dur + 5);
+        for effect in [Ef::TUSK_SNOWBALL_TARGET, Ef::TUSK_SNOWBALL_VISIBLE] {
+            self.lay_mod(
+                target,
+                Mk::Marker { effect },
+                caster,
+                Ab::SNOWBALL,
+                mark_dur,
+            );
+        }
+        self.cancel_action(caster);
+        if let Some(book) = self.abilities.get_mut(caster)
+            && let Some(slot) = book.slots.iter_mut().find(|s| s.id == Ab::LAUNCH_SNOWBALL)
+            && slot.level == 0
+        {
+            slot.level = 1;
+        }
+        self.forget_walk(caster);
+        if self.tusk.snowballs.len() >= MAX_SNOWBALLS {
+            let evicted = self.tusk.snowballs.remove(0);
+            self.release_snowball(&evicted);
+        }
     }
 
     /// Sub-ability — Launch Snowball: immediately launches an active Snowball windup.
@@ -207,6 +219,15 @@ impl World {
             .max(1);
 
         self.tusk.tag_teams.retain(|t| t.owner != caster);
+        self.lay_mod(
+            caster,
+            Mk::Marker {
+                effect: Ef::TUSK_TAG_TEAM_AURA,
+            },
+            caster,
+            Ab::TAG_TEAM,
+            dur,
+        );
         push_bounded(
             &mut self.tusk.tag_teams,
             MAX_TAG_TEAMS,
@@ -959,6 +980,13 @@ impl World {
     }
 
     fn release_snowball(&mut self, ball: &SnowballFlight) {
+        self.remove_modifiers_where(ball.target, RemovalReason::Teardown, |held| {
+            held.source == Some(ball.owner)
+                && matches!(
+                    held.kind.effect_id(),
+                    Ef::TUSK_SNOWBALL_TARGET | Ef::TUSK_SNOWBALL_VISIBLE
+                )
+        });
         for u in std::iter::once(ball.owner).chain(ball.passengers.iter().copied()) {
             self.remove_effect(u, RemovalReason::Teardown, Ef::TUSK_SNOWBALL_MOVEMENT);
             if self.alive(u) {

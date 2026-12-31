@@ -91,26 +91,7 @@ impl World {
                 rules::units(TETHER_LATCH_STOP_DIST),
                 dotaoss_sim::game::FollowControl::HardInterrupt,
             );
-        self.put_modifier(
-            caster,
-            Modifier::from_delta(
-                ModifierKind::stat_mod(EffectId::WISP_TETHER, StatDelta::ZERO, ModFlags::NONE),
-                Some(caster),
-                Some(Inflictor::Ability(AbilityId::WISP_TETHER)),
-                None,
-            )
-            .with_extra(dotaoss_sim::game::ModifierExtra {
-                runtime: Some(ModifierRuntime::TetherRestoration(Fixed::ZERO)),
-                ..Default::default()
-            }),
-        );
-        self.apply_ability_mod(
-            ally,
-            self.laid_mod(EffectId::WISP_TETHER_HASTE, caster, idx),
-            Some(caster),
-            AbilityId::WISP_TETHER,
-            None,
-        );
+        self.lay_wisp_tether_modifiers(caster, ally, idx);
         self.wisp.tethers.push(TetherLink {
             caster,
             ally,
@@ -129,6 +110,43 @@ impl World {
         self.mirror_overcharge_to_ally(caster, ally);
         self.ensure_stats(caster);
         self.ensure_stats(ally);
+    }
+
+    fn lay_wisp_tether_modifiers(&mut self, caster: Entity, ally: Entity, idx: usize) {
+        self.put_modifier(
+            caster,
+            Modifier::from_delta(
+                ModifierKind::stat_mod(EffectId::WISP_TETHER, StatDelta::ZERO, ModFlags::NONE),
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::WISP_TETHER)),
+                None,
+            )
+            .with_extra(dotaoss_sim::game::ModifierExtra {
+                runtime: Some(ModifierRuntime::TetherRestoration(Fixed::ZERO)),
+                ..Default::default()
+            }),
+        );
+        let tether_cd = self
+            .ability_cooldown(caster, AbilityId::WISP_TETHER, (idx + 1) as u8)
+            .max(1);
+        self.put_modifier(
+            caster,
+            Modifier::new(
+                ModifierKind::Marker {
+                    effect: EffectId::WISP_TETHER_COOLDOWN,
+                },
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::WISP_TETHER)),
+                Some(tether_cd),
+            ),
+        );
+        self.apply_ability_mod(
+            ally,
+            self.laid_mod(EffectId::WISP_TETHER_HASTE, caster, idx),
+            Some(caster),
+            AbilityId::WISP_TETHER,
+            None,
+        );
     }
 
     /// A new tether cannot be broken at once: Break Tether comes with its own cooldown running.
@@ -164,6 +182,11 @@ impl World {
             pool.tether_restoration = None;
         }
         self.remove_effect(caster, RemovalReason::Teardown, EffectId::WISP_TETHER);
+        self.remove_effect(
+            caster,
+            RemovalReason::Teardown,
+            EffectId::WISP_TETHER_COOLDOWN,
+        );
         if self.entities.contains(link.ally) {
             self.remove_stat_modifiers_where(link.ally, RemovalReason::Teardown, |h| {
                 h.source == Some(caster)

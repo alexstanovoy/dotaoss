@@ -3076,3 +3076,17 @@ effect 1199 live modifier_oracle_diviners_deck_the_fool_next
 effect 1200 live modifier_oracle_diviners_deck_the_world_next
 effect 1201 live modifier_oracle_diviners_deck_the_lovers_next
 effect 1202 live modifier_oracle_diviners_deck_the_tower_next
+effect 1203 live modifier_pudge_meat_hook
+effect 1204 live modifier_rattletrap_jetpack_tracker
+effect 1205 live modifier_ringmaster_wheel_mesmerize_pull
+effect 1206 live modifier_rubick_spell_steal
+effect 1207 live modifier_slark_depth_shroud
+effect 1208 live modifier_slark_essence_shift_permanent_debuff
+effect 1209 live modifier_tusk_tag_team_aura
+effect 1210 live modifier_tusk_snowball_target
+effect 1211 live modifier_tusk_snowball_visible
+effect 1212 live modifier_visage_soul_assumption
+effect 1213 live modifier_warlock_golem_permanent_immolation_debuff
+effect 1214 live modifier_weaver_threads_of_fate
+effect 1215 live modifier_windrunner_gale_force
+effect 1216 live modifier_wisp_tether_cooldown

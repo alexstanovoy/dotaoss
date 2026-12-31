@@ -96,6 +96,7 @@ impl World {
         } else {
             let charges = self.soul_assumption_charges(caster, level);
             self.visage.soul_damage.retain(|e| e.owner != caster);
+            self.sync_soul_assumption_modifier(caster, level);
             charges
         };
         let base = self.lv_int(caster, &VISAGE_SOUL_ASSUMPTION_V.soul_base_damage, level);
@@ -633,6 +634,12 @@ impl World {
                 amount: dealt,
                 remaining_ticks: dur.max(1),
             });
+            if let Some(lvl) = self
+                .carried_level(owner, AbilityId::SOUL_ASSUMPTION)
+                .checked_sub(1)
+            {
+                self.sync_soul_assumption_modifier(owner, usize::from(lvl));
+            }
         }
     }
 
@@ -795,17 +802,57 @@ impl World {
         self.tick_cloak_recoveries();
         self.tick_visage_recalls();
         for owner in self.kit_carrying_heroes() {
+            if !self.alive(owner) {
+                continue;
+            }
             if let Some(lvl) = self
                 .carried_level(owner, AbilityId::GRAVEKEEPERS_CLOAK)
                 .checked_sub(1)
-                && self.alive(owner)
             {
                 self.sync_gravekeepers_cloak(owner, usize::from(lvl));
+            }
+            if let Some(lvl) = self
+                .carried_level(owner, AbilityId::SOUL_ASSUMPTION)
+                .checked_sub(1)
+            {
+                self.sync_soul_assumption_modifier(owner, usize::from(lvl));
             }
         }
         if !self.visage.pending_stone_forms.is_empty() {
             self.tick_visage_stone_forms();
         }
+    }
+
+    fn sync_soul_assumption_modifier(&mut self, owner: Entity, lvl: usize) {
+        let count = self
+            .soul_assumption_charges(owner, lvl)
+            .clamp(0, i32::from(u16::MAX)) as u32;
+        let same = self.modifiers.get(owner).is_some_and(|mods| {
+            mods.active().any(|held| {
+                matches!(
+                    held.kind,
+                    ModifierKind::Counter {
+                        effect: EffectId::VISAGE_SOUL_ASSUMPTION,
+                        count: cur,
+                    } if cur == count
+                )
+            })
+        });
+        if same {
+            return;
+        }
+        self.put_modifier(
+            owner,
+            Modifier::new(
+                ModifierKind::Counter {
+                    effect: EffectId::VISAGE_SOUL_ASSUMPTION,
+                    count,
+                },
+                Some(owner),
+                Some(Inflictor::Ability(AbilityId::SOUL_ASSUMPTION)),
+                None,
+            ),
+        );
     }
 
     fn tick_cloak_recoveries(&mut self) {

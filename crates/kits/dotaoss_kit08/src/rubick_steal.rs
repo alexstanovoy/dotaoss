@@ -1,7 +1,9 @@
 use crate::kits::{RubickCuriosityKit, RubickKit};
 use dotaoss_core::heroes::rubick::data::RUBICK_SPELL_STEAL_V;
-use dotaoss_core::{ability_def, companion_actions, draft_bundle, is_linked_sub_ability, rules};
-use dotaoss_proto::{AbilityId as Ab, Fixed};
+use dotaoss_core::{
+    ModifierKind, ability_def, companion_actions, draft_bundle, is_linked_sub_ability, rules,
+};
+use dotaoss_proto::{AbilityId as Ab, EffectId, Fixed, Inflictor};
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::carriers::Carrier;
 use dotaoss_sim::game::systems::rubick_steal::{
@@ -9,8 +11,8 @@ use dotaoss_sim::game::systems::rubick_steal::{
 };
 use dotaoss_sim::game::{
     CastCx, CastResult, MAX_STEAL_FLIGHTS, MAX_STEAL_SOURCES, MAX_STOLEN_HISTORY_PER_THIEF,
-    SlotProvenance, SpellStealFlight, StealSource, StolenCooldown, WENT_OFF, World,
-    retain_growing_state,
+    Modifier, RemovalReason, SlotProvenance, SpellStealFlight, StealSource, StolenCooldown,
+    WENT_OFF, World, retain_growing_state,
 };
 
 #[dotaoss_derive::kit(RubickStealKit)]
@@ -186,8 +188,21 @@ impl World {
         let scepter = self.has_scepter(thief);
         let granted = self
             .edit_ability_book_losing(thief, |book| restock_stolen(book, spell, cooldown, scepter));
-        if granted && let Some(saved) = charges {
-            self.restore_charge_history(thief, ability, saved);
+        if granted {
+            if let Some(saved) = charges {
+                self.restore_charge_history(thief, ability, saved);
+            }
+            self.put_modifier(
+                thief,
+                Modifier::new(
+                    ModifierKind::Marker {
+                        effect: EffectId::RUBICK_SPELL_STEAL,
+                    },
+                    Some(thief),
+                    Some(Inflictor::Ability(Ab::SPELL_STEAL)),
+                    Some(duration),
+                ),
+            );
         }
         self.lay_out_spell_steal(thief);
         granted
@@ -234,6 +249,9 @@ impl World {
                 book.remove_grants(|source| matches!(source, SlotProvenance::Stolen { .. }));
                 true
             });
+            self.remove_effect(unit, RemovalReason::Death, EffectId::RUBICK_SPELL_STEAL);
+        } else if !stolen {
+            self.remove_effect(unit, RemovalReason::Expired, EffectId::RUBICK_SPELL_STEAL);
         }
         let Some(book) = self.abilities.get(unit) else {
             return;

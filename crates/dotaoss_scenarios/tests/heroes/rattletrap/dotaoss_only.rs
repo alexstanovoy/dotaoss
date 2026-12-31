@@ -118,8 +118,6 @@ fn rattletrap_hookshot_reach_includes_an_aether_lens() {
 }
 
 #[test]
-#[ignore = "pv3 RED: toggling Jetpack off leaves no tracker effect row on Clockwerk: live \
-            modifier_rattletrap_jetpack_tracker (dur 6s), Rust none"]
 fn rattletrap_jetpack_keeps_a_tracker_row_when_toggled_off() {
     let (mut s, [clockwerk, _]) = duel(
         Seat::rad(Hero::RATTLETRAP).level(18).shard(),

@@ -53,8 +53,6 @@ fn windrunner_shackleshot_reach_includes_an_aether_lens() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Gale Force puts no modifier row on pushed enemies: live \
-            modifier_windrunner_gale_force (dur 0.50s), Rust none"]
 fn windrunner_gale_force_shows_its_modifier_on_pushed_enemies() {
     let (mut s, [wr, axe]) = TestServer::arena([
         Seat::rad(HeroId::WINDRUNNER).level(12).shard(),

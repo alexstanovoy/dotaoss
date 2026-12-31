@@ -6,7 +6,6 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 #[test]
-#[ignore = "pv3 RED: the burn of a Chaotic Offering golem is not told on whom it burns: live Dota 7029 shows modifier_warlock_golem_permanent_immolation_debuff for half a second at a time, dotaoss nothing"]
 fn the_burn_of_a_golem_shows_on_whom_it_burns() {
     let (mut s, [warlock, sven]) = TestServer::arena([
         Seat::rad(HeroId::WARLOCK)

@@ -227,11 +227,12 @@ impl World {
                 fall.root,
                 Some(s),
                 Some(Inflictor::Ability(AbilityId::ESSENCE_SHIFT)),
-                EffectId::ESSENCE_SHIFT_DEBUFF,
+                EffectId::ESSENCE_SHIFT_PERMANENT_DEBUFF,
                 dotaoss_core::Dispel::No,
                 1,
                 u16::MAX,
-                self.laid_stat(EffectId::ESSENCE_SHIFT_DEBUFF, s, 0).delta,
+                self.laid_stat(EffectId::ESSENCE_SHIFT_PERMANENT_DEBUFF, s, 0)
+                    .delta,
                 None,
             );
             self.ensure_stats(s);
@@ -472,8 +473,8 @@ impl World {
         } else {
             ModFlags::TRUE_SIGHT_IMMUNE
         };
-        let delta = self.laid_stat(EffectId::SHADOW_DANCE, cloud.owner, 0).delta;
-        let kind = ModifierKind::stat_mod(EffectId::SHADOW_DANCE, delta, flags);
+        let delta = self.laid_stat(EffectId::DEPTH_SHROUD, cloud.owner, 0).delta;
+        let kind = ModifierKind::stat_mod(EffectId::DEPTH_SHROUD, delta, flags);
         for ally in self.entities_by(|e| {
             self.alive(e)
                 && self.team.get(e) == Some(&cloud.team)
@@ -507,7 +508,12 @@ impl World {
                 continue;
             };
             let idx = usize::from(self.carried_level(s, AbilityId::SHADOW_DANCE) - 1);
-            let active = self.has_mod(s, |k| k.effect_id() == EffectId::SHADOW_DANCE);
+            let active = self.has_mod(s, |k| {
+                matches!(
+                    k.effect_id(),
+                    EffectId::SHADOW_DANCE | EffectId::DEPTH_SHROUD
+                )
+            });
             let ok = self.alive(s) && self.passive_active(s, AbilityId::SHADOW_DANCE);
             let unseen = !self.can_see(team.enemy(), s);
             if self.slark.step_barracuda(s, ok, active, unseen, delay) {

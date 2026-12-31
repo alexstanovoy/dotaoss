@@ -57,7 +57,6 @@ fn rubick_shows_both_empty_slots_before_he_steals() {
 /// Live holds `modifier_rubick_spell_steal`, "Has stolen a spell", with the time that is left
 /// of it: 327.9 s after this theft.
 #[test]
-#[ignore = "pv3 RED: Rubick is told nothing of when a stolen spell runs out: live counts it down on an effect from Spell Steal, dotaoss shows none"]
 fn a_stolen_spell_counts_down_on_rubick() {
     let (s, rubick) = rubick_with_a_stolen_spell();
     let theft = s

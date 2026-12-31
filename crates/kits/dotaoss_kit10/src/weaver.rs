@@ -706,6 +706,7 @@ impl World {
         if self.weaver.threads.len() >= MAX_WEAVER_THREADS {
             let old = self.weaver.threads.remove(0);
             self.remove_fate_thread(old, RemovalReason::Replaced);
+            self.sync_threads_of_fate_buff(old.caster);
             self.ensure_stats(old.caster);
         }
         let setup_left =
@@ -733,13 +734,50 @@ impl World {
     }
 
     fn tick_threads_of_fate(&mut self) {
+        let mut sync = Vec::new();
         retain_state!(self.weaver.threads, |thread| {
+            let prev = thread.damage_pct;
             if self.tick_fate_thread(thread) {
+                if thread.damage_pct != prev && !sync.contains(&thread.caster) {
+                    sync.push(thread.caster);
+                }
                 return true;
             }
             self.remove_fate_thread(*thread, RemovalReason::Expired);
+            if !sync.contains(&thread.caster) {
+                sync.push(thread.caster);
+            }
             false
         });
+        for caster in sync {
+            self.sync_threads_of_fate_buff(caster);
+        }
+    }
+
+    fn sync_threads_of_fate_buff(&mut self, caster: Entity) {
+        let total: i32 = self
+            .weaver
+            .threads
+            .iter()
+            .filter(|thread| thread.caster == caster)
+            .map(|thread| thread.damage_pct)
+            .sum();
+        if total > 0 && self.alive(caster) {
+            self.put_modifier(
+                caster,
+                Modifier::new(
+                    Mk::Counter {
+                        effect: Ef::WEAVER_THREADS_OF_FATE,
+                        count: total.min(i32::from(u16::MAX)) as u32,
+                    },
+                    Some(caster),
+                    Some(Inflictor::Ability(Ab::THREADS_OF_FATE)),
+                    None,
+                ),
+            );
+        } else if self.entities.contains(caster) {
+            self.remove_effect(caster, RemovalReason::Expired, Ef::WEAVER_THREADS_OF_FATE);
+        }
     }
 
     fn tick_fate_thread(&mut self, thread: &mut FateThread) -> bool {
@@ -886,11 +924,15 @@ impl World {
             }
             if thread.target == entity && !thread.lingering {
                 self.linger_fate_thread(thread);
+                if !refresh.contains(&thread.caster) {
+                    refresh.push(thread.caster);
+                }
             }
             true
         });
         self.weaver.threads = threads;
         for caster in refresh {
+            self.sync_threads_of_fate_buff(caster);
             self.ensure_stats(caster);
         }
     }

@@ -274,7 +274,10 @@ fn is_unrevealable_enemy(unit: &UnitView, team: Team, all_vision: bool) -> bool 
                 && unit.effects.iter().any(|e| {
                     matches!(
                         e.id,
-                        EffectId::SHADOW_DANCE | EffectId::BLUR_ACTIVE | EffectId::RUNE_DISGUISE
+                        EffectId::SHADOW_DANCE
+                            | EffectId::DEPTH_SHROUD
+                            | EffectId::BLUR_ACTIVE
+                            | EffectId::RUNE_DISGUISE
                     )
                 })))
 }

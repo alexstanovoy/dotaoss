@@ -315,7 +315,7 @@ impl World {
         tick!(self, tick_night_stalker, ; Effect(Ef::CRIPPLING_FEAR_AURA));
         tick!(self, tick_warlock, self.has_ground_zone(Ab::UPHEAVAL), self.has_timed_summon(Ab::ELDRITCH_SUMMONING); Effect(Ef::WARLOCK_GOLEM_IMMOLATION));
         tick!(self, tick_earth_spirit, !self.earth_spirit.is_idle(); Ability(Ab::STONE_CALLER));
-        tick!(self, tick_visage, !self.visage.is_idle(); Ability(Ab::GRAVEKEEPERS_CLOAK));
+        tick!(self, tick_visage, !self.visage.is_idle(); Ability(Ab::GRAVEKEEPERS_CLOAK), Ability(Ab::SOUL_ASSUMPTION));
         tick!(self, tick_invoker, !self.invoker.is_idle(); Effect(Ef::GHOST_WALK));
         tick!(self, tick_orb_bonuses, ; Ability(Ab::QUAS), Ability(Ab::WEX), Ability(Ab::EXORT));
         tick!(self, tick_kez, !self.kez.is_idle(); Ability(Ab::SWITCH_DISCIPLINE), Effect(Ef::SHODO_SAI_PARRY));

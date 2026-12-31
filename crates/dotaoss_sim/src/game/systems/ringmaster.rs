@@ -212,9 +212,12 @@ impl World {
         }
         let mods = self.modifiers.get(unit)?;
         let token = mods.active().find_map(|held| {
-            (held.kind.effect_id() == EffectId::RINGMASTER_WHEEL_MESMERIZE && !self.disabled(held))
-                .then_some(self.modifiers.cached_radius(held))
-                .flatten()
+            (matches!(
+                held.kind.effect_id(),
+                EffectId::RINGMASTER_WHEEL_MESMERIZE | EffectId::RINGMASTER_WHEEL_MESMERIZE_PULL
+            ) && !self.disabled(held))
+            .then_some(self.modifiers.cached_radius(held))
+            .flatten()
         })?;
         let wheel_pos = self
             .ringmaster

@@ -96,6 +96,21 @@ pub const HERO: HeroEntry = HeroEntry {
                 beat: crate::TickSchedule::AfterInterval,
             },
         ),
+        debuff(
+            dotaoss_proto::EffectId::MEAT_HOOK_CAUGHT.0,
+            "modifier_pudge_meat_hook",
+            crate::EffectPolicy {
+                stack: crate::StackPolicy::Replace,
+                count: crate::Count::None,
+                clock: crate::Clock::Hidden,
+                illusions: crate::Inherit::No,
+                breaks: crate::BreakPolicy::GateTrigger,
+                resist: crate::Resist::Fixed,
+                immunity: crate::ImmunityPolicy::Pierces,
+                beat: crate::TickSchedule::AfterInterval,
+            },
+        )
+        .with_states(crate::StateRow::always(crate::State::STUNNED)),
     ],
     data: &data::NPC_DOTA_HERO_PUDGE,
     ability_data: data::ABILITY_ROWS,

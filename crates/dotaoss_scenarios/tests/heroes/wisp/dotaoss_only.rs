@@ -19,7 +19,6 @@ fn tether_told_reach_includes_an_aether_lens() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Tether emits no cooldown modifier while linked (live Dota 7029: modifier_wisp_tether_cooldown dur=12s; dotaoss: only modifier_wisp_tether)"]
 fn tether_shows_its_cooldown_modifier_while_linked() {
     // Live Dota 7029 puts `modifier_wisp_tether_cooldown` (dur = 12 s) on Io while Tethered.
     let (mut s, [io, ally]) = TestServer::arena([

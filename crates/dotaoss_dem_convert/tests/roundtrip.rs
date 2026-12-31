@@ -541,6 +541,7 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>, tree
                                     !u.effects.iter().any(|e| matches!(
                                         e.id,
                                         EffectId::SHADOW_DANCE
+                                            | EffectId::DEPTH_SHROUD
                                             | EffectId::BLUR_ACTIVE
                                             | EffectId::RUNE_DISGUISE
                                     )),

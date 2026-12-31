@@ -101,7 +101,6 @@ fn depth_shroud_told_reach_includes_aether_lens() {
 /// Live build 7029: standing inside Depth Shroud puts `modifier_slark_depth_shroud` on Slark and
 /// allied heroes, whereas dotaoss puts `modifier_slark_shadow_dance`.
 #[test]
-#[ignore = "pv3 RED: Depth Shroud lays modifier_slark_shadow_dance instead of modifier_slark_depth_shroud (live Dota 7029: modifier_slark_depth_shroud; dotaoss: modifier_slark_shadow_dance)"]
 fn depth_shroud_lays_its_own_modifier_key_on_heroes_inside() {
     use dotaoss_proto::AbilityId as Ab;
     use dotaoss_testkit::ARENA_WEST;
@@ -167,7 +166,6 @@ fn saltwater_shiv_buff_on_slark_uses_live_effect_key() {
 /// Live build 7029: dying with Essence Shift stacks puts `modifier_slark_essence_shift_permanent_debuff`
 /// on the victim; dotaoss reuses `modifier_slark_essence_shift_debuff_counter`.
 #[test]
-#[ignore = "pv3 RED: permanent Essence Shift victim debuff reuses modifier_slark_essence_shift_debuff_counter (live Dota 7029: modifier_slark_essence_shift_permanent_debuff; dotaoss: modifier_slark_essence_shift_debuff_counter)"]
 fn permanent_essence_shift_debuff_uses_its_own_key_on_victim() {
     let (mut s, [slark, axe]) = TestServer::arena([
         Seat::rad(HeroId::SLARK).level(12),

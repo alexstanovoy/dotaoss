@@ -22,7 +22,6 @@ fn the_swarm_debuff_row_has_neither_a_count_nor_a_timer() {
 }
 
 #[test]
-#[ignore = "pv3 RED: established Threads of Fate shows modifier_weaver_threads_of_fate with 10 stacks per thread on Weaver on live 7029 (Some(10)); dotaoss has no such modifier row (None)"]
 fn weaver_threads_of_fate_shows_a_buff_row_with_ten_stacks_per_thread_on_weaver() {
     // Live Dota 7029: each established Threads of Fate link displays `modifier_weaver_threads_of_fate`
     // on Weaver with `GetStackCount() == 10` per thread (+10% damage per link).

@@ -738,6 +738,15 @@ impl World {
             let dx = i64::from(pos.x.raw) - i64::from(zone.center.x.raw);
             let dy = i64::from(pos.y.raw) - i64::from(zone.center.y.raw);
             if dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy)) <= rad_sq {
+                self.lay_mod(
+                    other,
+                    Mk::Marker {
+                        effect: Ef::WINDRUNNER_GALE_FORCE,
+                    },
+                    zone.caster,
+                    Ab::GALE_FORCE,
+                    15,
+                );
                 let next =
                     offset_by_milli(pos, zone.dir_x_milli, zone.dir_y_milli, zone.push_per_tick);
                 let landing = self.resolve_landing_for(other, next);

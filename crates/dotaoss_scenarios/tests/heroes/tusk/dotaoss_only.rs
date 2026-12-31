@@ -46,7 +46,6 @@ fn launch_snowball_takes_the_place_of_snowball_on_the_bar() {
 
 /// Live shows `modifier_tusk_tag_team_aura` on Tusk for the 6 s that it lasts.
 #[test]
-#[ignore = "pv3 RED: Tusk is told nothing of his own Tag Team: live counts 6 s down on him, dotaoss shows no effect"]
 fn tag_team_counts_down_on_tusk_himself() {
     let (mut s, [tusk, pudge]) = tusk_and_pudge(300);
     s.hero(tusk).cast(Ab::TAG_TEAM).until_cast();
@@ -88,7 +87,6 @@ fn ice_shards_l25_pocket_slow_has_the_name_of_dota() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Snowball lays no modifier on its target on the client (live 7029 modifier_tusk_snowball_target + modifier_tusk_snowball_visible d=6.00, dotaoss none)"]
 fn snowball_marks_its_target_on_the_client() {
     let (mut s, [tusk, pudge]) = tusk_and_pudge(600);
     s.hero(tusk).cast_on(Ab::SNOWBALL, pudge).until_cast();

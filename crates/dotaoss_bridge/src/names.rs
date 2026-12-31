@@ -161,7 +161,6 @@ pub const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
         "modifier_dazzle_nothl_projection_soul_clone",
         "modifier_dazzle_nothl_projection_soul_debuff",
     ),
-    ("modifier_slark_depth_shroud", "modifier_slark_shadow_dance"),
     (
         "modifier_slark_essence_shift_debuff",
         "modifier_slark_essence_shift_debuff_counter",

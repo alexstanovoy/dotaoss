@@ -76,7 +76,9 @@ fn ability_order_controls(effect: EffectId) -> ModFlags {
         | Ef::TRANSFIGURATION_HIDDEN
         | Ef::RINGMASTER_ESCAPE_ACT
         | Ef::SUPERNOVA_HIDING => ModFlags::MUTED,
-        Ef::DUEL | Ef::RINGMASTER_WHEEL_MESMERIZE => ModFlags::TAUNTED.and(ModFlags::MUTED),
+        Ef::DUEL | Ef::RINGMASTER_WHEEL_MESMERIZE | Ef::RINGMASTER_WHEEL_MESMERIZE_PULL => {
+            ModFlags::TAUNTED.and(ModFlags::MUTED)
+        }
         Ef::BERSERKERS_CALL | Ef::HUSKAR_LIFE_BREAK_TAUNT | Ef::WINTERS_CURSE_TAUNT => {
             ModFlags::TAUNTED
         }

@@ -739,6 +739,17 @@ impl World {
                         beat_dmg,
                         DamageKind::Magical,
                     );
+                    self.put_modifier(
+                        enemy,
+                        Modifier::new(
+                            ModifierKind::Marker {
+                                effect: EffectId::WARLOCK_GOLEM_IMMOLATION_DEBUFF,
+                            },
+                            Some(golem),
+                            Some(Inflictor::Ability(AbilityId::CHAOTIC_OFFERING)),
+                            Some(interval_ticks),
+                        ),
+                    );
                 }
             }
         }

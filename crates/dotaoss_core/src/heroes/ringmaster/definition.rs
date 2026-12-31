@@ -215,6 +215,21 @@ pub const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }),
+    debuff(EffectId::RINGMASTER_WHEEL_MESMERIZE_PULL.0, "modifier_ringmaster_wheel_mesmerize_pull", crate::EffectPolicy {
+    stack: crate::StackPolicy::Multiple,
+    count: crate::Count::None,
+    clock: crate::Clock::Timed,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Scaled,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}).with_states(crate::StateRow::always(
+                crate::State::SILENCED
+                    .union(crate::State::MUTED)
+                    .union(crate::State::DISARMED)
+                    .union(crate::State::PHASED),
+            ),),
 ];
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::RINGMASTER,

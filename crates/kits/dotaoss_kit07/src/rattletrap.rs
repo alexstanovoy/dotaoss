@@ -355,6 +355,15 @@ impl World {
             until: self.tick + duration,
             flying: true,
         });
+        self.lay_mod(
+            caster,
+            Mk::Marker {
+                effect: Ef::JETPACK_TRACKER,
+            },
+            caster,
+            Ab::JETPACK,
+            duration,
+        );
         self.take_off(caster, duration);
         let wait = self.ability_cooldown(caster, Ab::JETPACK_TOGGLE, 1);
         if let Some(book) = self.abilities.get_mut(caster)

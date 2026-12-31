@@ -4,8 +4,6 @@
 use dotaoss_scenarios::helpers::prelude::*;
 
 #[test]
-#[ignore = "pv3 RED: a hooked unit shows a bare stun: live modifier_pudge_meat_hook with no \
-            duration, Rust modifier_stunned renewed for 0.07 s"]
 fn hooked_unit_shows_the_row_of_meat_hook() {
     let (mut s, [pudge, foe]) = arena_of([
         Seat::rad(Hero::PUDGE)

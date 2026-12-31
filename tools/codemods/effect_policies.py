@@ -120,6 +120,7 @@ MULTIPLE_KEYS: frozenset[str] = frozenset(
         "modifier_razor_static_link_buff",
         "modifier_razor_static_link_debuff",
         "modifier_ringmaster_wheel_mesmerize_facing",
+        "modifier_ringmaster_wheel_mesmerize_pull",
         "modifier_rune_regen",
         "modifier_shredder_reactive_armor",
         "modifier_shredder_whirling_death_debuff",
@@ -221,6 +222,7 @@ STACKS_KEYS: frozenset[str] = frozenset(
         "modifier_skeleton_king_bone_guard",
         "modifier_slardar_bash_active",
         "modifier_slark_essence_shift_permanent_buff",
+        "modifier_slark_essence_shift_permanent_debuff",
         "modifier_snapfire_lil_shredder_debuff",
         "modifier_storm_spirit_electric_rave",
         "modifier_sven_warcry",
@@ -235,6 +237,8 @@ STACKS_KEYS: frozenset[str] = frozenset(
         "modifier_ursa_overpower",
         "modifier_visage_armor_reduction",
         "modifier_visage_gravekeepers_cloak",
+        "modifier_visage_soul_assumption",
+        "modifier_weaver_threads_of_fate",
     }
 )
 
@@ -331,6 +335,9 @@ AURA_CLOCK_LINGERS: dict[str, int] = {
     "modifier_tusk_tag_team_attack_slow": 15,
     "modifier_ember_spirit_flame_guard_debuff": 15,
     "modifier_enigma_black_hole_pull_scepter": 15,
+    "modifier_slark_depth_shroud": 15,
+    "modifier_warlock_golem_permanent_immolation_debuff": 15,
+    "modifier_windrunner_gale_force": 15,
 }
 
 # Effects traced exclusively with no expiry (`ticks_left == None`) in real matches.
@@ -445,6 +452,7 @@ ENDLESS_CLOCK_KEYS: frozenset[str] = frozenset(
         "modifier_slardar_bash_active",
         "modifier_slark_dark_pact",
         "modifier_slark_essence_shift_permanent_buff",
+        "modifier_slark_essence_shift_permanent_debuff",
         "modifier_slark_pounce",
         "modifier_spirit_breaker_charge_of_darkness",
         "modifier_spirit_breaker_charge_of_darkness_target",
@@ -486,6 +494,8 @@ ENDLESS_CLOCK_KEYS: frozenset[str] = frozenset(
         "modifier_oracle_diviners_deck_the_lovers_next",
         "modifier_oracle_diviners_deck_the_tower_next",
         "modifier_oracle_diviners_deck_the_world_next",
+        "modifier_visage_soul_assumption",
+        "modifier_weaver_threads_of_fate",
         "modifier_wisp_tether",
         "modifier_wisp_tether_haste",
         "modifier_xp_fountain_aura",
@@ -515,6 +525,12 @@ TIMED_CLOCK_KEYS: frozenset[str] = frozenset(
         "modifier_minotaur_horn_immune",
         "modifier_spellslinger_restore",
         "modifier_silver_edge_debuff",
+        "modifier_rattletrap_jetpack_tracker",
+        "modifier_rubick_spell_steal",
+        "modifier_tusk_snowball_target",
+        "modifier_tusk_snowball_visible",
+        "modifier_tusk_tag_team_aura",
+        "modifier_wisp_tether_cooldown",
         "modifier_undying_tombstone_zombie_deathlust",
         "modifier_abaddon_aphotic_shield",
         "modifier_abaddon_borrowed_time",
@@ -1137,6 +1153,7 @@ TIMED_CLOCK_KEYS: frozenset[str] = frozenset(
         "modifier_ringmaster_unicycle_movement",
         "modifier_ringmaster_wheel_debuff",
         "modifier_ringmaster_wheel_mesmerize_facing",
+        "modifier_ringmaster_wheel_mesmerize_pull",
         "modifier_rod_of_atos_debuff",
         "modifier_rooted",
         "modifier_roshan_revengeroar_aura",
@@ -1516,6 +1533,7 @@ HIDDEN_CLOCK_KEYS: frozenset[str] = frozenset(
         "modifier_item_harpoon_pull",
         "modifier_item_pogostick_active",
         "modifier_ogre_seal_flop",
+        "modifier_pudge_meat_hook",
     }
 )
 

@@ -1,8 +1,9 @@
 use dotaoss_core::heroes::pudge::data::PUDGE_MEAT_HOOK_V;
 use dotaoss_core::{
-    ModifierKind, facing_towards, kind_def, move_towards, per_tick, point_ahead, point_along, rules,
+    Control, ModifierKind, facing_towards, kind_def, move_towards, per_tick, point_ahead,
+    point_along, rules,
 };
-use dotaoss_proto::{AbilityId, DamageKind, Fixed, FlightEnd, Inflictor, Target, Vec2};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, FlightEnd, Inflictor, Target, Vec2};
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::{CastCx, CastResult, Hook, Modifier, Transform, WENT_OFF, World};
 
@@ -374,15 +375,22 @@ impl World {
     /// there, stunned; an ally or a rune only moved, so what an ally channels
     /// goes on (Dota stopped the hook interrupting allied channels in 2011).
     ///
-    /// The hold is handed out afresh every tick, so it lifts on its own once
-    /// the hook lets go.
+    /// The hold has no timer and stays active until `let_go` releases the caught unit.
     fn apply_hook_stun(&mut self, hook: Entity, owner: Entity, caught: Entity) {
         let side = self.team.get(caught);
         if side.is_some() && side != self.team.get(owner) {
             let with = Some(Inflictor::Ability(AbilityId::MEAT_HOOK));
             self.put_modifier(
                 caught,
-                Modifier::new(ModifierKind::Stunned, Some(hook), with, Some(2)),
+                Modifier::new(
+                    ModifierKind::Control {
+                        control: Control::Stun,
+                        effect: EffectId::MEAT_HOOK_CAUGHT,
+                    },
+                    Some(hook),
+                    with,
+                    None,
+                ),
             );
         }
     }
@@ -406,6 +414,16 @@ impl World {
                     FlightEnd::Expired
                 };
                 self.tell_flight_end(hook, at, flown.impact, reason);
+            }
+            if let Some(caught) = flown.caught {
+                self.take_modifier(
+                    caught,
+                    ModifierKind::Control {
+                        control: Control::Stun,
+                        effect: EffectId::MEAT_HOOK_CAUGHT,
+                    },
+                    Some(hook),
+                );
             }
             if let Some(caught) = flown.caught.filter(|unit| self.hull.contains(*unit))
                 && let Some(at) = self.pos(caught)

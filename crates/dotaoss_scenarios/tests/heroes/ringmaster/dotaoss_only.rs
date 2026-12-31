@@ -42,7 +42,6 @@ fn arena_with_souvenir(want: Ab, foe_seat: Seat) -> (TestServer, [SeatHandle; 2]
 }
 
 #[test]
-#[ignore = "pv3 RED: whom the Wheel of Wonder draws in is still told as merely looking at it: live Dota 7029 shows modifier_ringmaster_wheel_mesmerize_pull, dotaoss modifier_ringmaster_wheel_mesmerize_facing"]
 fn whom_the_wheel_draws_in_is_told_as_drawn_and_not_as_looking() {
     let (mut s, [rm, lina]) = TestServer::arena([
         Seat::rad(HeroId::RINGMASTER)

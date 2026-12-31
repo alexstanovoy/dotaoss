@@ -2154,7 +2154,8 @@ fn effect_intrinsic_controls(id: EffectId, debuff_immune: bool, ctx: ControlCont
         | EffectId::WINTERS_CURSE_AURA
         | EffectId::MIRROR_IMAGE_INVULN
         | EffectId::PHANTASM_INVULN
-        | EffectId::NOTHL_PROJECTION_BODY => F::STUNNED,
+        | EffectId::NOTHL_PROJECTION_BODY
+        | EffectId::MEAT_HOOK_CAUGHT => F::STUNNED,
         EffectId::CHRONOSPHERE_FREEZE => F::STUNNED | F::LEASHED,
         EffectId::ENIGMA_BLACK_HOLE => F::STUNNED | F::SILENCED | F::LEASHED,
         EffectId::LICH_SINISTER_GAZE => F::STUNNED | FEAR_BITS,
@@ -2170,7 +2171,9 @@ fn effect_intrinsic_controls(id: EffectId, debuff_immune: bool, ctx: ControlCont
         }
         EffectId::DOOM => F::SILENCED,
         EffectId::DUEL => F::TAUNTED | F::SILENCED | F::MUTED | F::LEASHED,
-        EffectId::RINGMASTER_WHEEL_MESMERIZE => F::TAUNTED | F::SILENCED | F::DISARMED | F::MUTED,
+        EffectId::RINGMASTER_WHEEL_MESMERIZE | EffectId::RINGMASTER_WHEEL_MESMERIZE_PULL => {
+            F::TAUNTED | F::SILENCED | F::DISARMED | F::MUTED
+        }
         EffectId::SILENCED
         | EffectId::AETHER_REMNANT_PULL
         | EffectId::ANCIENT_SEAL
@@ -3695,14 +3698,13 @@ mod tests {
 
     #[test]
     fn what_slows_an_enemy_is_another_effect_on_a_friend() {
-        for (hostile, friendly) in [(
+        let (hostile, friendly) = (
             EffectId::SHADOW_DEMON_PURGE_SLOW,
             EffectId::SHADOW_DEMON_DEMONIC_CLEANSE,
-        )] {
-            assert_eq!(worn_as(hostile, LaidBy::Other), Some(hostile));
-            assert_eq!(worn_as(hostile, LaidBy::Friend), Some(friendly));
-            assert_eq!(worn_as(hostile, LaidBy::Itself), Some(friendly));
-        }
+        );
+        assert_eq!(worn_as(hostile, LaidBy::Other), Some(hostile));
+        assert_eq!(worn_as(hostile, LaidBy::Friend), Some(friendly));
+        assert_eq!(worn_as(hostile, LaidBy::Itself), Some(friendly));
     }
 
     #[test]
@@ -3979,7 +3981,7 @@ mod tests {
         assert_eq!(fountain.time, linger);
         let shroud = effects
             .iter()
-            .find(|e| e.id == EffectId::SHADOW_DANCE)
+            .find(|e| e.id == EffectId::DEPTH_SHROUD)
             .expect("depth shroud aura effect must persist past 0.5s linger");
         assert_eq!(shroud.time, linger);
     }

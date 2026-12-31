@@ -630,7 +630,9 @@ impl World {
                 |held, extra| {
                     matches!(
                         held.kind.effect_id(),
-                        EffectId::RINGMASTER_WHEEL_MESMERIZE | EffectId::RINGMASTER_WHEEL_SLOW
+                        EffectId::RINGMASTER_WHEEL_MESMERIZE
+                            | EffectId::RINGMASTER_WHEEL_MESMERIZE_PULL
+                            | EffectId::RINGMASTER_WHEEL_SLOW
                     ) && extra.cached_radius == Some(wheel.token)
                 },
             ) != 0
@@ -1605,7 +1607,7 @@ impl World {
                 enemy,
                 dotaoss_sim::game::Modifier::from_delta(
                     ModifierKind::stat_mod_stackable(
-                        EffectId::RINGMASTER_WHEEL_MESMERIZE,
+                        EffectId::RINGMASTER_WHEEL_MESMERIZE_PULL,
                         StatDelta::ZERO,
                         ModFlags::NONE,
                     ),

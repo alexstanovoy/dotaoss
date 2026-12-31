@@ -417,7 +417,6 @@ fn dismember_lotus_orb_reflect_mutually_cancels_both_channels() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dismember compresses all 6 bites under target status resistance; live 7029 deals 60 (2 bites, control bare=186), dotaoss 186"]
 fn dismember_does_not_compress_bites_under_target_status_resistance() {
     // Positive control: against bare Spirit Breaker (0% SR), R1 Dismember deals all 6 bites over
     // 2.75s (still stunned at +1.5s, 186 post-MR).

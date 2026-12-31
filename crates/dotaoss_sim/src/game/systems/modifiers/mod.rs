@@ -2131,16 +2131,12 @@ impl World {
                         channel_ms,
                         ..
                     } => {
-                        // The bites share the channel as long as it holds: a
-                        // channel status resistance shortened, shortened alike.
+                        // Target status resistance shortens the hold without compressing bites:
+                        // bites keep the base channel cadence and late bites simply do not land.
                         let (bites, channel) = (u32::from(bites), Ms(u32::from(channel_ms)));
                         let duration = modifier.ticks_total.unwrap_or(channel.ticks());
                         let held_for = duration.saturating_sub(modifier.ticks_left.unwrap_or(0));
-                        let lands = |bite| {
-                            (dismember_bite_tick(bite, bites, channel) * duration)
-                                .div_ceil(channel.ticks().max(1))
-                                == held_for
-                        };
+                        let lands = |bite| dismember_bite_tick(bite, bites, channel) == held_for;
                         if (1..bites).any(lands)
                             && let Some(holder) = modifier.source
                             && self.alive(entity)

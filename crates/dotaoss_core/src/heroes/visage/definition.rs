@@ -174,6 +174,16 @@ const EFFECTS: &[EffectDef] = &[
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
 }).with_stat(stats::armor_reduction),
+    buff(EffectId::VISAGE_SOUL_ASSUMPTION.0, "modifier_visage_soul_assumption", crate::EffectPolicy {
+    stack: crate::StackPolicy::Replace,
+    count: crate::Count::Stacks { most: u16::MAX },
+    clock: crate::Clock::Endless,
+    illusions: crate::Inherit::No,
+    breaks: crate::BreakPolicy::GateTrigger,
+    resist: crate::Resist::Fixed,
+    immunity: crate::ImmunityPolicy::AsInflictor,
+    beat: crate::TickSchedule::AfterInterval,
+}),
 ];
 const ABILITY_DATA: [&AbilityData; data::ABILITY_ROWS.len() + 2] = {
     let mut out = [&AbilityData::DEFAULT; data::ABILITY_ROWS.len() + 2];
