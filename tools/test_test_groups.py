@@ -1304,6 +1304,7 @@ class Guards(unittest.TestCase):
         without_commands = [test_groups.Group(g.name, g.paths, g.also_paths, g.selectors, []) for g in GROUPS]
         problems = test_groups.check_harnesses(CRATES, without_commands, [])
         self.assertEqual(problems, ["dotaoss_lua: bench lua_host is run by no group's command (tools/test_groups.toml)",
+                                    "dotaoss_world: bench creeps_only is run by no group's command (tools/test_groups.toml)",
                                     "dotaoss_world: bench dummy is run by no group's command (tools/test_groups.toml)"])
 
     def test_a_test_where_no_group_runs_is_refused(self):
@@ -1576,12 +1577,14 @@ class BatchingAndDagTest(unittest.TestCase):
             for b in batch:
                 if b.crate == "dotaoss_world":
                     result[b] = test_groups.Listed(
-                        {"lib": ["game::tests::determinism::a"], "test:coverage_determinism": ["full_coverage_determinism_pins"]},
+                        {"lib": ["game::tests::determinism::a"], "test:coverage_determinism": ["full_coverage_determinism_pins"], "test:bench_speedup": ["a"]},
                         {
                             "lib": test_groups.ROOT / "crates/dotaoss_world/src/lib.rs",
                             "test:coverage_determinism": test_groups.ROOT / "crates/dotaoss_world/tests/coverage_determinism.rs",
+                            "test:bench_speedup": test_groups.ROOT / "crates/dotaoss_world/tests/bench_speedup.rs",
                         },
-                        executables={"lib": Path("/fake/dotaoss_world"), "test:coverage_determinism": Path("/fake/coverage_determinism")},
+                        executables={"lib": Path("/fake/dotaoss_world"), "test:coverage_determinism": Path("/fake/coverage_determinism"),
+                                     "test:bench_speedup": Path("/fake/bench_speedup")},
                     )
                 elif b.crate == "dotaoss_lua":
                     result[b] = test_groups.Listed(

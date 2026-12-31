@@ -193,7 +193,7 @@ tests = [{ crate = "dotaoss_bot", features = ["cli"] }]
 [[group]]
 name = "gym"
 about = "in-process training and evaluation: real matches through the drivers, determinism over worker counts"
-tests = [{ crate = "dotaoss_gym", args = ["--include-ignored"] }]
+tests = [{ crate = "dotaoss_gym" }]
 
 [[group]]
 name = "dem_convert"
@@ -592,6 +592,7 @@ about = "the pins (whole matches replay their fingerprints) and the benches' dig
 paths = [
     "crates/dotaoss_world/src/game/tests/determinism.rs",
     "crates/dotaoss_world/tests/coverage_determinism.rs",
+    "crates/dotaoss_world/tests/bench_speedup.rs",
     "crates/dotaoss_sim/src/bench_support.rs",
     "crates/dotaoss_world/benches/**",
     "crates/dotaoss_lua/benches/**",
@@ -612,10 +613,12 @@ also_paths = [
 tests = [
     { crate = "dotaoss_world", target = "lib", filters = ["game::tests::determinism::"] },
     { crate = "dotaoss_world", target = "test:coverage_determinism", env = { DOTAOSS_COVERAGE_VERIFY = "1" } },
+    { crate = "dotaoss_world", target = "test:bench_speedup" },
 ]
 # the benches' digest checks (criterion's --test mode), sharing the test-release builds of their crates
 commands = [
     ["cargo", "test", "--profile", "test-release", "-q", "-p", "dotaoss_world", "--features", "bench", "--bench", "dummy", "--", "--test"],
+    ["cargo", "test", "--profile", "test-release", "-q", "-p", "dotaoss_world", "--features", "bench", "--bench", "creeps_only", "--", "--test"],
     ["cargo", "test", "--profile", "test-release", "-q", "-p", "dotaoss_lua", "--features", "native", "--bench", "lua_host", "--", "--test"],
 ]
 

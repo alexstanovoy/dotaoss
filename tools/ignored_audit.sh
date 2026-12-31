@@ -18,7 +18,6 @@ while IFS= read -r file; do
         crates/dotaoss_lua/tests/runtime_sandbox/local_scripts.rs) ;; # explicit optional tools/test_lua_local.sh, gated by DOTAOSS_LUA_LOCAL_PACK
         crates/dotaoss_lua/tests/workshop_determinism.rs) ;; # extended gate (LOCAL_CONFORMANCE in tools/test_groups.py), run via tools/pins.py
         crates/dotaoss_dem_convert/tests/parity_v3_s03.rs) ;;    # optional local conformance (LOCAL_CONFORMANCE in tools/test_groups.py), gated by DOTAOSS_TEST_DEM_DIR
-        crates/dotaoss_gym/src/game.rs) ;;                        # group gym: --include-ignored
         crates/dotaoss_server/src/game_loop.rs) ;;                # group server_net: --include-ignored
         tools/import_items/src/main.rs|tools/import_items/src/nav_hulls.rs) ;; # group import_items (tools/test_groups.toml): --include-ignored
         tools/import_map/src/main.rs) ;;                       # group import_map (tools/test_groups.toml): --include-ignored

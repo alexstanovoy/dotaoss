@@ -1663,7 +1663,7 @@ def check_harnesses(crates: dict[str, Crate], groups: list[Group], every_file: l
             if "--bench" in command and "-p" in command:
                 benched.add((command[command.index("-p") + 1], command[command.index("--bench") + 1]))
     for crate in (c for c in crates.values() if c.manifest is None):
-        for bench in crate.benches - {b for c, b in benched if c == crate.name}:
+        for bench in sorted(crate.benches - {b for c, b in benched if c == crate.name}):
             problems.append(f"{crate.name}: bench {bench} is run by no group's command (tools/test_groups.toml)")
     return problems
 

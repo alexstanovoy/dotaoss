@@ -1276,45 +1276,6 @@ mod tests {
         assert!(ticks.next().is_none(), "as many ticks");
     }
 
-    /// The time of one tick of an idle five-on-five once the lanes meet, for each way of stepping
-    /// a game: `cargo test --profile test-release -p dotaoss_gym --lib -- --ignored --nocapture
-    /// step_cost`.
-    #[test]
-    #[ignore = "a measurement, not a check"]
-    fn step_cost_of_a_five_on_five() {
-        const MEASURED: u32 = 900;
-        type Stepper = fn(&mut Game<Player>, &[&[OutgoingOrder]]);
-        let ways: [(&str, Stepper); 3] = [
-            ("owned", |game, none| {
-                drop(game.step_batches(none).expect("a tick"))
-            }),
-            ("shared, dropped", |game, none| {
-                drop(game.step_shared(none, &[]).expect("a tick"))
-            }),
-            ("shared, recycled", |game, none| {
-                let streams = game.step_shared(none, &[]).expect("a tick");
-                game.recycle_streams(streams);
-            }),
-        ];
-        for (name, step) in ways {
-            let spec = five_on_five(
-                dotaoss_core::DOTA_ID,
-                dotaoss_proto::RulePreset::Default,
-                11,
-            );
-            let (mut game, _) = Game::<Player>::new(&spec).expect("a game");
-            let lanes_meet = spec.rules.pregame_ticks.count() + 30 * 30;
-            while game.tick() < lanes_meet {
-                step(&mut game, &NONE);
-            }
-            let started = std::time::Instant::now();
-            for _ in 0..MEASURED {
-                step(&mut game, &NONE);
-            }
-            println!("{name}: {:?} a tick", started.elapsed() / MEASURED);
-        }
-    }
-
     fn tick_of(game: &mut Game<Privileged>) -> Vec<ServerMsg> {
         game.step(&[None, None]).expect("a tick").remove(0)
     }

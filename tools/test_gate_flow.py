@@ -421,7 +421,7 @@ class GateFlow(unittest.TestCase):
         self.assertFalse([call for call in standard if call.startswith(("access.py", "pins.py", "stress_tests.py", "fuzz_asan.py", "cargo bench")) or "wasm32" in call])
         extended = self.passes("extended", **WHOLE)
         self.assertEqual(extended, sorted([
-            "access.py --check", "cargo bench -q -p dotaoss_world --features bench --bench dummy -- --test", "fuzz_asan.py",
+            "access.py --check", "cargo bench -q -p dotaoss_world --features bench --bench dummy --bench creeps_only -- --test", "fuzz_asan.py",
             "fuzz_smoke.py --apart fuzz/Cargo.toml crates/dotaoss_lua/fuzz/Cargo.toml", "kani.sh --lane ext --affected --base origin/main",
             "pins.py verify workshop --ticks 9000", "stress_tests.py --base origin/main", "test_groups.py check --consumers --base origin/main",
         ]), "the allocation budgets and the coverage pins passed with their test groups")

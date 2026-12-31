@@ -233,6 +233,28 @@ fn next_mid_wave(
     }
 }
 
+/// Creeps alone finish a match: with nobody seated and the Radiant's buildings gone but for its Ancient, the Dire's waves
+/// walk up to it and bring it down, in the same tick of the same world every time.
+#[test]
+fn creeps_without_heroes_bring_down_a_bare_ancient_the_same_way_every_time() {
+    let play = || {
+        let mut world = a_match_with_nobody_in_it(7, MapId(0));
+        let towers = world.map.radiant_towers.iter().map(|&(_, _, at)| at);
+        let barracks = rules::RADIANT_BARRACKS.iter().map(|&(_, _, at)| at);
+        for at in towers.chain(barracks).collect::<Vec<_>>() {
+            fell_at(&mut world, at);
+        }
+        let longest = world.schedule().horn + 10 * 60 * rules::TICKS_PER_SECOND;
+        while world.victor().is_none() && world.tick < longest {
+            world.step();
+        }
+        (world.tick, world.victor(), world.hash())
+    };
+    let ended = play();
+    assert_eq!(ended.1, Some(Team::Dire), "tick {}", ended.0);
+    assert_eq!(play(), ended);
+}
+
 /// How far along a lane's centerline a point stands, in world units: the
 /// length of the line up to the point's foot on its nearest segment.
 fn lane_progress(line: &[dotaoss_proto::Vec2], pos: dotaoss_proto::Vec2) -> i64 {

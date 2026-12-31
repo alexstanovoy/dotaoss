@@ -1,12 +1,6 @@
 {
-  "cap": 10,
+  "cap": 9,
   "escapes": [
-    {
-      "file": "crates/dotaoss_gym/src/game.rs",
-      "symbol": "step_cost_of_a_five_on_five",
-      "rule": "clock-read",
-      "reason": "An ignored measurement that prints what a tick costs; it asserts nothing about time."
-    },
     {
       "file": "crates/dotaoss_server/src/game_loop.rs",
       "symbol": "a_5v5_publication_timing_probe",

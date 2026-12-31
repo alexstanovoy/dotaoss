@@ -178,6 +178,11 @@ class Pregate(unittest.TestCase):
             self.assertEqual(command[command.index("--features") + 1], ",".join(CRATES[crate].features))
             self.assertEqual(command[command.index("--profile") + 1], CRATES[crate].profile)
 
+    def test_the_benches_of_a_crate_are_all_checked_when_one_changes(self):
+        for name, crate in (("bench-pins", "dotaoss_world"), ("bench-pins-lua", "dotaoss_lua")):
+            command = called(steps("pregate", CORE)[name])
+            self.assertEqual({command[at + 1] for at, word in enumerate(command) if word == "--bench"}, CRATES[crate].benches)
+
 
 class Standard(unittest.TestCase):
     """The changed crates alone."""

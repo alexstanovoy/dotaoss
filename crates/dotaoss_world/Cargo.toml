@@ -64,5 +64,10 @@ path = "benches/dummy/main.rs"
 harness = false
 required-features = ["bench"]
 
+[[bench]]
+name = "creeps_only"
+path = "benches/creeps_only/main.rs"
+harness = false
+
 [lints]
 workspace = true

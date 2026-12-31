@@ -267,7 +267,8 @@ def extended_steps(plan: Plan) -> list[Step]:
         Step("network-stress", "test", python("stress_tests.py", *plan.selection), plan.selection == ("--all",) or any(name.endswith(".rs") for name in plan.changed),
              "no Rust changed", units=(plan.files,), also_checked_by=("network-stress:full",)),
         Step("access-check", LINT, python("codemods/access.py", "--check")),
-        Step("bench-digests", "release", fixed("cargo", "bench", "-q", "-p", "dotaoss_world", "--features", "bench", "--bench", "dummy", "--", "--test")),
+        Step("bench-digests", "release", fixed("cargo", "bench", "-q", "-p", "dotaoss_world", "--features", "bench", "--bench", "dummy", "--bench", "creeps_only",
+                                               "--", "--test")),
         Step("fuzz-apart", "fuzz", python("fuzz_smoke.py", "--apart", *FUZZ_MANIFESTS)),
         Step("fuzz-asan", "fuzz", python("fuzz_asan.py")),
     ]
@@ -288,9 +289,10 @@ def pregate_steps(plan: Plan, wasm: bool) -> list[Step]:
     def named(option: str, *words: str) -> Callable[[tuple[str, ...]], list[str]]:
         return lambda crates: [*words, *(argument for crate in crates for argument in (option, crate))]
 
-    def pinned(name: str, crate: str, features: str, bench: str) -> Step:
-        """The matches of a bench, built as the tests of its crate are."""
-        return Step(name, "test", fixed("cargo", "test", "--profile", "test-release", "-q", "-p", crate, "--features", features, "--bench", bench, "--", "--test"))
+    def pinned(name: str, crate: str, features: str, *benches: str) -> Step:
+        """The matches of a crate's benches, built as its tests are."""
+        named = (argument for bench in benches for argument in ("--bench", bench))
+        return Step(name, "test", fixed("cargo", "test", "--profile", "test-release", "-q", "-p", crate, "--features", features, *named, "--", "--test"))
 
     proved = PROVED if "kani-gate" in plan.chosen else plan.units("kani-gate")
     whole = proof_step(plan, "standard", again=False)
@@ -305,7 +307,7 @@ def pregate_steps(plan: Plan, wasm: bool) -> list[Step]:
                  lambda manifests: named("-p", "cargo", "check", "--manifest-path", FUZZ_MANIFESTS[0], "--locked", "--all-targets")(tuple(FUZZ_CRATES[each] for each in manifests)),
                  "no fuzz target uses what changed"),
         Step("pregate-tests", "test", python("gate_targets.py", "run", *plan.selection), bool(plan.tests), "the change calls for no test", units=(plan.files,)),
-        *map(by_rule, (*variants, pinned("bench-pins", "dotaoss_world", "bench,testing", "dummy"), pinned("bench-pins-lua", "dotaoss_lua", "native", "lua_host"))),
+        *map(by_rule, (*variants, pinned("bench-pins", "dotaoss_world", "bench,testing", "dummy", "creeps_only"), pinned("bench-pins-lua", "dotaoss_lua", "native", "lua_host"))),
         by_rule(WORKSHOP_PREFIX),
         by_crate("kani-gate", "proofs", proved, named("--crate", "tools/kani.sh", "--lane", "gate"), "no proof uses what changed",
                  *whole.also_checked_by, *whole.parts().values()),
