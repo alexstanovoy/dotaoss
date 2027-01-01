@@ -276,6 +276,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "dotaoss_delta_stream"
+version = "0.1.0"
+dependencies = [
+ "ruzstd",
+ "zstd",
+]
+
+[[package]]
 name = "dotaoss_derive"
 version = "0.1.0"
 dependencies = [
@@ -291,6 +299,7 @@ dependencies = [
  "dotaoss_bot_sdk",
  "dotaoss_client_sdk",
  "dotaoss_core",
+ "dotaoss_delta_stream",
  "dotaoss_proto",
  "dotaoss_replay",
  "dotaoss_server",

@@ -16,6 +16,7 @@ cargo-fuzz = true
 dotaoss_bot_sdk = { path = "../crates/dotaoss_bot_sdk" }
 dotaoss_client_sdk = { path = "../crates/dotaoss_client_sdk" }
 dotaoss_core = { path = "../crates/dotaoss_core" }
+dotaoss_delta_stream = { path = "../crates/dotaoss_delta_stream", features = ["log-write"] }
 dotaoss_proto = { path = "../crates/dotaoss_proto" }
 dotaoss_replay = { path = "../crates/dotaoss_replay", features = ["reader"] }
 dotaoss_server = { path = "../crates/dotaoss_server", features = ["test-support"] }
@@ -137,6 +138,27 @@ bench = false
 [[bin]]
 name = "wire_admission"
 path = "fuzz_targets/wire_admission.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "stream_frames"
+path = "fuzz_targets/stream_frames.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "stream_subscriber"
+path = "fuzz_targets/stream_subscriber.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "stream_log"
+path = "fuzz_targets/stream_log.rs"
 test = false
 doc = false
 bench = false

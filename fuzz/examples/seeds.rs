@@ -1,10 +1,18 @@
-//! Writes deterministic, compact seed inputs for all 13 fuzz targets under both `fuzz/corpus/`
+//! Writes deterministic, compact seed inputs for all 16 fuzz targets under both `fuzz/corpus/`
 //! and `fuzz/seeds/`:
 //! `cargo run --manifest-path fuzz/Cargo.toml --example seeds`.
 
-use dotaoss_world::LocalMatchKits as _;
-use std::path::Path;
+#[path = "../../crates/dotaoss_delta_stream/tests/stream/world.rs"]
+mod stream_world;
 
+use dotaoss_world::LocalMatchKits as _;
+use std::num::NonZeroU32;
+use std::path::Path;
+use std::sync::Arc;
+
+use dotaoss_delta_stream::{
+    ControlFrame, LogConfig, LogWriter, Publisher, PublisherConfig, Trailer,
+};
 use dotaoss_proto::{
     AbilitySlot, AttackTarget, Audience, Body, CameraTarget, Cheat, ClientMsg, Codec, DraftAction,
     EntityId, EventKind, Fixed, FullRecord, HeroId, ItemId, ItemSlot, Line, LobbySlot, MapPos,
@@ -1356,4 +1364,119 @@ fn wire_admission_seeds() {
         "seed-allowance-burst-and-ticks",
         &allowance,
     );
+
+    write_stream_seeds();
+}
+
+/// A small world in which three bodies walk and something happens now and then.
+fn stream_state(tick: u32) -> Arc<stream_world::World> {
+    let walk = tick.cast_signed();
+    let bodies = (1..4).map(|nth| stream_world::Body {
+        x: walk * nth,
+        y: 100 - walk,
+        health: 500 - walk / 4,
+    });
+    Arc::new(stream_world::World {
+        tick,
+        bodies: bodies.collect(),
+        countdown: 0,
+        events: (tick % 5 == 0).then_some(tick).into_iter().collect(),
+        blob: vec![7; 64],
+    })
+}
+
+/// What a publisher tells of its first ticks, as the input of `stream_subscriber`: each frame after the time that goes by.
+fn write_stream_seeds() {
+    for packed in [false, true] {
+        let config = PublisherConfig {
+            packed,
+            ..PublisherConfig::default()
+        };
+        let suffix = if packed { "-packed" } else { "" };
+        let mut publisher = Publisher::new(stream_world::WorldCodec, 0, NonZeroU32::MIN, config);
+        let mut session = Vec::new();
+        let mut hear = |bytes: &[u8]| {
+            session.extend(u16_frame(&[&[3], bytes].concat()));
+        };
+        for tick in 1..40 {
+            let mut state = stream_state(tick);
+            if tick == 20 {
+                Arc::make_mut(&mut state).blob = vec![9; 700];
+            }
+            let told = publisher.publish(tick, state).expect("it is told");
+            if tick == 3 {
+                let pair = publisher
+                    .catch_up(0, 0)
+                    .expect("an answer")
+                    .expect("a state");
+                write_seed("stream_frames", &format!("seed-pair{suffix}"), &pair);
+                hear(&pair);
+            }
+            // Ticks 10 to 13 are lost, and asked for.
+            if tick == 14 {
+                let lost = publisher.catch_up(1, 9).expect("an answer").expect("steps");
+                write_seed("stream_frames", &format!("seed-bundle{suffix}"), &lost);
+                hear(&lost);
+            }
+            let (Some(plain), Some(repeated)) = (told.plain, told.repeated) else {
+                continue;
+            };
+            if tick == 20 {
+                write_seed(
+                    "stream_frames",
+                    &format!("seed-step{suffix}"),
+                    plain.bytes(),
+                );
+            }
+            if !(10..14).contains(&tick) {
+                let packet = if tick > 30 { repeated } else { plain };
+                hear(packet.bytes());
+            }
+        }
+        write_seed(
+            "stream_subscriber",
+            &format!("seed-session{suffix}"),
+            &session,
+        );
+    }
+    for (name, frame) in [
+        ("seed-hint", ControlFrame::LossHint { ticks: 300 }),
+        (
+            "seed-question",
+            ControlFrame::CatchUp {
+                stream: 1,
+                incarnation: 2,
+                have: 300,
+            },
+        ),
+    ] {
+        let mut bytes = Vec::new();
+        frame.encode(&mut bytes);
+        write_seed("stream_frames", name, &bytes);
+    }
+
+    let config = LogConfig {
+        chunk_ticks: 50,
+        trailer_reserve: 100,
+        ..LogConfig::default()
+    };
+    let codec = stream_world::WorldCodec;
+    let mut writer = LogWriter::new(codec, Vec::new(), b"seed", config).expect("there is room");
+    for tick in 0..120 {
+        if tick % 40 == 30 {
+            let _ = writer.sideband(tick, 1, b"aside").expect("it is written");
+        }
+        let _ = writer
+            .push(tick, stream_state(tick))
+            .expect("it is written");
+    }
+    let trailer = Trailer {
+        tag: *b"seed.end",
+        bytes: b"trailer".to_vec(),
+    };
+    let log = writer.finish(Some(&trailer)).expect("it ends").output;
+    // The tick to seek stands in front.
+    let whole = [&70u16.to_le_bytes()[..], &log].concat();
+    write_seed("stream_log", "seed-whole", &whole);
+    write_seed("stream_log", "seed-cut", &whole[..whole.len() * 2 / 3]);
 }
