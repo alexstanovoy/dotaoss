@@ -11,7 +11,7 @@ use dotaoss_core::{
 };
 use dotaoss_proto::{AbilityId, BarrierView, DamageKind, EffectId, Fixed, Inflictor, Team, Ticks};
 
-use crate::engine::{Entity, Table};
+use crate::engine::{Entity, SlotBits, Table};
 use crate::engine::{Specimen, StateHash};
 
 /// Whether a modifier instance acts as a friendly buff or hostile debuff on its bearer.
@@ -979,6 +979,21 @@ impl Modifier {
             })
     }
 
+    /// Whether stats go by how long it has run or has left.
+    fn clock_is_a_stat_input(&self) -> bool {
+        crate::game::StatCurve::of(self).depends_on_elapsed() || self.clock_affects_stats()
+    }
+
+    /// Whether the stats of its wearer go by who laid it: what its effect's row says, the side it shows its wearer to,
+    /// the learning of a Wraith King whose skeleton wears it, and the rank of an item's buff among its family.
+    fn stats_read_its_source(&self) -> bool {
+        matches!(
+            self.kind,
+            ModifierKind::BoneGuardSummon { .. } | ModifierKind::ItemBuff { .. }
+        ) || dotaoss_core::effect_def(self.effect_id())
+            .is_some_and(|row| row.stats_read_source || row.true_sight_target)
+    }
+
     /// Applies an explicit [`ClockStep`] (`Set`, `Refresh`, `Extend`, `Hold`) to this modifier's
     /// remaining and total tick counters.
     pub fn step_clock(&mut self, step: ClockStep) {
@@ -1872,8 +1887,7 @@ impl Modifiers {
     ) -> Option<usize> {
         if matches!(fresh.kind, ModifierKind::ItemBuff { .. })
             || stack_policy(fresh.kind, fresh.effect_id()) == StackPolicy::Multiple
-            || crate::game::StatCurve::of(fresh).depends_on_elapsed()
-            || fresh.clock_affects_stats()
+            || fresh.clock_is_a_stat_input()
         {
             return None;
         }
@@ -2469,6 +2483,9 @@ pub struct ModifierTable {
     next_pool_id: u32,
     /// Whether this tick's movement pass has already run (`Phase::Movement`).
     walked_this_tick: bool,
+    /// Rows that changed and had their own stats settled since the last flush: whoever wears their auras may still have
+    /// to follow.
+    settled_alone: SlotBits,
 }
 
 impl std::ops::Deref for ModifierTable {
@@ -2490,6 +2507,7 @@ impl ModifierTable {
             next_instance_id: 0,
             next_pool_id: 0,
             walked_this_tick: false,
+            settled_alone: SlotBits::default(),
         }
     }
 
@@ -2532,10 +2550,15 @@ impl ModifierTable {
 
     pub fn clear_stat_changes(&mut self) {
         self.rows.clear_stat_changes();
+        self.settled_alone.clear();
     }
 
     pub fn clear_stat_change(&mut self, slot: crate::engine::Index) {
-        self.rows.clear_stat_change(slot);
+        if self.rows.stat_changed(slot) {
+            self.settled_alone.reserve_slots(slot.0 as usize + 1);
+            self.settled_alone.set(slot, true);
+            self.rows.clear_stat_change(slot);
+        }
     }
 
     pub fn remove(&mut self, target: Entity) -> Option<Modifiers> {
@@ -3408,7 +3431,10 @@ impl ModifierTable {
         mut input: ModifierWithExtra,
         replaced: &mut Vec<Modifier>,
     ) -> Option<Modifier> {
+        let already_due = self.rows.stat_changed(target.index());
+        let already_replaced = replaced.len();
         let row = self.rows.get_mut(target)?;
+        let stood_last = row.0.last().copied();
         if self.walked_this_tick {
             input
                 .modifier
@@ -3454,7 +3480,52 @@ impl ModifierTable {
         } else if let Some(index) = input.modifier.extra.take() {
             Self::release_payload(&mut self.extras, &mut self.buffs, &mut self.deltas, index);
         }
+        // Stats go by the order of a row, too: the new one stands last, so the old one must have.
+        if !already_due
+            && admitted
+            && displaced.is_none()
+            && let [old] = replaced[already_replaced..]
+            && stood_last == Some(old)
+            && self.only_changed_hands(&old, &input.modifier)
+        {
+            self.rows.clear_stat_change(target.index());
+        }
         displaced
+    }
+
+    /// Whether the stats of a wearer cannot tell `new` from the `old` it replaced, as of an aura that passes from one
+    /// carrier to an equal one on every tick.
+    fn only_changed_hands(&self, old: &Modifier, new: &Modifier) -> bool {
+        let same = *old
+            == Modifier {
+                source: old.source,
+                ticks_left: old.ticks_left,
+                ticks_total: old.ticks_total,
+                extra: old.extra,
+                ..*new
+            };
+        let bare = |held: &Modifier| ModifierExtra {
+            buff: None,
+            delta: None,
+            ..*self.extra(held)
+        };
+        same && old.ticks_left != Some(0)
+            && !new.clock_is_a_stat_input()
+            && !new.stats_read_its_source()
+            && bare(old) == bare(new)
+            && self.buff(old) == self.buff(new)
+            && self.delta(old) == self.delta(new)
+            && (!new.is_breakable() || self.same_break(old, new))
+    }
+
+    /// Whether a Break holds on neither carrier or on both, as it did when the wearer's stats were last settled: the old
+    /// carrier's own row has not changed since.
+    fn same_break(&self, old: &Modifier, new: &Modifier) -> bool {
+        let changed = old.source.is_some_and(|carrier| {
+            let slot = carrier.index();
+            self.rows.stat_changed(slot) || self.settled_alone.contains(slot)
+        });
+        !changed && disabled_in(&self.rows, old) == disabled_in(&self.rows, new)
     }
 
     pub fn set_count(
@@ -3794,6 +3865,120 @@ impl Modifier {
 mod effect_seam_tests {
     use super::*;
     use dotaoss_proto::EffectId;
+
+    /// Whether the stats of a settled wearer are due once `second` lays on it, too, what it wears from `first`.
+    fn due_after_handover(
+        laid: impl Fn(Entity) -> ModifierWithExtra,
+        meanwhile: impl FnOnce(&mut ModifierTable, Entity, Entity),
+    ) -> bool {
+        let mut units = crate::engine::EntityAllocator::new();
+        let [first, second, wearer] = [units.alloc(), units.alloc(), units.alloc()];
+        let mut table = ModifierTable::stat_and_index_tracked();
+        for unit in [first, second, wearer] {
+            table.insert(unit, Modifiers::default());
+        }
+        table.put_raw(wearer, laid(first));
+        table.clear_stat_changes();
+        meanwhile(&mut table, first, wearer);
+        table.put_raw(wearer, laid(second));
+        table.assert_payload_accounting();
+        let worn = table.get(wearer).expect("a row").last().expect("an aura");
+        assert_eq!(worn.source, Some(second));
+        table.stat_changed(wearer.index())
+    }
+
+    fn aura(effect: EffectId, armor_tenths: i16, carrier: Entity) -> ModifierWithExtra {
+        let delta = StatDelta {
+            armor_tenths,
+            ..StatDelta::ZERO
+        };
+        let kind = ModifierKind::stat_mod(effect, delta, dotaoss_core::ModFlags::NONE);
+        Modifier::from_delta(kind, Some(carrier), None, Some(15))
+    }
+
+    const PLAIN: EffectId = EffectId::VENGEANCE_AURA;
+
+    fn breaks(table: &mut ModifierTable, unit: Entity) {
+        let broken = ModifierKind::Control {
+            control: dotaoss_core::Control::Break,
+            effect: EffectId::BROKEN,
+        };
+        table.put_raw(unit, Modifier::new(broken, None, None, Some(30)));
+    }
+
+    #[test]
+    fn an_aura_that_passes_between_equal_carriers_leaves_stats_settled() {
+        assert!(!due_after_handover(|by| aura(PLAIN, 30, by), |_, _, _| ()));
+        assert!(!due_after_handover(
+            |by| aura(PLAIN, 30, by).with_breakable(true),
+            |_, _, _| ()
+        ));
+    }
+
+    #[test]
+    fn an_aura_from_an_unequal_carrier_makes_stats_due() {
+        let armor = std::cell::Cell::new(10);
+        let growing = |by| aura(PLAIN, armor.replace(20), by);
+        assert!(due_after_handover(growing, |_, _, _| ()));
+    }
+
+    #[test]
+    fn an_aura_that_moves_past_another_modifier_makes_stats_due() {
+        let above = |table: &mut ModifierTable, _, wearer| {
+            breaks(table, wearer);
+            table.clear_stat_changes();
+        };
+        assert!(due_after_handover(|by| aura(PLAIN, 30, by), above));
+    }
+
+    #[test]
+    fn what_was_due_before_an_aura_changed_hands_stays_due() {
+        let opened = |table: &mut ModifierTable, _, wearer| table.mark_changed(wearer);
+        assert!(due_after_handover(|by| aura(PLAIN, 30, by), opened));
+    }
+
+    #[test]
+    fn a_break_on_the_old_carrier_makes_stats_due_when_its_aura_changes_hands() {
+        let breakable = |by| aura(PLAIN, 30, by).with_breakable(true);
+        // It is broken still; it was until this tick; and it was, and its own stats are settled since.
+        assert!(due_after_handover(breakable, |table, first, _| breaks(
+            table, first
+        )));
+        let lifted = |table: &mut ModifierTable, first: Entity| {
+            breaks(table, first);
+            table.clear_stat_changes();
+            table.remove_at(first, 0);
+        };
+        assert!(due_after_handover(breakable, |table, first, _| lifted(
+            table, first
+        )));
+        assert!(due_after_handover(breakable, |table, first, _| {
+            lifted(table, first);
+            table.clear_stat_change(first.index());
+        }));
+    }
+
+    #[test]
+    fn an_effect_whose_stats_read_their_source_makes_them_due_when_it_changes_hands() {
+        for effect in [
+            EffectId::MARCI_BODYGUARDED,
+            EffectId::STICKY_NAPALM,
+            EffectId::CORROSIVE_WEAPONRY,
+            EffectId::LYCAN_WOLF,
+            EffectId::BEX_COSMIC_HORROR_BEHAVIOR,
+            EffectId::LUNAR_BLESSING,
+            EffectId::PRECISION_AURA_BUFF,
+        ] {
+            let due = due_after_handover(|by| aura(effect, 30, by), |_, _, _| ());
+            assert!(due, "{effect:?}");
+        }
+        // Each source keeps its own Ink Trail, so it never changes hands.
+        assert!(
+            dotaoss_core::effect_def(EffectId::INK_TRAIL_DEBUFF).is_some_and(|row| {
+                row.stats_read_source && row.stack_policy() == StackPolicy::PerSource
+            })
+        );
+    }
 
     #[test]
     fn modifier_step_clock_handles_set_refresh_extend_and_hold() {

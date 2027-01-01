@@ -149,7 +149,7 @@ pub const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_stat(stats::cosmic_horror_behavior),
+}).with_stat(stats::cosmic_horror_behavior).with_stats_read_source(),
     buff(EffectId::BEX_ELDRITCH_GRASP.0, "modifier_bex_eldritch_grasp", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,

@@ -49,7 +49,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Fixed,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_stat(stats::sticky_napalm),
+}).with_stat(stats::sticky_napalm).with_stats_read_source(),
     crate::effect::debuff(EffectId::SMOLDERING_RESIN.0, "modifier_batrider_smoldering_resin_debuff", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
     count: crate::Count::None,

@@ -84,7 +84,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_stat(stats::bodyguarded),
+}).with_stat(stats::bodyguarded).with_stats_read_source(),
     fleeting(EffectId::MARCI_BODYGUARD_BARRIER.0, "modifier_marci_bodyguard_barrier", crate::EffectPolicy {
     stack: crate::StackPolicy::PerSource,
     count: crate::Count::None,

@@ -81,7 +81,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stats_read_source(),
     buff(EffectId::LYCAN_WOLF_INVIS.0, "modifier_lycan_summon_wolves_invis", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,

@@ -3,8 +3,8 @@
 use dotaoss_core::Spell;
 use dotaoss_core::bounded_pool::SUMMON_BUDGET;
 use dotaoss_core::{
-    COURIER, COURIER_ABILITIES, HERO, ModifierKind, NeutralKind, UnitDef, effect_def, hero_def,
-    neutral_ability_level, rules,
+    COURIER, COURIER_ABILITIES, HERO, ModifierKind, NeutralAbility, NeutralKind, UnitDef,
+    effect_def, hero_def, neutral_ability_level, rules,
 };
 use dotaoss_proto::{
     AbilityId, Angle, CreepTier, EventKind, Fixed, HeroId, Inflictor, SceneAudience, SlotId, Team,
@@ -759,15 +759,27 @@ impl World {
     /// Raises a living neutral creep's innate ability slots and intrinsic spell modifiers to
     /// `target_level` (clamped to each ability's `max_level`, never downgrading higher ranks).
     pub fn raise_neutral_abilities(&mut self, entity: Entity, target_level: u8) {
-        let mut raised = false;
+        let most = |ability: NeutralAbility| target_level.min(ability.entry().def.max_level);
+        // To open a row for writing has the unit's stats worked out anew, and this is asked of every neutral on every
+        // tick: almost always nothing rises.
+        let learns = self.abilities.get(entity).is_some_and(|book| {
+            book.slots.iter().any(|slot| {
+                NeutralAbility::of(slot.id).is_some_and(|ability| slot.level < most(ability))
+            })
+        });
+        let grows = self.modifiers.get(entity).is_some_and(|mods| {
+            mods.iter().any(|held| {
+                held.source == Some(entity)
+                    && matches!(held.kind, ModifierKind::Spell { ability, level, .. } if level < most(ability))
+            })
+        });
+        if !learns && !grows {
+            return;
+        }
         if let Some(book) = self.abilities.get_mut(entity) {
             for slot in &mut book.slots {
-                if let Some(ability) = dotaoss_core::NeutralAbility::of(slot.id) {
-                    let want = target_level.min(ability.entry().def.max_level);
-                    if slot.level < want {
-                        slot.level = want;
-                        raised = true;
-                    }
+                if let Some(ability) = NeutralAbility::of(slot.id) {
+                    slot.level = slot.level.max(most(ability));
                 }
             }
         }
@@ -780,17 +792,11 @@ impl World {
                         ..
                     } = held.kind
                 {
-                    let want = target_level.min(ability.entry().def.max_level);
-                    if *level < want {
-                        *level = want;
-                        raised = true;
-                    }
+                    *level = (*level).max(most(ability));
                 }
             }
         }
-        if raised {
-            self.ensure_stats(entity);
-        }
+        self.ensure_stats(entity);
     }
 
     /// What killing a creep pays once it has been raised by `upgrades`
@@ -1527,6 +1533,45 @@ impl World {
         }
         if let Some(mana) = self.mana.get_mut(entity) {
             mana.mana = stats.max_mana;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_neutral_is_raised_once_and_then_left_settled() {
+        let mut world = World::new(&crate::game::systems::kit_calls::STUB_KITS);
+        for kind in dotaoss_core::NEUTRALS.iter().map(|neutral| neutral.kind) {
+            let creep = world.spawn_neutral(kind, Vec2::from_ints(4_000, 4_000), 0, 0);
+            let levels = |world: &World| -> Vec<u8> {
+                let spells = world.modifiers.get(creep).expect("modifiers").iter();
+                let learned = world.abilities.get(creep).expect("abilities").slots.iter();
+                learned
+                    .map(|slot| slot.level)
+                    .chain(spells.filter_map(|held| match held.kind {
+                        ModifierKind::Spell { level, .. } => Some(level),
+                        _ => None,
+                    }))
+                    .collect()
+            };
+            // Without a definition it has no stats, which only a world with kits can settle.
+            world.def.remove(creep);
+            let before = levels(&world);
+            world.raise_neutral_abilities(creep, 4);
+            let raised = levels(&world);
+            assert!(raised.iter().zip(&before).all(|(now, was)| now >= was));
+
+            world.abilities.clear_stat_changes();
+            world.modifiers.clear_stat_changes();
+            world.raise_neutral_abilities(creep, 4);
+            world.raise_neutral_abilities(creep, 1);
+            assert_eq!(levels(&world), raised, "{kind:?}");
+            let slot = creep.index();
+            assert!(!world.abilities.stat_changed(slot), "{kind:?}");
+            assert!(!world.modifiers.stat_changed(slot), "{kind:?}");
         }
     }
 }

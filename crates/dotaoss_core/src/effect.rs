@@ -283,6 +283,9 @@ pub struct EffectDef {
     /// Whether this effect's `incoming_damage_bp` is evaluated conditionally at hit time rather
     /// than folded unconditionally into `Stats::damage_taken_bp`.
     pub hit_time_incoming_damage: bool,
+    /// Whether the stats of whatever wears it go by who laid it as well: by what that one has learned, or by whether the
+    /// wearer laid it itself.
+    pub stats_read_source: bool,
     /// How it changes the stats of whatever wears it ([`crate::effect_stat`]).
     pub stat: Option<crate::StatTable>,
     /// The states it holds on whatever wears it, as Dota's modifier declares them.
@@ -308,6 +311,11 @@ impl EffectDef {
 
     pub(crate) const fn with_hit_time_incoming_damage(mut self) -> Self {
         self.hit_time_incoming_damage = true;
+        self
+    }
+
+    pub(crate) const fn with_stats_read_source(mut self) -> Self {
+        self.stats_read_source = true;
         self
     }
 
@@ -409,6 +417,7 @@ const fn effect(
         no_health_bar: false,
         on_death_remove: false,
         hit_time_incoming_damage: false,
+        stats_read_source: false,
         stat: None,
         states: StateRow::NONE,
     }
@@ -5419,6 +5428,9 @@ pub static EFFECTS: [EffectDef; EFFECT_COUNT] = {
     }
     // Bounty Hunter's Track debuff is only visible to Bounty Hunter's team, never the tracked enemy.
     table[EffectId::BOUNTY_HUNTER_TRACK.0 as usize].audience = EffectAudience::CasterSide;
+    // Lunar Blessing and Precision Aura give the hero who lays them more than its allies.
+    table[EffectId::LUNAR_BLESSING.0 as usize].stats_read_source = true;
+    table[EffectId::PRECISION_AURA_BUFF.0 as usize].stats_read_source = true;
     let mut nohb = 0;
     while nohb < NO_HEALTH_BAR_EFFECT_KEYS.len() {
         let key = NO_HEALTH_BAR_EFFECT_KEYS[nohb].as_bytes();

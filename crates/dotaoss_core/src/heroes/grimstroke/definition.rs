@@ -126,7 +126,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_stats_read_source(),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,
