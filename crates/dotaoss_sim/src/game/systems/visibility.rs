@@ -115,16 +115,17 @@ thread_local! {
 }
 
 /// Ends the use of gathered eyes as it goes, a panic included.
-pub struct EyesInUse;
+/// Borrows the [`World`] so it cannot be mutated while gathered eyes remain active.
+pub struct EyesInUse<'a>(std::marker::PhantomData<&'a World>);
 
-impl EyesInUse {
+impl EyesInUse<'_> {
     /// The buffers, for the next view.
     pub fn give_back(self) -> SideEyes {
         EYES_IN_USE.take().unwrap_or_default()
     }
 }
 
-impl Drop for EyesInUse {
+impl Drop for EyesInUse<'_> {
     fn drop(&mut self) {
         EYES_IN_USE.set(None);
     }
@@ -1448,10 +1449,10 @@ impl World {
     /// Has each side's eyes gathered but once for every question this thread asks about points and circles, until the
     /// guard is given back. Only for as long as nothing changes the world: a view asks hundreds of questions about the
     /// world at one moment.
-    pub fn use_gathered_eyes(&self, mut buffers: SideEyes) -> EyesInUse {
+    pub fn use_gathered_eyes(&self, mut buffers: SideEyes) -> EyesInUse<'_> {
         buffers.gathered = [false; 4];
         EYES_IN_USE.set(Some(buffers));
-        EyesInUse
+        EyesInUse(std::marker::PhantomData)
     }
 
     /// Whether a side's views show an entity: what the tick's sight found,

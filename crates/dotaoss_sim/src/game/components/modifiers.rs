@@ -1489,6 +1489,7 @@ pub const DEBUFF_IMMUNE_BIT: u64 = 1u64 << (2 * dotaoss_core::State::BIT_COUNT);
 pub const HAS_TAUNT_BIT: u64 = 1u64 << (2 * dotaoss_core::State::BIT_COUNT + 1);
 pub const HAS_WEARER_ONLY_STUN_BIT: u64 = 1u64 << (2 * dotaoss_core::State::BIT_COUNT + 2);
 pub const STEERED_BIT: u64 = 1u64 << 49;
+const _: () = assert!(STEERED_BIT == 1u64 << (2 * dotaoss_core::State::BIT_COUNT + 3));
 const _: () = assert!(STEERED_BIT == HAS_WEARER_ONLY_STUN_BIT << 1);
 pub const CACHE_VALID_BIT: u64 = 1u64 << 63;
 
@@ -3524,6 +3525,7 @@ impl ModifierTable {
             ..*self.extra(held)
         };
         same && old.ticks_left != Some(0)
+            && new.ticks_left != Some(0)
             && !new.clock_is_a_stat_input()
             && !new.stats_read_its_source()
             && bare(old) == bare(new)
@@ -3902,10 +3904,8 @@ mod effect_seam_tests {
     }
 
     fn aura(effect: EffectId, armor_tenths: i16, carrier: Entity) -> ModifierWithExtra {
-        let delta = StatDelta {
-            armor_tenths,
-            ..StatDelta::ZERO
-        };
+        let mut delta = StatDelta::ZERO;
+        delta.armor_tenths = armor_tenths;
         let kind = ModifierKind::stat_mod(effect, delta, dotaoss_core::ModFlags::NONE);
         Modifier::from_delta(kind, Some(carrier), None, Some(15))
     }
@@ -3934,6 +3934,17 @@ mod effect_seam_tests {
         let armor = std::cell::Cell::new(10);
         let growing = |by| aura(PLAIN, armor.replace(20), by);
         assert!(due_after_handover(growing, |_, _, _| ()));
+    }
+
+    #[test]
+    fn an_expired_replacement_aura_makes_stats_due() {
+        let ticks = std::cell::Cell::new(Some(15));
+        let expiring = |by| {
+            let mut next = aura(PLAIN, 30, by);
+            next.modifier.ticks_left = ticks.replace(Some(0)).into();
+            next
+        };
+        assert!(due_after_handover(expiring, |_, _, _| ()));
     }
 
     #[test]
