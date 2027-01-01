@@ -11,6 +11,7 @@ use dotaoss_proto::{EffectId as Ef, HeroId, Team};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
+use dotaoss_proto::AbilityId as Ab;
 use dotaoss_scenarios::helpers::{ab_key, fx};
 
 #[test]
@@ -202,4 +203,23 @@ fn orb_of_venom_applies_debuff_and_starts_cd_on_debuff_immune_hero() {
     s.observe(foe_ctrl)
         .has_effect(Ef::POISON_ATTACK)
         .assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Orb of Venom passes over a Spirit Bear"]
+fn orb_of_venom_poisons_a_spirit_bear() {
+    let (mut s, [sven, druid]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).level(20).item("item_orb_of_venom"),
+        Seat::dire(HeroId::LONE_DRUID)
+            .level(20)
+            .east(300)
+            .max_abilities(),
+    ])
+    .passive()
+    .build();
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).hold().disarm_self(20.s());
+    s.hero(sven).attack(bear).until_hit_on(bear);
+    s.observe(bear).has_effect(Ef::POISON_ATTACK).assert_true();
 }

@@ -7,6 +7,7 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{bex_passive_vs_axe, fx, use_bkb};
+use dotaoss_testkit::arena_offset;
 
 #[test]
 fn bex_eldritch_grasp_all_ranks_timeline_slow_dot_and_pull() {
@@ -427,4 +428,73 @@ fn bex_eldritch_grasp_can_target_invulnerable_cycloned_ally() {
     s.observe(ally)
         .has_effect(Ef::BEX_ELDRITCH_GRASP)
         .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Eldritch Grasp takes hold of an invisible enemy"]
+fn eldritch_grasp_passes_an_invisible_enemy_by() {
+    let (mut s, [bex, axe, riki, sven]) = TestServer::arena([
+        Seat::rad(HeroId::BEX)
+            .level(20)
+            .learn(Ab::BEX_ELDRITCH_GRASP, 4),
+        Seat::dire(HeroId::AXE).east(300).item("item_heart"),
+        Seat::dire(HeroId::RIKI)
+            .offset(0, 350)
+            .item("item_heart")
+            .item("item_invis_sword"),
+        Seat::rad(HeroId::SVEN).offset(-100, 0),
+    ])
+    .passive()
+    .build();
+    s.hero(riki).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(riki).use_item("item_invis_sword").until_cast();
+    s.advance(500.ms());
+    s.hero(bex)
+        .cast_on(Ab::BEX_ELDRITCH_GRASP, sven)
+        .until_cast();
+    s.advance(300.ms());
+    // Control: the one in sight is held.
+    s.observe(axe)
+        .has_effect(Ef::BEX_ELDRITCH_GRASP_LATCH)
+        .assert_true();
+    s.observe(riki)
+        .has_effect(Ef::BEX_ELDRITCH_GRASP_LATCH)
+        .assert_false();
+    s.advance(4.s());
+    s.observe_damage(riki).assert_eq(0);
+    s.observe(riki).pos.assert_eq(arena_offset(0, 350));
+}
+
+#[test]
+#[ignore = "pv3 RED: Manta Style snaps Eldritch Grasp"]
+fn manta_style_does_not_snap_eldritch_grasp() {
+    let (mut s, [bex, axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::BEX)
+            .level(20)
+            .learn(Ab::BEX_ELDRITCH_GRASP, 4),
+        Seat::dire(HeroId::AXE)
+            .east(400)
+            .item("item_heart")
+            .item("item_manta"),
+        Seat::rad(HeroId::SVEN).offset(0, 100).level(20),
+    ])
+    .passive()
+    .build();
+    s.hero(axe).refresh_hero(true, true);
+    s.advance(500.ms());
+    s.hero(bex)
+        .cast_on(Ab::BEX_ELDRITCH_GRASP, sven)
+        .until_cast();
+    s.advance(1.s());
+    s.hero(axe).use_item("item_manta").until_cast();
+    s.advance(600.ms());
+    s.observe(axe)
+        .has_effect(Ef::BEX_ELDRITCH_GRASP_LATCH)
+        .assert_true();
+    s.advance(3.5.s());
+    // Six ticks of the hold and the blow of the pull.
+    s.observe_damage(axe)
+        .by_ability(Ab::BEX_ELDRITCH_GRASP)
+        .assert_in(Interval::data("the whole Grasp", 159..=171));
 }

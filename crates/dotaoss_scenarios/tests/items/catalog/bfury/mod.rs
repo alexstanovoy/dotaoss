@@ -17,7 +17,17 @@
 mod dotaoss_only;
 mod legacy_non_vscript;
 
+use dotaoss_proto::CreepTier;
+use dotaoss_proto::HeroId;
+use dotaoss_proto::Team;
+use dotaoss_proto::UnitKind;
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
+use dotaoss_testkit::DurationExt;
+use dotaoss_testkit::Seat;
+use dotaoss_testkit::TestServer;
+use dotaoss_testkit::arena_east;
+use dotaoss_testkit::arena_offset;
 use dotaoss_testkit::{Interval, offset};
 
 /// Auto-combining Perseverance + 2x Broadsword + Quelling Blade + Recipe creates Battle Fury;
@@ -366,4 +376,30 @@ fn bfury_cleave_stacks_additively_with_sven_great_cleave() {
             "Great Cleave 95% cleave on back hero",
             95..=118,
         ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Battle Fury cleaves a siege creep in full"]
+fn battle_fury_cleaves_a_siege_creep_for_half() {
+    let (mut s, [axe, foe]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).level(20).item("item_bfury"),
+        Seat::dire(HeroId::SVEN).level(20).east(120),
+    ])
+    .passive()
+    .build();
+    let siege = s.spawn_demo_lane_creep(
+        axe,
+        Team::Dire,
+        UnitKind::CreepSiege,
+        CreepTier::Normal,
+        arena_east(300),
+    );
+    let melee = s.spawn_demo_melee_creep(axe, Team::Dire, arena_offset(300, 100));
+    let mark = s.checkpoint();
+    s.hero(axe).attack(foe).until_hit_on(foe);
+    s.hero(axe).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(mark, melee).assert_gt(80);
+    // A melee creep's 2 armor leave it 0.89 of the share the siege creep, with none, is due.
+    s.observe_damage_since(mark, siege).assert_lt(60);
 }

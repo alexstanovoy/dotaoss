@@ -7,6 +7,9 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{axe_l1_bkb_magic, axe_l1_magic, bm_passive_vs_axe, fx, pudge_l1_magic};
+use dotaoss_scenarios::helpers::ab_key;
+use dotaoss_testkit::SeatHandle;
+use dotaoss_testkit::arena_offset;
 
 #[test]
 fn primal_roar_ranks_1_to_3_damage_stun_duration_mana_cd_and_l25l_talent() {
@@ -476,4 +479,36 @@ fn primal_roar_secondary_does_not_hit_beyond_primary_target_distance() {
     s.observe_damage_since(m, far)
         .by_ability(Ab::PRIMAL_ROAR)
         .assert_eq(0);
+}
+
+fn arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+/// Live: of wolves under Beastmaster's command the one 900 units away was hastened, those 1000 and
+/// more away were not.
+#[test]
+#[ignore = "pv3 RED: Primal Roar hastens the units of Beastmaster wherever they are"]
+fn primal_roar_does_not_hasten_a_razorback_across_the_map() {
+    let (mut s, [beastmaster, foe]) = arena([
+        Seat::rad(HeroId::BEASTMASTER)
+            .level(20)
+            .learn(Ab::SUMMON_RAZORBACK, 4)
+            .learn(ab_key("beastmaster_primal_roar"), 3),
+        Seat::dire(HeroId::AXE).east(400).level(25),
+    ]);
+    s.hero(beastmaster).cast(Ab::SUMMON_RAZORBACK).until_cast();
+    let boar = s.summons_of(beastmaster)[0];
+    s.unit(boar).at(arena_offset(0, 2500));
+    s.unit(boar).hold();
+    s.hero(beastmaster)
+        .cast_on(ab_key("beastmaster_primal_roar"), foe)
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(beastmaster)
+        .has_effect(Ef::PRIMAL_ROAR_SPEED)
+        .assert_true();
+    s.observe(boar)
+        .has_effect(Ef::PRIMAL_ROAR_SPEED)
+        .assert_false();
 }

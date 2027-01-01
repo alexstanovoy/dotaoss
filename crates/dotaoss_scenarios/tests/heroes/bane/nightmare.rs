@@ -7,6 +7,7 @@ use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot,
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{bane_passive_vs_sven, bane_vs_sven, fx};
+use dotaoss_testkit::SeatHandle;
 
 #[test]
 fn nightmare_rank_sweep_mana_cd_range_invuln_flags_and_duration() {
@@ -391,4 +392,109 @@ fn nightmare_barrier_absorbed_spell_damage_does_not_wake() {
     s.advance(200.ms());
     s.observe(sven).has_effect(Ef::APHOTIC_SHIELD).assert_true();
     s.observe(sven).has_effect(Ef::BANE_NIGHTMARE).assert_true();
+}
+
+fn arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+/// Live: a Dagon that the barrier of Pipe took whole woke Axe on the tick it struck.
+#[test]
+#[ignore = "pv3 RED: damage a barrier absorbs whole does not wake a Nightmared unit"]
+fn nightmare_ends_on_damage_that_a_barrier_absorbs() {
+    let (mut s, [bane, ally, foe]) = arena([
+        Seat::rad(HeroId::BANE).level(20).learn(Ab::NIGHTMARE, 4),
+        Seat::rad(HeroId::LINA)
+            .offset(0, 200)
+            .level(20)
+            .item("item_dagon"),
+        Seat::dire(HeroId::AXE)
+            .east(400)
+            .level(20)
+            .item("item_pipe"),
+    ]);
+    s.hero(foe).use_item("item_pipe").until_cast();
+    s.hero(bane)
+        .cast_on(Ab::NIGHTMARE, foe)
+        .until_effect(foe, Ef::BANE_NIGHTMARE);
+    s.advance(1.3.s());
+    let before = s.checkpoint();
+    s.observe(foe).has_effect(Ef::BANE_NIGHTMARE).assert_true();
+    s.hero(ally).use_item_on("item_dagon", foe).until_cast();
+    s.advance(100.ms());
+    // Control: the barrier took it all.
+    s.observe_damage_since(before, foe).assert_eq(0);
+    s.observe(foe).has_effect(Ef::BANE_NIGHTMARE).assert_false();
+}
+
+/// Live: Sven and Sniper fell asleep as their attacks began, 5 ticks after the order, and Axe took
+/// nothing from either: the sleep cuts the swing short.
+#[test]
+#[ignore = "pv3 RED: an ally's attack lands before Nightmare passes to the attacker"]
+fn nightmare_passes_to_an_attacker_before_its_blow_lands() {
+    let (mut s, [bane, foe, ally]) = arena([
+        Seat::rad(HeroId::BANE).level(7).learn(Ab::NIGHTMARE, 4),
+        Seat::dire(HeroId::PUDGE).east(400),
+        Seat::rad(HeroId::SVEN).east(700),
+    ]);
+    s.hero(bane).cast_on(Ab::NIGHTMARE, foe).until_cast();
+    s.wait_effect_end(foe, Ef::BANE_NIGHTMARE_INVULN);
+    let mark = s.checkpoint();
+    s.hero(ally)
+        .attack(foe)
+        .until_effect(ally, Ef::BANE_NIGHTMARE);
+    s.advance(500.ms());
+    s.observe(ally).has_effect(Ef::BANE_NIGHTMARE).assert_true();
+    s.observe(foe).has_effect(Ef::BANE_NIGHTMARE).assert_false();
+    s.observe_damage_since(mark, foe).assert_eq(0);
+}
+
+/// Live: an illusion of Bane struck the sleeping Axe twice, for 74 and 84, and he slept on.
+#[test]
+#[ignore = "pv3 RED: an illusion of Bane wakes the unit he put to sleep and falls asleep itself"]
+fn nightmare_holds_under_the_attacks_of_an_illusion_of_bane() {
+    let (mut s, [bane, foe]) = arena([
+        Seat::rad(HeroId::BANE)
+            .level(7)
+            .learn(Ab::NIGHTMARE, 4)
+            .item("item_manta"),
+        Seat::dire(HeroId::PUDGE).east(350).item("item_heart"),
+    ]);
+    let image = s.spawn_manta_illusions(bane)[0];
+    s.hero(bane).cast_on(Ab::NIGHTMARE, foe).until_cast();
+    s.wait_effect_end(foe, Ef::BANE_NIGHTMARE_INVULN);
+    let mark = s.checkpoint();
+    s.unit(image).attack(foe).until_hit_on(foe);
+    s.advance(100.ms());
+    s.observe_damage_since(mark, foe).by_attack().assert_gt(0);
+    s.observe(foe).has_effect(Ef::BANE_NIGHTMARE).assert_true();
+}
+
+/// How far from due east a hero faces, in whole degrees.
+fn degrees_from_east(s: &TestServer, seat: SeatHandle) -> u32 {
+    let brads = u32::from(s.view(seat).facing.brads);
+    (brads.min(65_536 - brads) * 360 + 32_768) / 65_536
+}
+
+/// Live: Axe, asleep facing Bane, came round to the way he was sent at 23.3 degrees a tick, eight
+/// ticks for the half turn, and walked that way from the first.
+#[test]
+#[ignore = "pv3 RED: a Nightmared unit turns to its walk in a single tick"]
+fn nightmare_turns_its_victim_to_the_walk_over_eight_ticks() {
+    let (mut s, [bane, foe]) = arena([
+        Seat::rad(HeroId::BANE).level(7).learn(Ab::NIGHTMARE, 4),
+        Seat::dire(HeroId::AXE).east(400),
+    ]);
+    s.hero(foe).face_toward(ARENA_WEST);
+    s.advance(500.ms());
+    assert_eq!(degrees_from_east(&s, foe), 180);
+    s.hero(bane)
+        .cast_on(Ab::NIGHTMARE, foe)
+        .until_effect(foe, Ef::BANE_NIGHTMARE);
+    s.advance(133.ms());
+    let left = degrees_from_east(&s, foe);
+    assert!(
+        (60..=120).contains(&left),
+        "4 ticks into the half turn 60 to 120 degrees are left of it, got {left}"
+    );
 }

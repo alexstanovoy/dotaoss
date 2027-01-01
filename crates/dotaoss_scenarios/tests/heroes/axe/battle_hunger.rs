@@ -7,6 +7,11 @@ use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot,
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{axe_passive_vs_sven, fx};
+use dotaoss_core::NeutralKind;
+use dotaoss_proto::DemoUnit;
+use dotaoss_proto::Vec2;
+use dotaoss_testkit::SeatHandle;
+use dotaoss_testkit::UnitHandle;
 
 #[test]
 fn battle_hunger_rank_sweep_mana_cd_range_dps_and_slow() {
@@ -405,4 +410,32 @@ fn battle_hunger_duration_ignores_status_resistance() {
     // At 12.3s (past 12.0s): expired in both engines.
     s.advance(1.9.s());
     s.observe(sven).has_effect(Ef::BATTLE_HUNGER).assert_false();
+}
+
+fn arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+fn neutral(s: &mut TestServer, seat: SeatHandle, kind: NeutralKind, at: Vec2) -> UnitHandle {
+    s.spawn_unit(seat, Team::Neutral, DemoUnit::Neutral { id: kind.id() }, at)
+}
+
+/// Live: 12.6 movement speed of Axe's 315 for a creep or a golem that hungers, 25.2 for a hero.
+/// "Gives half speed when used on creeps".
+#[test]
+#[ignore = "pv3 RED: a hungering creep hastens Axe as much as a hero does"]
+fn battle_hunger_on_a_creep_hastens_axe_half_as_much() {
+    let (mut s, [axe, foe]) = arena([
+        Seat::rad(HeroId::AXE)
+            .level(20)
+            .learn(Ab::BATTLE_HUNGER, 4)
+            .talent(TalentSlot::of::<0>()),
+        Seat::dire(HeroId::SVEN).offset(0, 2500),
+    ]);
+    let dragon = neutral(&mut s, foe, NeutralKind::BlackDragon, arena_east(300));
+    s.hero(axe).cast_on(Ab::BATTLE_HUNGER, dragon).until_cast();
+    s.advance(100.ms());
+    s.observe(axe)
+        .move_speed
+        .assert_ratio(315 * 104, 100, "315 and 4% for the creep");
 }

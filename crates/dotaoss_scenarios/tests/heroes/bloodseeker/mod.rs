@@ -17,6 +17,8 @@ use dotaoss_testkit::{
 };
 
 use dotaoss_scenarios::helpers::fx;
+use dotaoss_testkit::SeatSpec;
+use dotaoss_testkit::UnitHandle;
 
 /// Standard 1v1 arena: Radiant Bloodseeker at `ARENA_WEST` vs Dire Axe at `east(dx)`, both held
 /// and `no_auto_attack`.
@@ -428,5 +430,85 @@ fn sanguivore_amplified_by_holy_locket_and_sange() {
     (s.observe(bs).hp - hp_sg0).assert_in(Interval::data(
         "Sange (+16%) Sanguivore on 1500 max HP = 295.8",
         293..=300,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Sanguivore does not heal when the fallen hero reincarnates"]
+fn sanguivore_heals_for_killing_a_hero_with_an_aegis() {
+    let (mut s, [bloodseeker, axe]) = TestServer::arena([
+        Seat::rad(HeroId::BLOODSEEKER).level(20),
+        Seat::dire(HeroId::AXE)
+            .east(200)
+            .item("item_heart")
+            .item("item_aegis"),
+    ])
+    .passive()
+    .build();
+    s.hero(bloodseeker).set_vitals(Some(500), None);
+    s.advance(100.ms());
+    s.observe(axe).max_hp.assert_eq(1520);
+    let before = s.observe(bloodseeker).hp;
+    s.hero(bloodseeker).hit(axe, 9000, DamageKind::Pure);
+    s.advance(100.ms());
+    (s.observe(bloodseeker).hp - before).assert_in(Interval::data(
+        "30 and 1.5 % a level of 1520 at level 20: 486, and a tenth of a second of regeneration",
+        486..=488,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Sanguivore does not heal by half when an ally fells a hero who reincarnates"]
+fn sanguivore_heals_by_half_for_an_allys_kill_of_a_hero_with_an_aegis() {
+    let (mut s, [bloodseeker, axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::BLOODSEEKER).level(20),
+        Seat::dire(HeroId::AXE)
+            .east(200)
+            .item("item_heart")
+            .item("item_aegis"),
+        Seat::rad(HeroId::SVEN).offset(-800, 0),
+    ])
+    .passive()
+    .build();
+    s.hero(bloodseeker).set_vitals(Some(500), None);
+    s.advance(100.ms());
+    s.observe(axe).max_hp.assert_eq(1520);
+    let before = s.observe(bloodseeker).hp;
+    s.hero(sven).hit(axe, 9000, DamageKind::Pure);
+    s.advance(100.ms());
+    (s.observe(bloodseeker).hp - before).assert_in(Interval::data(
+        "half of 30 and 30 % of 1520: 243, and a tenth of a second of regeneration",
+        243..=245,
+    ));
+}
+
+/// `hero` and an enemy Spirit Bear of 3020 health, 400 units east of him.
+fn hero_and_bear(hero: SeatSpec) -> (TestServer, SeatHandle, UnitHandle) {
+    let (mut s, [hero, druid]) =
+        TestServer::arena([hero, Seat::dire(HeroId::LONE_DRUID).east(1400).level(18)])
+            .passive()
+            .build();
+    s.hero(druid).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(400)).hold();
+    s.advance(300.ms());
+    s.observe(bear).max_hp.assert_eq(3020);
+    (s, hero, bear)
+}
+
+#[test]
+#[ignore = "pv3 RED: Sanguivore heals for a Spirit Bear as for a creep"]
+fn sanguivore_heals_for_a_spirit_bear_as_for_a_hero() {
+    let (mut s, bloodseeker, bear) = hero_and_bear(Seat::rad(HeroId::BLOODSEEKER).level(18));
+    s.hero(bloodseeker).set_vitals(Some(500), None);
+    s.advance(100.ms());
+    let before = s.observe(bloodseeker).hp;
+    s.hero(bloodseeker).hit(bear, 9000, DamageKind::Pure);
+    s.advance(100.ms());
+    (s.observe(bloodseeker).hp - before).assert_in(Interval::data(
+        "30 and 1.5 % a level of 3020 at level 18: 845, and a tenth of a second of regeneration",
+        845..=848,
     ));
 }

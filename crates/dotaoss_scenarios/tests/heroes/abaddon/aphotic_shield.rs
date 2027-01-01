@@ -704,3 +704,29 @@ fn aphotic_shield_shard_reflects_mist_coil_self_damage_and_skips_invisible_enemi
         .by_ability(Ab::APHOTIC_SHIELD)
         .assert_eq(0);
 }
+
+#[test]
+#[ignore = "pv3 RED: Aphotic Shield does not burst when its illusion fades"]
+fn aphotic_shield_bursts_when_the_illusion_it_covers_runs_out() {
+    let (mut s, [abaddon, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON)
+            .level(20)
+            .learn(Ab::APHOTIC_SHIELD, 4)
+            .item(ItemId::MANTA),
+        Seat::dire(HeroId::SVEN).level(20).east(300),
+    ])
+    .passive()
+    .build();
+    let illusion = s.spawn_manta_illusions(abaddon)[0];
+    s.unit(illusion).hold().disarm_self(30.s());
+    s.advance(12.s());
+    s.hero(abaddon)
+        .cast_on(Ab::APHOTIC_SHIELD, illusion)
+        .until_effect(illusion, Ef::APHOTIC_SHIELD);
+    let mark = s.checkpoint();
+    s.wait_for_unit_gone(illusion, 11.s());
+    s.advance(100.ms());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::APHOTIC_SHIELD)
+        .assert_gt(0);
+}

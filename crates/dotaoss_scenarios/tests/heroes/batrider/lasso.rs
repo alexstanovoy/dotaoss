@@ -7,7 +7,9 @@ use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, Tale
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{axe_l1_magic, bat_passive_vs_axe};
+use dotaoss_scenarios::helpers::ab_key;
 use dotaoss_scenarios::helpers::fx;
+use dotaoss_testkit::SeatHandle;
 
 #[test]
 fn flaming_lasso_rank_sweep_mana_cd_duration_and_statuses() {
@@ -581,4 +583,70 @@ fn sticky_napalm_procs_on_witch_blade_periodic_damage() {
             "4 Witch Blade + 2..3 Smoldering Resin ticks trigger Sticky Napalm (108..130)",
             100..=135,
         ));
+}
+
+fn arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+/// Live: Axe stayed in the lasso all through Disruption, was dragged 660 units behind Batrider
+/// while hidden, and took no damage of it until the Disruption was over.
+#[test]
+#[ignore = "pv3 RED: Disruption frees the victim of Flaming Lasso"]
+fn flaming_lasso_drags_a_disrupted_victim_on() {
+    let (mut s, [bat, foe, demon]) = arena([
+        Seat::rad(HeroId::BATRIDER)
+            .level(18)
+            .learn(Ab::FLAMING_LASSO, 3),
+        Seat::dire(HeroId::AXE)
+            .east(180)
+            .level(18)
+            .item("item_heart"),
+        Seat::dire(HeroId::SHADOW_DEMON)
+            .offset(400, 200)
+            .level(7)
+            .max_abilities(),
+    ]);
+    let disruption = ab_key("shadow_demon_disruption");
+    s.hero(bat)
+        .cast_on(Ab::FLAMING_LASSO, foe)
+        .until_effect(foe, Ef::FLAMING_LASSO);
+    s.hero(demon).cast_on(disruption, foe).until_cast();
+    s.hero(bat).move_to(arena_east(-1500));
+    s.advance(1.5.s());
+    s.observe(foe)
+        .has_effect(Ef::SHADOW_DEMON_DISRUPTION)
+        .assert_true();
+    s.observe(foe).has_effect(Ef::FLAMING_LASSO).assert_true();
+    s.observe(bat)
+        .has_effect(Ef::FLAMING_LASSO_SELF)
+        .assert_true();
+}
+
+/// Live: the lasso was off on the tick Nether Swap took its victim away, an enemy's or an ally's,
+/// and he stayed where he was put. Glimpse, Reality Rift and X Marks the Spot end it as well.
+#[test]
+#[ignore = "pv3 RED: Flaming Lasso drags its victim back out of a Nether Swap"]
+fn nether_swap_takes_its_victim_out_of_flaming_lasso() {
+    let (mut s, [batrider, foe, savior]) = arena([
+        Seat::rad(HeroId::BATRIDER)
+            .level(20)
+            .learn(Ab::FLAMING_LASSO, 3),
+        Seat::dire(HeroId::AXE)
+            .east(190)
+            .level(25)
+            .item("item_heart"),
+        Seat::dire(HeroId::VENGEFUL_SPIRIT)
+            .offset(300, 700)
+            .level(25)
+            .max_abilities(),
+    ]);
+    s.hero(batrider)
+        .cast_on(Ab::FLAMING_LASSO, foe)
+        .until_effect(foe, Ef::FLAMING_LASSO);
+    s.hero(savior)
+        .cast_on(ab_key("vengefulspirit_nether_swap"), foe)
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(foe).has_effect(Ef::FLAMING_LASSO).assert_false();
 }

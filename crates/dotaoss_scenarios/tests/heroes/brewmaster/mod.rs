@@ -14,6 +14,7 @@ use dotaoss_proto::{
     Team,
 };
 use dotaoss_scenarios::Build as _;
+use dotaoss_testkit::UnitHandle;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
     fixed,
@@ -1286,4 +1287,86 @@ fn brewmaster_shard_liquid_courage_active_triggers_brewed_up() {
         "Brewed Up Earth stance armor after Shard Liquid Courage (~33.0)",
         Fixed::from_ratio(32, 1)..=Fixed::from_ratio(34, 1),
     ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Liquid Courage does not count the damage an ally deals to Brewmaster"]
+fn liquid_courage_counts_the_purifying_flames_of_an_ally() {
+    let (mut s, [brewmaster, _axe, oracle]) = TestServer::arena([
+        Seat::rad(Hero::BREWMASTER).level(20).item("item_heart"),
+        Seat::dire(Hero::AXE).east(900),
+        Seat::rad(Hero::ORACLE)
+            .offset(-300, 0)
+            .level(20)
+            .learn(Ab::PURIFYING_FLAMES, 4),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.observe(brewmaster)
+        .move_speed
+        .assert_eq(Fixed::from_int(310));
+    for _ in 0..3 {
+        s.hero(oracle)
+            .refresh_hero(true, true)
+            .cast_on(Ab::PURIFYING_FLAMES, brewmaster)
+            .until_cast();
+        s.advance(200.ms());
+    }
+    // Control: past the threshold of 400.
+    s.observe_damage(brewmaster).assert_gt(400);
+    s.advance(200.ms());
+    // The quick second: 30 % more.
+    s.observe(brewmaster)
+        .move_speed
+        .assert_eq(Fixed::from_int(403));
+}
+
+/// Storm of a level 3 Primal Split, and a Spirit Bear in its reach.
+fn storm_and_bear() -> (TestServer, UnitHandle, UnitHandle) {
+    let (mut s, [brewmaster, druid]) = TestServer::arena([
+        Seat::rad(Hero::BREWMASTER)
+            .level(18)
+            .learn(Ab::PRIMAL_SPLIT, 3),
+        Seat::dire(Hero::LONE_DRUID).east(1300).level(18),
+    ])
+    .passive()
+    .build();
+    s.hero(brewmaster).refresh_hero(true, true);
+    s.hero(druid).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.hero(brewmaster).cast(Ab::PRIMAL_SPLIT).until_cast();
+    let storm = s.summoned_by_template(brewmaster, "npc_dota_brewmaster_storm_3", 0);
+    s.unit(storm).at(arena_east(0)).hold();
+    s.unit(bear).at(arena_east(450)).hold();
+    s.advance(300.ms());
+    (s, storm, bear)
+}
+
+#[test]
+#[ignore = "pv3 RED: Dispel Magic hurts a Spirit Bear as a summoned unit"]
+fn dispel_magic_does_not_hurt_a_spirit_bear() {
+    let (mut s, storm, bear) = storm_and_bear();
+    let cast = s.checkpoint();
+    s.unit(storm)
+        .cast_on(Ab::DISPEL_MAGIC, arena_east(400))
+        .until_cast();
+    s.advance(200.ms());
+    s.observe_damage_since(cast, bear)
+        .by_ability(Ab::DISPEL_MAGIC)
+        .assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Storm Cyclone lifts a Spirit Bear for as long as a creep"]
+fn storm_cyclone_holds_a_spirit_bear_no_longer_than_a_hero() {
+    let (mut s, storm, bear) = storm_and_bear();
+    s.unit(storm).cast_on(Ab::STORM_CYCLONE, bear).until_cast();
+    // 4.5 s at level 3 for a hero, 16 s for other units.
+    s.advance(4.s());
+    s.observe(bear).invulnerable.assert_true();
+    s.advance(1.s());
+    s.observe(bear).invulnerable.assert_false();
 }

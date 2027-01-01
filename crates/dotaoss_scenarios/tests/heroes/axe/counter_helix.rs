@@ -5,6 +5,9 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{axe_vs_sven, land_one_hit};
+use dotaoss_scenarios::helpers::ab_key;
+use dotaoss_testkit::SeatHandle;
+use dotaoss_testkit::arena_offset;
 
 #[test]
 fn counter_helix_rank_sweep_trigger_attacks_and_pure_damage() {
@@ -536,4 +539,36 @@ fn counter_helix_rank_up_preserves_accumulated_hits_taken() {
         .by_ability(Ab::COUNTER_HELIX)
         .assert_eq(160);
     assert_eq!(s.view(axe).effect_stacks(Ef::COUNTER_HELIX), Some(4));
+}
+
+fn arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+/// Live: eight attacks of an Axe with the Scepter on a Plague Ward or an Observer Ward made two
+/// spins, as on a creep; on a tower they made none.
+#[test]
+#[ignore = "pv3 RED: attacks of Axe on wards do not feed Counter Helix"]
+fn counter_helix_scepter_counts_axes_attacks_on_a_ward() {
+    let (mut s, [axe, foe]) = arena([
+        Seat::rad(HeroId::AXE)
+            .level(20)
+            .learn(Ab::COUNTER_HELIX, 4)
+            .scepter(),
+        Seat::dire(HeroId::VENOMANCER)
+            .east(250)
+            .level(20)
+            .learn(ab_key("venomancer_plague_ward"), 4),
+    ]);
+    s.hero(foe)
+        .cast_on(ab_key("venomancer_plague_ward"), arena_offset(0, 150))
+        .until_cast();
+    let ward = s.summoned(foe, Ab::PLAGUE_WARD, "npc_dota_venomancer_plague_ward", 0);
+    let count = |s: &TestServer| s.view(axe).effect_stacks(Ef::COUNTER_HELIX);
+    s.hero(axe).attack(foe).until_hit();
+    s.advance(33.ms());
+    let before = count(&s);
+    s.hero(axe).attack(ward).until_hit();
+    s.advance(33.ms());
+    assert_ne!(count(&s), before, "hits left until the spin after the ward");
 }

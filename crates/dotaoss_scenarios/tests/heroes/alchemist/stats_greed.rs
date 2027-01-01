@@ -6,6 +6,9 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{alch_vs_sven, fx};
+use dotaoss_proto::EffectId as Ef;
+use dotaoss_proto::ItemId;
+use dotaoss_proto::UnitKind;
 
 #[test]
 fn alchemist_base_stats_l1_and_l30() {
@@ -323,4 +326,32 @@ fn goblins_greed_scepter_synth_bonus_damage_is_inherited_by_manta_illusion() {
     s.advance(300.ms());
     let ill = s.illusion(alch, 0);
     s.observe(ill).attack_damage.assert_eq(120);
+}
+
+#[test]
+#[ignore = "pv3 RED: an Observer Ward adds nothing to Greevil's Greed"]
+fn greevils_greed_grows_with_an_observer_ward() {
+    let (mut s, [alchemist, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ALCHEMIST)
+            .level(10)
+            .item(ItemId::GEM_OF_TRUE_SIGHT),
+        Seat::dire(HeroId::SVEN)
+            .east(300)
+            .item(ItemId::OBSERVER_WARD),
+    ])
+    .passive()
+    .build();
+    s.hero(foe)
+        .use_item_on(ItemId::OBSERVER_WARD, arena_east(140))
+        .until_cast();
+    let ward = s.wait_spawn(alchemist, "Dire Observer Ward", |u| {
+        u.team == Team::Dire && u.kind == UnitKind::Ward
+    });
+    s.hero(alchemist).attack(ward).until_death_of(ward);
+    s.advance(100.ms());
+    assert_eq!(
+        s.view(alchemist).effect_stack_count(Ef::GOBLINS_GREED),
+        4,
+        "the first kill takes Greevil's Greed from 2 to 4"
+    );
 }

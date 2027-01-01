@@ -9,12 +9,17 @@
 
 mod dotaoss_only;
 
+use dotaoss_core::NeutralKind;
 use dotaoss_core::{DOTA_ID, map_of};
+use dotaoss_proto::DemoUnit;
+use dotaoss_proto::Team;
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, HeroId as Hero, RuneKind,
     StatusFlags as Sf, Vec2,
 };
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::ab_key;
+use dotaoss_testkit::UnitHandle;
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east,
     arena_offset, fixed,
@@ -1281,4 +1286,280 @@ fn flux_debuff_ignores_status_resistance() {
     // 6.0s fixed duration: at +5.4s (> 5.04s SR-cut), Flux must still be active!
     s.advance(5.4.s());
     s.observe(foe).has_effect(Ef::FLUX_DEBUFF).assert_true();
+}
+
+fn arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+fn tempest_double(s: &mut TestServer, arc: SeatHandle, dx: i32) -> UnitHandle {
+    s.hero(arc)
+        .cast_on(Ab::TEMPEST_DOUBLE, arena_east(dx))
+        .until_cast();
+    s.summoned(arc, Ab::TEMPEST_DOUBLE, "npc_dota_hero_arc_warden", 0)
+}
+
+/// Live: a second double summoned 0.7 s after the first had used Dagon and Black King Bar came
+/// with 14.0 s and 94.1 s left on them, as it keeps the cooldowns of its spells. The same holds
+/// after the first is killed and after it runs out.
+#[test]
+#[ignore = "pv3 RED: a new Tempest Double has its item cooldowns reset"]
+fn tempest_double_keeps_its_item_cooldowns_across_summons() {
+    let (mut s, [arc, foe]) = arena([
+        Seat::rad(Hero::ARC_WARDEN)
+            .level(18)
+            .learn(Ab::TEMPEST_DOUBLE, 3)
+            .item("item_dagon_5"),
+        Seat::dire(Hero::AXE).east(500).level(20).item("item_heart"),
+    ]);
+    let first = tempest_double(&mut s, arc, 100);
+    s.unit(first).use_item_on("item_dagon_5", foe).until_cast();
+    s.observe(first)
+        .item("item_dagon_5")
+        .cooldown
+        .assert_in(Interval::data(
+            "the first double's Dagon",
+            14.0.s()..=15.1.s(),
+        ));
+    s.hero(arc).refresh_hero(true, true);
+    let second = tempest_double(&mut s, arc, 100);
+    s.advance(100.ms());
+    s.observe(arc)
+        .item("item_dagon_5")
+        .cooldown
+        .assert_eq(0.s());
+    s.observe(second)
+        .item("item_dagon_5")
+        .cooldown
+        .assert_in(Interval::data(
+            "what is left of the first double's 15 s",
+            13.0.s()..=14.9.s(),
+        ));
+}
+
+fn neutral(s: &mut TestServer, seat: SeatHandle, kind: NeutralKind, at: Vec2) -> UnitHandle {
+    s.spawn_unit(seat, Team::Neutral, DemoUnit::Neutral { id: kind.id() }, at)
+}
+
+/// Live: Flux dealt nothing to Axe while a neutral kobold stood 120 units from him, and all of its
+/// damage once he was alone. The tooltip asks for "another enemy unit", which a neutral is.
+#[test]
+#[ignore = "pv3 RED: a neutral creep beside the target does not count as company for Flux"]
+fn flux_deals_no_damage_beside_a_neutral_creep() {
+    let (mut s, [arc, foe]) = arena([
+        Seat::rad(Hero::ARC_WARDEN).level(10).learn(Ab::FLUX, 4),
+        Seat::dire(Hero::AXE).east(500).level(20).item("item_heart"),
+    ]);
+    let kobold = neutral(&mut s, foe, NeutralKind::Kobold, arena_east(640));
+    s.unit(kobold).stop();
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(arc)
+        .cast_on(Ab::FLUX, foe)
+        .until_effect(foe, Ef::FLUX_DEBUFF);
+    s.advance(1.7.s());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::FLUX)
+        .assert_eq(0);
+}
+
+/// Live: Sven in a cyclone 140 units from the target muted Flux as Sven standing there does.
+#[test]
+#[ignore = "pv3 RED: a hero in a cyclone does not count as company for Flux"]
+fn flux_deals_no_damage_beside_a_cycloned_hero() {
+    let (mut s, [arc, foe, friend, caster]) = arena([
+        Seat::rad(Hero::ARC_WARDEN).level(10).learn(Ab::FLUX, 4),
+        Seat::dire(Hero::AXE).east(500).level(20).item("item_heart"),
+        Seat::dire(Hero::SVEN).east(660),
+        Seat::rad(Hero::LINA).offset(300, 300).item("item_cyclone"),
+    ]);
+    s.hero(caster)
+        .use_item_on("item_cyclone", friend)
+        .until_cast();
+    s.wait_effect(friend, Ef::CYCLONE);
+    let mark = s.checkpoint();
+    s.hero(arc)
+        .cast_on(Ab::FLUX, foe)
+        .until_effect(foe, Ef::FLUX_DEBUFF);
+    s.advance(1.2.s());
+    s.observe(friend).has_effect(Ef::CYCLONE).assert_true();
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::FLUX)
+        .assert_eq(0);
+}
+
+/// Live: the double of an Arc Warden with a charged Spirit Vessel holds one without charges (Urn
+/// of Shadows alike), while Magic Wand and Infused Raindrops come with theirs.
+#[test]
+#[ignore = "pv3 RED: a Tempest Double copies the charges of Spirit Vessel"]
+fn tempest_double_gets_spirit_vessel_without_charges() {
+    let (mut s, [arc, foe]) = arena([
+        Seat::rad(Hero::ARC_WARDEN)
+            .level(18)
+            .learn(Ab::TEMPEST_DOUBLE, 3)
+            .item("item_spirit_vessel"),
+        Seat::dire(Hero::AXE).east(500),
+    ]);
+    s.hero(arc).hit(foe, 10_000, Dk::Pure);
+    s.advance(500.ms());
+    s.observe(arc)
+        .item("item_spirit_vessel")
+        .charges
+        .assert_eq(2);
+    let double = tempest_double(&mut s, arc, 100);
+    s.observe(double)
+        .item("item_spirit_vessel")
+        .charges
+        .assert_eq(0);
+}
+
+/// Live: the double killed Sven while Arc Warden stood 3000 units off: 317 gold for him and no
+/// experience, as for the creeps it kills there.
+#[test]
+#[ignore = "pv3 RED: a hero kill of a far Tempest Double gives Arc Warden its experience"]
+fn tempest_double_kills_a_hero_without_experience_for_a_far_arc_warden() {
+    let (mut s, [arc, foe]) = arena([
+        Seat::rad(Hero::ARC_WARDEN)
+            .level(12)
+            .learn(Ab::TEMPEST_DOUBLE, 2),
+        Seat::dire(Hero::SVEN).east(500).level(8),
+    ]);
+    let double = tempest_double(&mut s, arc, 100);
+    s.hero(arc).at(arena_offset(0, 3000));
+    s.advance(100.ms());
+    let (gold, experience) = (s.player(arc).gold(), s.observe(arc).xp.value());
+    s.unit(double).hit(foe, 10_000, Dk::Pure);
+    s.advance(100.ms());
+    s.observe(foe).alive.assert_false();
+    assert!(s.player(arc).gold() > gold + 100, "control: the kill pays");
+    s.observe(arc).xp.assert_eq(experience);
+}
+
+/// Live: Hand of Midas in Arc Warden's hands gave 161 gold and 90 experience for a centaur, in the
+/// double's hands 161 gold and none.
+#[test]
+#[ignore = "pv3 RED: Hand of Midas used by a Tempest Double gives Arc Warden experience"]
+fn tempest_double_transmutes_without_experience_for_arc_warden() {
+    let (mut s, [arc, _]) = arena([
+        Seat::rad(Hero::ARC_WARDEN)
+            .level(12)
+            .learn(Ab::TEMPEST_DOUBLE, 2)
+            .item("item_hand_of_midas"),
+        Seat::dire(Hero::AXE).east(1500),
+    ]);
+    let double = tempest_double(&mut s, arc, 100);
+    let centaur = neutral(
+        &mut s,
+        arc,
+        NeutralKind::CentaurKhan,
+        arena_offset(300, 200),
+    );
+    let (gold, experience) = (s.player(arc).gold(), s.observe(arc).xp.value());
+    s.unit(double)
+        .use_item_on("item_hand_of_midas", centaur)
+        .until_cast();
+    s.advance(200.ms());
+    assert!(s.player(arc).gold() >= gold + 160, "control: Midas pays");
+    s.observe(arc).xp.assert_eq(experience);
+}
+
+/// Live: a wraith left for an Axe under Shadow Blade whom nobody of its side saw, before and after.
+#[test]
+#[ignore = "pv3 RED: a Spark Wraith does not find an invisible enemy"]
+fn spark_wraith_finds_an_invisible_enemy() {
+    let (mut s, [arc, foe]) = arena([
+        Seat::rad(Hero::ARC_WARDEN)
+            .level(20)
+            .learn(Ab::SPARK_WRAITH, 4),
+        Seat::dire(Hero::AXE)
+            .offset(700, 200)
+            .level(20)
+            .item("item_invis_sword"),
+    ]);
+    s.hero(foe).use_item("item_invis_sword").until_cast();
+    s.advance(600.ms());
+    assert!(!s.can_see(arc, foe), "control: Arc Warden does not see him");
+    let mark = s.checkpoint();
+    s.hero(arc)
+        .cast_on(Ab::SPARK_WRAITH, arena_east(700))
+        .until_cast();
+    s.advance(4.s());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::SPARK_WRAITH)
+        .assert_gt(0);
+}
+
+/// Live: a double summoned with 3 stacks kept 3 through a rune of Arc Warden and one of its own,
+/// while he went to 5. The gain is his: "Arc Warden gains +1.5 all attributes permanently".
+#[test]
+#[ignore = "pv3 RED: Runic Infusion feeds the Tempest Double as well"]
+fn runic_infusion_raises_arc_warden_alone() {
+    let (mut s, [arc, _]) = arena([
+        Seat::rad(Hero::ARC_WARDEN)
+            .level(18)
+            .learn(Ab::TEMPEST_DOUBLE, 3),
+        Seat::dire(Hero::AXE).offset(0, 2500),
+    ]);
+    let double = tempest_double(&mut s, arc, 100);
+    let (main_hp, double_hp) = (
+        s.observe(arc).max_hp.value(),
+        s.observe(double).max_hp.value(),
+    );
+    s.grant_rune(arc, RuneKind::Haste);
+    s.advance(100.ms());
+    assert!(
+        s.observe(arc).max_hp.value() > main_hp,
+        "control: Arc Warden grew"
+    );
+    s.observe(double).max_hp.assert_eq(double_hp);
+}
+
+/// Live: under a field of rank 4 the 120 attack speed stayed as another Arc Warden laid one of
+/// rank 2 over it.
+#[test]
+#[ignore = "pv3 RED: a weaker Magnetic Field takes the place of a stronger one"]
+fn weaker_magnetic_field_does_not_cut_the_attack_speed_of_a_stronger_one() {
+    let field = ab_key("arc_warden_magnetic_field");
+    let (mut s, [strong, weak, _]) = arena([
+        Seat::rad(Hero::ARC_WARDEN).level(20).learn(field, 4),
+        Seat::rad(Hero::ARC_WARDEN)
+            .offset(0, 200)
+            .level(20)
+            .learn(field, 2),
+        Seat::dire(Hero::AXE).east(2400),
+    ]);
+    s.hero(strong).cast_on(field, arena_east(0)).until_cast();
+    s.advance(500.ms());
+    let speed = s.view(strong).attack_speed;
+    s.hero(weak).cast_on(field, arena_east(0)).until_cast();
+    s.advance(500.ms());
+    assert_eq!(
+        s.view(strong).attack_speed,
+        speed,
+        "attack speed under both fields"
+    );
+}
+
+/// Live: with the Armlet of Arc Warden on, that of his double was on from its first tick, gave it
+/// 25 strength over 0.6 seconds and the 500 health that goes with it: 593 of 1340 became 1071 of
+/// 1840. Radiance and Power Treads came along as they were set too.
+#[test]
+#[ignore = "pv3 RED: the Armlet of a Tempest Double starts switched off"]
+fn tempest_double_has_the_armlet_of_arc_warden_switched_on() {
+    let (mut s, [arc, _]) = arena([
+        Seat::rad(Hero::ARC_WARDEN)
+            .level(16)
+            .learn(Ab::TEMPEST_DOUBLE, 2)
+            .item("item_armlet"),
+        Seat::dire(Hero::AXE).east(2500),
+    ]);
+    s.hero(arc).use_item("item_armlet").until_cast();
+    s.advance(1.s());
+    s.expect_effect(arc, Ef::UNHOLY_STRENGTH);
+    let double = tempest_double(&mut s, arc, 100);
+    s.advance(1.s());
+    assert!(
+        s.unit_view(double).has_effect(Ef::UNHOLY_STRENGTH),
+        "the double wears Unholy Strength"
+    );
 }

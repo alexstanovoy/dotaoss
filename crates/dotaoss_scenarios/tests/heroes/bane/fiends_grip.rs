@@ -7,6 +7,9 @@ use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot}
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::bane_passive_vs_sven;
+use dotaoss_scenarios::helpers::ab_key;
+use dotaoss_testkit::SeatHandle;
+use dotaoss_testkit::dist_units;
 
 #[test]
 fn fiends_grip_rank_sweep_mana_cd_channel_pure_damage_and_mana_drain() {
@@ -308,4 +311,91 @@ fn bane_enfeeble_during_tp_scroll_completes_tp_and_defers_cast() {
         .pos
         .assert_outside(ARENA_WEST, super::fx(1000));
     s.observe(sven).has_effect(Ef::BANE_ENFEEBLE).assert_false();
+}
+
+fn arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+/// Live: Disruption, and Astral Imprisonment alike, ended the channel on the tick they took Axe
+/// away, and he came back free.
+#[test]
+#[ignore = "pv3 RED: Fiend's Grip outlasts the Disruption of its victim"]
+fn fiends_grip_ends_when_its_victim_is_disrupted() {
+    let (mut s, [bane, foe, demon]) = arena([
+        Seat::rad(HeroId::BANE).level(18).learn(Ab::FIENDS_GRIP, 3),
+        Seat::dire(HeroId::AXE)
+            .east(400)
+            .level(18)
+            .item("item_heart"),
+        Seat::dire(HeroId::SHADOW_DEMON)
+            .offset(500, 200)
+            .level(7)
+            .max_abilities(),
+    ]);
+    let disruption = ab_key("shadow_demon_disruption");
+    s.hero(bane)
+        .cast_on(Ab::FIENDS_GRIP, foe)
+        .until_effect(foe, Ef::BANE_FIENDS_GRIP);
+    s.hero(demon).cast_on(disruption, foe).until_cast();
+    s.advance(200.ms());
+    s.observe(foe)
+        .has_effect(Ef::SHADOW_DEMON_DISRUPTION)
+        .assert_true();
+    s.observe(foe)
+        .has_effect(Ef::BANE_FIENDS_GRIP)
+        .assert_false();
+}
+
+/// Live: from this spot, with Axe to the south-west, they appeared at (283, -283) and (-283, 283)
+/// from Bane: 400 units to his left and his right.
+#[test]
+#[ignore = "pv3 RED: the illusions of Fiend's Grip appear 120 units from Bane"]
+fn fiends_grip_illusions_appear_400_units_beside_bane() {
+    let (mut s, [bane, foe]) = arena([
+        Seat::rad(HeroId::BANE)
+            .level(18)
+            .learn(Ab::FIENDS_GRIP, 3)
+            .scepter(),
+        Seat::dire(HeroId::AXE)
+            .offset(-200, -200)
+            .item("item_heart"),
+    ]);
+    s.hero(bane)
+        .cast_on(Ab::FIENDS_GRIP, foe)
+        .until_effect(foe, Ef::BANE_FIENDS_GRIP);
+    s.advance(100.ms());
+    let images = s.illusions_of(bane);
+    assert_eq!(images.len(), 2);
+    for image in images {
+        let away = dist_units(s.unit_view(image).pos, s.view(bane).pos);
+        assert!(
+            (398..=401).contains(&away),
+            "400 units from Bane expected, got {away}"
+        );
+    }
+}
+
+/// Live: Nightmare was gone on the tick Fiend's Grip took hold. "Now removes Nightmare effect from
+/// the targeted enemy".
+#[test]
+#[ignore = "pv3 RED: Fiend's Grip leaves its victim asleep"]
+fn fiends_grip_wakes_its_victim_from_nightmare() {
+    let (mut s, [bane, foe]) = arena([
+        Seat::rad(HeroId::BANE)
+            .level(20)
+            .learn(Ab::NIGHTMARE, 4)
+            .learn(Ab::FIENDS_GRIP, 3),
+        Seat::dire(HeroId::AXE)
+            .east(300)
+            .level(20)
+            .item("item_heart"),
+    ]);
+    s.hero(bane).cast_on(Ab::NIGHTMARE, foe).until_cast();
+    s.wait_effect_end(foe, Ef::BANE_NIGHTMARE_INVULN);
+    s.hero(bane)
+        .cast_on(Ab::FIENDS_GRIP, foe)
+        .until_effect(foe, Ef::BANE_FIENDS_GRIP);
+    s.advance(100.ms());
+    s.observe(foe).has_effect(Ef::BANE_NIGHTMARE).assert_false();
 }

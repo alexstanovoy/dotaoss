@@ -924,3 +924,45 @@ fn illusions_ignore_negative_flat_armor_modifiers_as_well_as_positive() {
         "illusion must ignore negative flat armor modifiers (before={armor_before}, after={armor_after})"
     );
 }
+
+fn arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+/// Live: Sven with 600 of 1320 health, his strength taken by Decay, made illusions with 600 of
+/// 1640, not with the same share of it; with Unholy Strength on him 1500 of 2140 became 1500 of
+/// 1640 as well.
+#[test]
+#[ignore = "pv3 RED: an illusion gets the share of health of its hero instead of the health"]
+fn illusion_copies_health_and_not_its_share_of_the_maximum() {
+    let (mut s, [sven, undying]) = arena([
+        Seat::rad(HeroId::SVEN).level(12).item("item_manta"),
+        Seat::dire(HeroId::UNDYING)
+            .east(400)
+            .level(12)
+            .learn(AbilityId::DECAY, 4),
+    ]);
+    let whole = s.view(sven).max_hp;
+    for _ in 0..4 {
+        s.hero(undying)
+            .refresh_hero(true, true)
+            .cast_on(AbilityId::DECAY, arena_east(0))
+            .until_cast();
+        s.advance(300.ms());
+    }
+    assert!(
+        s.view(sven).max_hp < whole - 200,
+        "control: Decay took strength"
+    );
+    s.hero(sven).set_vitals(Some(600), None);
+    let illusion = s.spawn_manta_illusions(sven)[0];
+    assert!(
+        s.unit_view(illusion).max_hp > s.view(sven).max_hp + 200,
+        "control: the illusion has all of its strength"
+    );
+    let apart = (s.unit_view(illusion).hp - s.view(sven).hp).abs();
+    assert!(
+        apart <= 10,
+        "the illusion has {apart} health more or less than Sven"
+    );
+}

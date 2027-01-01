@@ -11,6 +11,7 @@ use dotaoss_proto::{
     AbilityId, ControlKind, DamageKind, EffectId, Fixed, HeroId, Inflictor, ItemId, ItemSlot,
     ModifierSpec, Order, RulePreset, StatusFlags, Target, Team, UnitKind, Vec2,
 };
+use dotaoss_testkit::SeatHandle;
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
     dist_units, east, item, neutral_tier_of, offset,
@@ -1586,4 +1587,54 @@ fn blink_daggers_require_turning_into_cast_tolerance_cone() {
         sf_180 < t180 && (3..=5).contains(&sf_180),
         "Shadow Fiend (turn_rate 0.9) 180° Blink must be faster than Axe (live 4 vs 5, got {sf_180} vs {t180})"
     );
+}
+
+/// Sven with `item`, a second into the Dream Coil of a Puck.
+fn sven_in_a_dream_coil(item: &str) -> (TestServer, SeatHandle) {
+    let (mut s, [puck, sven]) = TestServer::arena([
+        Seat::rad(HeroId::PUCK)
+            .level(20)
+            .learn(AbilityId::DREAM_COIL, 3),
+        Seat::dire(HeroId::SVEN)
+            .east(600)
+            .level(20)
+            .item(item)
+            .item("item_heart")
+            .facing(arena_east(2000)),
+    ])
+    .passive()
+    .build();
+    s.hero(puck).refresh_hero(true, true);
+    s.hero(sven).refresh_hero(true, true);
+    s.advance(500.ms());
+    s.hero(puck)
+        .cast_on(AbilityId::DREAM_COIL, arena_east(600))
+        .until_cast();
+    s.advance(1.s());
+    s.observe(sven)
+        .has_effect(EffectId::DREAM_COIL)
+        .assert_true();
+    (s, sven)
+}
+
+#[test]
+#[ignore = "pv3 RED: Force Staff moves a hero in a Dream Coil"]
+fn force_staff_does_not_move_a_hero_in_a_dream_coil() {
+    let (mut s, sven) = sven_in_a_dream_coil("item_force_staff");
+    s.hero(sven)
+        .try_use_item_on("item_force_staff", sven)
+        .allow_rejected();
+    s.advance(800.ms());
+    s.observe(sven).pos.assert_eq(arena_east(600));
+}
+
+#[test]
+#[ignore = "pv3 RED: Hurricane Pike pushes its bearer in a Dream Coil"]
+fn hurricane_pike_does_not_push_its_bearer_in_a_dream_coil() {
+    let (mut s, sven) = sven_in_a_dream_coil("item_hurricane_pike");
+    s.hero(sven)
+        .try_use_item_on("item_hurricane_pike", sven)
+        .allow_rejected();
+    s.advance(800.ms());
+    s.observe(sven).pos.assert_eq(arena_east(600));
 }

@@ -761,3 +761,32 @@ fn firestorm_burn_ignores_status_resistance() {
     s.advance(1.82.s());
     s.observe(foe).has_effect(Ef::FIRESTORM_BURN).assert_true();
 }
+
+#[test]
+#[ignore = "pv3 RED: the burn keeps the health its victim had when it was laid"]
+fn firestorm_burns_by_the_max_health_its_victim_has_at_each_beat() {
+    let (mut s, [underlord, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ABYSSAL_UNDERLORD)
+            .level(20)
+            .learn(Ab::FIRESTORM, 4),
+        Seat::dire(HeroId::SVEN).level(20).east(400),
+    ])
+    .passive()
+    .build();
+    s.hero(underlord)
+        .cast_on(Ab::FIRESTORM, arena_east(400))
+        .until_effect(foe, Ef::FIRESTORM_BURN);
+    s.advance(100.ms());
+    s.hero(foe).at(arena_east(2000));
+    s.hero(foe).item(ItemId::HEART).item(ItemId::HEART);
+    let mark = s.checkpoint();
+    s.advance(1.s());
+    s.observe(foe).max_hp.assert_eq(3600);
+    // 3% of 3600 is 108 a beat, and Sven's 40 intelligence and base 25% leave 0.7 of it.
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::FIRESTORM)
+        .assert_in(Interval::data(
+            "3% of 3600 through Sven's resistance",
+            75..=76,
+        ));
+}

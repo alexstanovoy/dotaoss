@@ -442,3 +442,53 @@ fn smoldering_resin_applied_by_batrider_illusions() {
         .has_effect(Ef::SMOLDERING_RESIN)
         .assert_true();
 }
+
+fn arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+/// Live: of 48 an attack of Batrider did to a tower, Smoldering Resin did 10 a second later and 10
+/// more after another. The patch that took wards and couriers out of it left buildings in.
+#[test]
+#[ignore = "pv3 RED: Smoldering Resin does not work on buildings"]
+fn smoldering_resin_burns_a_tower() {
+    let (mut s, [batrider, _]) = arena([
+        Seat::rad(HeroId::BATRIDER).level(20),
+        Seat::dire(HeroId::AXE).offset(0, 2500),
+    ]);
+    let tower = s.tower(batrider, Team::Dire, 1, 1);
+    let at = s.unit_view(tower).pos;
+    s.hero(batrider).at(dotaoss_testkit::offset(at, -300, -300));
+    s.hero(batrider).invulnerable(true);
+    let mark = s.checkpoint();
+    s.hero(batrider).attack(tower).until_hit();
+    s.hero(batrider).stop();
+    s.advance(1.5.s());
+    s.observe_damage_since(mark, tower)
+        .by_ability(Ab::SMOLDERING_RESIN)
+        .assert_gt(0);
+}
+
+/// Live: an illusion's attack did 19 to Sven and its resin 4 a second, against 68 and 16 of
+/// Batrider himself: a fifth of the blow as it was dealt, for both.
+#[test]
+#[ignore = "pv3 RED: the resin of an illusion burns as that of Batrider himself"]
+fn smoldering_resin_of_an_illusion_is_a_fifth_of_its_own_blow() {
+    let (mut s, [batrider, sven]) = arena([
+        Seat::rad(HeroId::BATRIDER).level(20).item("item_manta"),
+        Seat::dire(HeroId::SVEN).east(300).level(25),
+    ]);
+    let illusion = s.spawn_manta_illusions(batrider)[0];
+    let mark = s.checkpoint();
+    s.unit(illusion).attack(sven);
+    s.wait_until(3.s(), "the illusion hits Sven", |s| {
+        s.view(sven).has_effect(Ef::SMOLDERING_RESIN)
+    });
+    s.unit(illusion).stop();
+    s.advance(3.s());
+    let resin = s
+        .observe_damage_since(mark, sven)
+        .by_ability(Ab::SMOLDERING_RESIN);
+    resin.assert_gt(0);
+    resin.assert_lt(13);
+}

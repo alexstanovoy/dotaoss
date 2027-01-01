@@ -4,8 +4,10 @@
 mod dotaoss_only;
 mod legacy_non_vscript;
 
+use dotaoss_proto::Team;
 use dotaoss_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, Fixed, HeroId, ItemSlot};
 use dotaoss_scenarios::Build as _;
+use dotaoss_testkit::offset;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
 };
@@ -221,4 +223,23 @@ fn echo_sabre_haste_persists_past_1500ms_until_next_attack() {
     s.observe(axe)
         .has_effect(Ef::ECHO_SABRE_HASTE)
         .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Echo Sabre strikes a tower once"]
+fn echo_sabre_strikes_a_tower_twice() {
+    let (mut s, [sven, _]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).level(20).item("item_echo_sabre"),
+        Seat::dire(HeroId::AXE).level(20).east(1500),
+    ])
+    .passive()
+    .build();
+    let tower = s.tower(sven, Team::Dire, 1, 1);
+    let beside = offset(s.unit_view(tower).pos, -250, 0);
+    s.hero(sven).at(beside);
+    s.hero(sven).attack(tower).until_hit_on(tower);
+    s.observe(sven)
+        .item("item_echo_sabre")
+        .cooldown
+        .assert_gt(4.s());
 }

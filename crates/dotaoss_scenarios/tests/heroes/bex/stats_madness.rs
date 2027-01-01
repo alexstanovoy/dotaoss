@@ -7,6 +7,10 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{bex_passive_vs_axe, bex_vs_axe, fx, land_hits, trigger_madness_via_shriek, use_bkb};
+use dotaoss_testkit::SeatHandle;
+use dotaoss_testkit::SeatSpec;
+use dotaoss_testkit::UnitHandle;
+use dotaoss_testkit::arena_offset;
 
 #[test]
 fn bex_base_stats_levels_1_to_30() {
@@ -1115,4 +1119,128 @@ fn bex_cosmic_horrors_l20r_magic_resist_debuff_applies_after_impact_damage() {
     s.observe_damage_since(m1, axe)
         .by_ability(Ab::BEX_COSMIC_HORRORS)
         .assert_eq(91);
+}
+
+/// Drives `victim` Mad with the ten blows it takes a Bex of level 20.
+fn drive_mad(s: &mut TestServer, bex: SeatHandle, victim: SeatHandle) {
+    for _ in 0..10 {
+        s.hero(bex).attack(victim).until_hit_on(victim);
+        s.hero(bex).stop();
+    }
+    s.observe(victim)
+        .has_effect(Ef::BEX_MADNESS_DEBUFF)
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Blade Mail returns the blows of a Mad ally to Bex"]
+fn blade_mail_returns_nothing_to_bex_for_the_blows_of_a_mad_ally() {
+    let (mut s, [bex, sven, lina]) = TestServer::arena([
+        Seat::rad(HeroId::BEX).level(20).item("item_moon_shard"),
+        Seat::dire(HeroId::SVEN)
+            .east(220)
+            .item("item_heart")
+            .item("item_heart"),
+        Seat::dire(HeroId::LINA)
+            .offset(220, 300)
+            .item("item_heart")
+            .item("item_blade_mail"),
+    ])
+    .passive()
+    .build();
+    s.hero(lina).refresh_hero(true, true);
+    drive_mad(&mut s, bex, sven);
+    s.hero(lina).use_item("item_blade_mail").until_cast();
+    let mad = s.checkpoint();
+    s.advance(2.4.s());
+    // Control: Sven does strike her.
+    s.observe_damage_since(mad, lina)
+        .by_ability(Ab::BEX_MADNESS)
+        .assert_gt(300);
+    s.observe_damage_since(mad, bex).assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: A Mad hero strikes an image of an ally instead of himself"]
+fn a_mad_hero_strikes_himself_beside_an_image_of_an_ally() {
+    let (mut s, [bex, sven, lina]) = TestServer::arena([
+        Seat::rad(HeroId::BEX).level(20).item("item_moon_shard"),
+        Seat::dire(HeroId::SVEN)
+            .east(220)
+            .item("item_heart")
+            .item("item_heart"),
+        Seat::dire(HeroId::LINA).offset(220, 300).item("item_manta"),
+    ])
+    .passive()
+    .build();
+    s.hero(lina).refresh_hero(true, true);
+    s.hero(lina).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    let (near, far) = (s.illusion(lina, 0), s.illusion(lina, 1));
+    s.unit(near).at(arena_offset(220, 200)).hold();
+    s.unit(far).at(arena_east(1300)).hold();
+    s.hero(lina).at(arena_east(1400));
+    drive_mad(&mut s, bex, sven);
+    let mad = s.checkpoint();
+    s.advance(1.4.s());
+    s.observe(near).alive.assert_true();
+    s.observe_damage_since(mad, sven)
+        .by_ability(Ab::BEX_MADNESS)
+        .assert_in(Interval::data("one blow", 160..=190));
+}
+
+#[test]
+#[ignore = "pv3 RED: The first blow of a Mad hero takes a second at any distance"]
+fn a_mad_hero_strikes_the_ally_beside_him_well_within_a_second() {
+    let (mut s, [bex, sven, lina]) = TestServer::arena([
+        Seat::rad(HeroId::BEX).level(20).item("item_moon_shard"),
+        Seat::dire(HeroId::SVEN)
+            .east(220)
+            .item("item_heart")
+            .item("item_heart"),
+        Seat::dire(HeroId::LINA)
+            .offset(220, 300)
+            .item("item_heart")
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    drive_mad(&mut s, bex, sven);
+    let mad = s.checkpoint();
+    s.advance(800.ms());
+    s.observe_damage_since(mad, lina)
+        .by_ability(Ab::BEX_MADNESS)
+        .assert_in(Interval::data("one blow", 160..=190));
+}
+
+/// `hero` and an enemy Spirit Bear of 3020 health, 400 units east of him.
+fn hero_and_bear(hero: SeatSpec) -> (TestServer, SeatHandle, UnitHandle) {
+    let (mut s, [hero, druid]) =
+        TestServer::arena([hero, Seat::dire(HeroId::LONE_DRUID).east(1400).level(18)])
+            .passive()
+            .build();
+    s.hero(druid).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(400)).hold();
+    s.advance(300.ms());
+    s.observe(bear).max_hp.assert_eq(3020);
+    (s, hero, bear)
+}
+
+#[test]
+#[ignore = "pv3 RED: The Madness of Bex passes a Spirit Bear by"]
+fn blows_of_bex_drive_a_spirit_bear_mad() {
+    let (mut s, bex, bear) =
+        hero_and_bear(Seat::rad(HeroId::BEX).level(20).item("item_moon_shard"));
+    s.unit(bear).at(arena_east(220)).hold();
+    s.advance(100.ms());
+    for _ in 0..10 {
+        s.hero(bex).attack(bear).until_hit_on(bear);
+        s.hero(bex).stop();
+    }
+    s.observe(bear)
+        .has_effect(Ef::BEX_MADNESS_DEBUFF)
+        .assert_true();
 }

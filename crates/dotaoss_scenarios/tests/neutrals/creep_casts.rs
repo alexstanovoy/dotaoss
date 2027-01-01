@@ -18,6 +18,7 @@ use dotaoss_testkit::{
 };
 
 use dotaoss_scenarios::helpers::spell_fx;
+use dotaoss_testkit::arena_offset;
 
 const DRY: Vec2 = ARENA_WEST;
 const RIVER: Vec2 = Vec2::from_ints(8000, 8000);
@@ -5444,4 +5445,69 @@ fn froglet_mage_water_bubble_small_absorbs_only_magical_and_does_not_heal() {
             "Dragon Slave R4 (~178 post-MR) minus 100 Water Bubble Small barrier = ~78..79 dmg",
             74..=82,
         ));
+}
+
+/// A dominated neutral of `kind` beside Sven, with Lone Druid's Spirit Bear 150 units from it.
+fn neutral_beside_a_bear(kind: NeutralKind) -> (TestServer, UnitHandle, UnitHandle) {
+    let (mut s, [sven, druid]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .item(ItemId::HELM_OF_THE_DOMINATOR)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LONE_DRUID)
+            .east(900)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(druid).cast(AbilityId::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(
+        druid,
+        AbilityId::SPIRIT_BEAR,
+        "npc_dota_lone_druid_bear1",
+        0,
+    );
+    s.unit(bear).hold();
+    s.unit(bear).disarm_self(60.s());
+    let creep = s.spawn_demo_neutral_at(sven, kind, arena_offset(150, 100));
+    s.advance(100.ms());
+    s.hero(sven)
+        .use_item_on(ItemId::HELM_OF_THE_DOMINATOR, creep)
+        .until_cast();
+    s.wait_until(1.s(), "the neutral changes sides", |s| {
+        s.unit_view(creep).team == Team::Radiant
+    });
+    s.unit(creep).hold();
+    s.unit(bear).at(arena_east(300)).hold();
+    s.advance(200.ms());
+    (s, creep, bear)
+}
+
+/// 1.6 seconds for a hero and 3 for anything else.
+#[test]
+#[ignore = "pv3 RED: War Stomp stuns a Spirit Bear for as long as a creep"]
+fn war_stomp_stuns_a_spirit_bear_as_briefly_as_a_hero() {
+    let (mut s, conqueror, bear) = neutral_beside_a_bear(NeutralKind::CentaurKhan);
+    s.unit(conqueror)
+        .cast(NeutralAbility::WarStomp.id())
+        .until_cast();
+    s.advance(1400.ms());
+    s.observe(bear).stunned.assert_true();
+    s.advance(500.ms());
+    s.observe(bear).stunned.assert_false();
+}
+
+/// 75 damage to a hero and 150 to a creep, before magic resistance.
+#[test]
+#[ignore = "pv3 RED: Hurl Boulder hits a Spirit Bear as hard as a creep"]
+fn a_shard_golems_boulder_hits_a_spirit_bear_as_softly_as_a_hero() {
+    let (mut s, shard, bear) = neutral_beside_a_bear(NeutralKind::MudGolemSplit);
+    let mark = s.checkpoint();
+    s.unit(shard)
+        .cast_on(NeutralAbility::HurlBoulder.id(), bear)
+        .until_cast();
+    s.advance(1.s());
+    s.observe_damage_since(mark, bear)
+        .total()
+        .assert_in(Interval::data("75 less magic resistance", 50..=75));
 }

@@ -9,6 +9,8 @@ use dotaoss_testkit::{
 };
 
 use dotaoss_scenarios::helpers::fx;
+use dotaoss_testkit::SeatHandle;
+use dotaoss_testkit::UnitHandle;
 
 #[test]
 fn normal_punch_stationary_vs_charged_true_strike_break_and_illusion_delay() {
@@ -625,4 +627,148 @@ fn normal_punch_blink_dagger_distance_is_capped_below_full_walk_damage() {
             "1050 u Blink-charged Normal Punch deals 155 on live (not full-walk 265)",
             145..=170,
         ));
+}
+
+/// Calls Lone Druid's bear, disarmed, to `at`.
+fn bear_at(s: &mut TestServer, druid: SeatHandle, at: dotaoss_proto::Vec2) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).disarm_self(60.s());
+    s.unit(bear).at(at).hold();
+    bear
+}
+
+/// Dota's punch lands on a Spirit Bear, which its script counts among heroes.
+#[test]
+#[ignore = "pv3 RED: Normal Punch passes a Spirit Bear by"]
+fn normal_punch_strikes_a_spirit_bear() {
+    let (mut s, [seer, druid]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_SEER)
+            .level(18)
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LONE_DRUID).east(800).level(10).passive(),
+    ])
+    .build();
+    let bear = bear_at(&mut s, druid, arena_offset(0, 150));
+    let mark = s.checkpoint();
+    s.hero(seer).attack(bear).until_hit_on(bear);
+    s.hero(seer).stop();
+    s.advance(100.ms());
+    s.observe(bear).stunned.assert_true();
+    s.observe_damage_since(mark, bear)
+        .by_ability(Ab::NORMAL_PUNCH)
+        .assert_in(Interval::data("10 on 25% magic resistance", 7..=8));
+}
+
+/// Dota's wall slows and burns a Spirit Bear that stands in it: 55 on 25% magic resistance.
+#[test]
+#[ignore = "pv3 RED: Wall of Replica lets a Spirit Bear through"]
+fn wall_of_replica_slows_and_burns_a_spirit_bear() {
+    let (mut s, [seer, druid]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_SEER)
+            .level(18)
+            .learn(Ab::WALL_OF_REPLICA, 3),
+        Seat::dire(HeroId::LONE_DRUID).east(1200).level(10),
+    ])
+    .passive()
+    .build();
+    let bear = bear_at(&mut s, druid, arena_east(300));
+    let mark = s.checkpoint();
+    s.hero(seer)
+        .cast_on(Ab::WALL_OF_REPLICA, arena_east(300))
+        .until_cast();
+    s.advance(300.ms());
+    s.observe(bear)
+        .has_effect(Ef::DARK_SEER_WALL_SLOW)
+        .assert_true();
+    s.observe_damage_since(mark, bear)
+        .by_ability(Ab::WALL_OF_REPLICA)
+        .assert_in(Interval::data("55 * 0.75", 41..=42));
+}
+
+/// Dota's replica has the health and the mana its original has as it is made.
+#[test]
+#[ignore = "pv3 RED: a replica of a wounded hero comes out of the wall unhurt"]
+fn wall_of_replica_copies_the_health_and_mana_of_its_victim() {
+    let (mut s, [seer, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_SEER)
+            .level(18)
+            .learn(Ab::WALL_OF_REPLICA, 3),
+        Seat::dire(HeroId::DARK_SEER).east(300).level(10),
+    ])
+    .passive()
+    .build();
+    s.hero(foe).set_pools(40, 30);
+    s.hero(seer)
+        .cast_on(Ab::WALL_OF_REPLICA, arena_east(300))
+        .until_cast();
+    s.advance(300.ms());
+    let replica = s.illusion(seer, 0);
+    s.observe(replica).max_hp.assert_eq(1060);
+    s.observe(replica).hp.assert_in(Interval::data(
+        "424 less the wall's 38, and its regen",
+        384..=391,
+    ));
+    s.observe(replica)
+        .mana
+        .assert_in(Interval::data("30% of 639 and its regen", 191..=193));
+}
+
+/// Dota's Normal Punch knocks out a replica as hurt as its victim.
+#[test]
+#[ignore = "pv3 RED: Normal Punch knocks an unhurt replica out of a wounded hero"]
+fn normal_punch_replica_copies_the_health_and_mana_of_its_victim() {
+    let (mut s, [seer, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_SEER)
+            .level(18)
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::DARK_SEER).east(120).level(10).passive(),
+    ])
+    .build();
+    s.hero(foe).set_pools(40, 30);
+    s.hero(seer).attack(foe).until_hit_on(foe);
+    s.hero(seer).stop();
+    s.advance(400.ms());
+    let replica = s.illusion(seer, 0);
+    s.observe(replica).max_hp.assert_eq(1060);
+    s.observe(replica)
+        .hp
+        .assert_in(Interval::data("424 less a blow and the punch", 330..=390));
+    s.observe(replica)
+        .mana
+        .assert_in(Interval::data("30% of 639 and its regen", 191..=193));
+}
+
+/// A replica that Normal Punch knocks out strikes with the share of damage that Wall of Replica
+/// gives its replicas, at the rank the wall has: 90% at the third and 70% at the first.
+/// `replica_effectiveness` is the potency of its items and no share of damage.
+#[test]
+#[ignore = "pv3 RED: a Normal Punch replica strikes for the 60% that is its item potency"]
+fn normal_punch_replica_strikes_with_the_damage_share_of_the_wall() {
+    for (rank, one_blow) in [(3, 66..=72), (1, 51..=57)] {
+        let (mut s, [seer, foe]) = TestServer::arena([
+            Seat::rad(HeroId::DARK_SEER)
+                .level(18)
+                .learn(Ab::WALL_OF_REPLICA, rank)
+                .scepter()
+                .held()
+                .no_auto_attack(),
+            Seat::dire(HeroId::LINA).east(120).level(20).passive(),
+        ])
+        .build();
+        s.hero(seer).attack(foe).until_hit_on(foe);
+        s.hero(seer).stop();
+        let after_the_punch = s.checkpoint();
+        s.advance(1400.ms());
+        s.observe_damage_since(after_the_punch, foe)
+            .by_attack()
+            .assert_in(Interval::data(
+                "one blow of 129 at the wall's share, past 11.7 armor",
+                one_blow,
+            ));
+    }
 }

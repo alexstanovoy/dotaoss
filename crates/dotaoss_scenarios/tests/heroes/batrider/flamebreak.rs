@@ -7,7 +7,10 @@ use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, Tale
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
 use super::{axe_l1_bkb_magic, axe_l1_magic, bat_passive_vs_axe};
+use dotaoss_proto::ObjectiveKind;
+use dotaoss_proto::ObjectiveSet;
 use dotaoss_scenarios::helpers::fx;
+use dotaoss_testkit::SeatHandle;
 
 #[test]
 fn flamebreak_rank_sweep_mana_cd_impact_burn_slow_and_duration() {
@@ -437,4 +440,77 @@ fn flamebreak_burn_ignores_status_resistance() {
     // 5.0s fixed duration: at +4.55s (> 4.20s SR-cut), Flamebreak burn must still be active!
     s.advance(4.55.s());
     s.observe(foe).has_effect(Ef::FLAMEBREAK_BURN).assert_true();
+}
+
+fn arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+/// Live: three Flamebreaks 1.4 s apart left 5.0, 8.6 and 12.3 s of burn, one debuff throughout.
+/// "Debuff no longer stacks with multiple instances, but instead adds to the duration".
+#[test]
+#[ignore = "pv3 RED: a second Flamebreak starts the burn anew instead of adding to it"]
+fn second_flamebreak_adds_to_the_burn_left() {
+    let (mut s, [batrider, foe]) = arena([
+        Seat::rad(HeroId::BATRIDER)
+            .level(20)
+            .learn(Ab::FLAMEBREAK, 4),
+        Seat::dire(HeroId::AXE)
+            .east(500)
+            .level(25)
+            .item("item_heart"),
+    ]);
+    s.hero(batrider)
+        .cast_on(Ab::FLAMEBREAK, arena_east(500))
+        .until_effect(foe, Ef::FLAMEBREAK_BURN);
+    s.advance(1.s());
+    s.hero(batrider).refresh_hero(true, true);
+    s.hero(batrider)
+        .cast_on(Ab::FLAMEBREAK, arena_east(700))
+        .until_cast();
+    s.advance(700.ms());
+    let left = s
+        .view(foe)
+        .effect_remaining(Ef::FLAMEBREAK_BURN)
+        .expect("control: he burns");
+    assert!(
+        left > 6.s(),
+        "what was left and 5 s more expected, got {left:?}"
+    );
+}
+
+#[track_caller]
+fn roshan_takes_nothing_from(spell: Ab) {
+    let (mut s, [batrider, _]) = TestServer::arena([
+        Seat::rad(HeroId::BATRIDER).level(20).learn(spell, 4),
+        Seat::dire(HeroId::AXE).offset(0, 2500),
+    ])
+    .rule(|rules| rules.objectives = ObjectiveSet::of(ObjectiveKind::Roshan))
+    .build();
+    let (roshan, lair) = s.find_roshan_in_pit(batrider);
+    s.hero(batrider).at(dotaoss_testkit::east(lair, -200));
+    let mark = s.checkpoint();
+    if spell == Ab::FIREFLY {
+        s.hero(batrider).cast(spell).until_cast();
+    } else {
+        s.hero(batrider).cast_on(spell, lair).until_cast();
+    }
+    s.advance(1.5.s());
+    s.observe_damage_since(mark, roshan)
+        .by_ability(spell)
+        .assert_eq(0);
+}
+
+/// Live: three beats of Firefly over Roshan, and Flamebreak on the spot he stood on, did nothing to
+/// him, while an ancient dragon took both.
+#[test]
+#[ignore = "pv3 RED: Firefly burns Roshan"]
+fn firefly_does_not_burn_roshan() {
+    roshan_takes_nothing_from(Ab::FIREFLY);
+}
+
+#[test]
+#[ignore = "pv3 RED: Flamebreak hits Roshan"]
+fn flamebreak_does_not_touch_roshan() {
+    roshan_takes_nothing_from(Ab::FLAMEBREAK);
 }

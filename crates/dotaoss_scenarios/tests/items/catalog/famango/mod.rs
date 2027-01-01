@@ -9,8 +9,12 @@
 
 mod legacy_non_vscript;
 
+use dotaoss_proto::AbilityId as Ab;
 use dotaoss_proto::{ControlKind, HeroId};
 use dotaoss_scenarios::Build as _;
+use dotaoss_testkit::SeatHandle;
+use dotaoss_testkit::UnitHandle;
+use dotaoss_testkit::arena_offset;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 /// Healing Lotus restores `+125` HP and `+125` mana on self or ally within `400u`, enters a `5s`
@@ -227,4 +231,35 @@ fn famango_puts_great_famango_on_its_5s_shared_cooldown() {
 #[test]
 fn famango_is_not_copied_by_tempest_double() {
     super::assert_tempest_double_copies("item_famango", false);
+}
+
+/// Calls Lone Druid's bear, disarmed, to `at`.
+fn bear_at(s: &mut TestServer, druid: SeatHandle, at: dotaoss_proto::Vec2) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).disarm_self(60.s());
+    s.unit(bear).at(at).hold();
+    bear
+}
+
+/// Dota's Healing Lotus can be fed to an allied Spirit Bear, whom its script takes for a hero.
+#[test]
+#[ignore = "pv3 RED: a Healing Lotus cannot be fed to a Spirit Bear"]
+fn healing_lotus_can_be_fed_to_a_spirit_bear() {
+    let (mut s, [feeder, druid]) = TestServer::arena([
+        Seat::rad(HeroId::OMNIKNIGHT).level(10).item("item_famango"),
+        Seat::rad(HeroId::LONE_DRUID).east(200).level(10),
+    ])
+    .passive()
+    .build();
+    let bear = bear_at(&mut s, druid, arena_offset(0, 150));
+    s.set_hp(bear, 100);
+    s.hero(feeder)
+        .try_use_item_on("item_famango", bear)
+        .allow_rejected();
+    s.advance(200.ms());
+    s.observe(bear)
+        .hp
+        .assert_in(Interval::data("100 + 125 and its regen", 225..=228));
+    s.observe(feeder).item("item_famango").has.assert_false();
 }

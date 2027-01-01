@@ -5,6 +5,7 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{bex_passive_vs_axe, use_bkb};
+use dotaoss_testkit::SeatHandle;
 
 #[test]
 fn bex_shriek_all_ranks_timeline_mana_cd_disarm_and_stop_subability() {
@@ -301,4 +302,85 @@ fn bex_shriek_radial_interrupted_by_stun() {
     s.observe(bex)
         .has_effect(Ef::BEX_SHRIEK_RADIAL)
         .assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Shriek is no channel: the next action of Bex does not end it"]
+fn shriek_ends_when_bex_uses_force_staff() {
+    let (mut s, [bex, axe]) = TestServer::arena([
+        Seat::rad(HeroId::BEX)
+            .level(20)
+            .learn(Ab::BEX_SHRIEK, 4)
+            .item("item_force_staff"),
+        Seat::dire(HeroId::AXE)
+            .east(700)
+            .item("item_heart")
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.hero(bex).refresh_hero(true, true);
+    s.advance(200.ms());
+    s.hero(bex)
+        .cast_on(Ab::BEX_SHRIEK, arena_east(700))
+        .until_cast();
+    s.advance(1.s());
+    // Control: a second into it he still shrieks.
+    s.observe(bex).has_effect(Ef::BEX_SHRIEK).assert_true();
+    s.hero(bex).use_item_on("item_force_staff", bex);
+    s.advance(600.ms());
+    s.observe(bex).has_effect(Ef::BEX_SHRIEK).assert_false();
+    s.advance(3.5.s());
+    // Five or six waves of the twenty.
+    s.observe_damage(axe)
+        .by_ability(Ab::BEX_SHRIEK)
+        .assert_in(Interval::data("waves before it", 149..=181));
+}
+
+/// A Bex of level 20 a second into his Shriek at an Axe.
+fn shrieking_bex() -> (TestServer, [SeatHandle; 2]) {
+    let (mut s, [bex, axe]) = TestServer::arena([
+        Seat::rad(HeroId::BEX)
+            .level(20)
+            .skills(&[(Ab::BEX_SHRIEK, 4), (Ab::BEX_COSMIC_HORRORS, 4)]),
+        Seat::dire(HeroId::AXE)
+            .east(700)
+            .item("item_heart")
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.hero(bex).refresh_hero(true, true);
+    s.advance(200.ms());
+    s.hero(bex)
+        .cast_on(Ab::BEX_SHRIEK, arena_east(700))
+        .until_cast();
+    s.advance(1.s());
+    s.observe(bex).has_effect(Ef::BEX_SHRIEK).assert_true();
+    (s, [bex, axe])
+}
+
+#[test]
+#[ignore = "pv3 RED: Shriek is no channel: Stop does not end it"]
+fn shriek_ends_on_a_stop_order() {
+    let (mut s, [bex, axe]) = shrieking_bex();
+    s.hero(bex).stop();
+    s.advance(4.s());
+    // Five waves of the twenty.
+    s.observe_damage(axe)
+        .by_ability(Ab::BEX_SHRIEK)
+        .assert_in(Interval::data("waves before it", 149..=181));
+}
+
+#[test]
+#[ignore = "pv3 RED: Shriek is no channel: another spell of Bex does not end it"]
+fn shriek_ends_when_bex_casts_cosmic_horrors() {
+    let (mut s, [bex, axe]) = shrieking_bex();
+    s.hero(bex)
+        .cast_on(Ab::BEX_COSMIC_HORRORS, arena_east(700))
+        .until_cast();
+    s.advance(4.s());
+    s.observe_damage(axe)
+        .by_ability(Ab::BEX_SHRIEK)
+        .assert_in(Interval::data("waves before it", 149..=181));
 }

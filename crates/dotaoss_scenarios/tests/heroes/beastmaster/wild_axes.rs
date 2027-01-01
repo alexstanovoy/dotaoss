@@ -11,6 +11,8 @@ use dotaoss_testkit::{
 };
 
 use super::{axe_l1_bkb_magic, axe_l1_magic, bm_passive_vs_axe, land_one_hit};
+use dotaoss_scenarios::helpers::ab_key;
+use dotaoss_testkit::SeatHandle;
 
 #[test]
 fn wild_axes_ranks_1_to_4_mana_cooldown_and_debuff() {
@@ -531,4 +533,39 @@ fn first_stack_clock(caster: Seat, foe: Seat) -> CooldownView {
         .effect(Ef::WILD_AXES_AMP)
         .and_then(|effect| effect.time)
         .expect("a hit foe")
+}
+
+fn arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+/// Live: the Shard puts its stack on a Warlock Golem, a Familiar and a Spirit Bear as
+/// on a hero, and none on a lane creep.
+#[test]
+#[ignore = "pv3 RED: attacks with the Shard do not mark creep-heroes"]
+fn shard_attack_marks_a_warlock_golem_with_wild_axes() {
+    let (mut s, [beastmaster, warlock]) = arena([
+        Seat::rad(HeroId::BEASTMASTER)
+            .level(20)
+            .learn(Ab::WILD_AXES, 4)
+            .shard(),
+        Seat::dire(HeroId::WARLOCK)
+            .east(900)
+            .level(20)
+            .learn(ab_key("warlock_rain_of_chaos"), 3),
+    ]);
+    s.hero(warlock)
+        .cast_on(ab_key("warlock_rain_of_chaos"), arena_east(150))
+        .until_cast();
+    s.advance(1.s());
+    let golem = s.summoned(
+        warlock,
+        ab_key("warlock_rain_of_chaos"),
+        "npc_dota_warlock_golem",
+        0,
+    );
+    s.advance(1.5.s());
+    s.hero(beastmaster).attack(golem).until_hit();
+    s.advance(66.ms());
+    s.observe(golem).has_effect(Ef::WILD_AXES_AMP).assert_true();
 }

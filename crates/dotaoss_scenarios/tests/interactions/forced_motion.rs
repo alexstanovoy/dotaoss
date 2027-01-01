@@ -1,6 +1,7 @@
 //! The shared engine of forced motion: pushes on targets that stand, walk and act, two motions on
 //! one body, and bodies latched on to a host.
 
+use dotaoss_proto::AbilityId as Ab;
 use dotaoss_proto::{Fixed, HeroId, ItemId, Vec2};
 use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::ab_key as ab;
@@ -1136,5 +1137,120 @@ fn bex_eldritch_grasp_separates_two_enemies_pulled_in_one_line() {
     assert_all_separated(
         "Eldritch Grasp pull +1.5s",
         &[s.view(bex).pos, s.view(axe).pos, s.view(sven).pos],
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Blink leaves the push of a Force Staff running"]
+fn blink_dagger_ends_the_push_of_a_force_staff() {
+    let (mut s, [sven]) = TestServer::arena([Seat::rad(HeroId::SVEN)
+        .facing(arena_east(2000))
+        .level(20)
+        .item("item_force_staff")
+        .item("item_blink")])
+    .passive()
+    .build();
+    s.advance(500.ms());
+    s.hero(sven)
+        .use_item_on("item_force_staff", sven)
+        .until_cast();
+    s.advance(200.ms());
+    s.hero(sven)
+        .use_item_on("item_blink", arena_east(500))
+        .until_cast();
+    s.advance(1.s());
+    s.observe(sven).pos.assert_eq(arena_east(500));
+}
+
+#[test]
+#[ignore = "pv3 RED: A blink spell leaves the push of an ally's Force Staff running"]
+fn queen_of_pains_blink_ends_the_push_of_an_allys_force_staff() {
+    let (mut s, [queen, lina]) = TestServer::arena([
+        Seat::rad(HeroId::QUEEN_OF_PAIN)
+            .facing(arena_east(2000))
+            .level(20)
+            .learn(Ab::QOP_BLINK, 4),
+        Seat::rad(HeroId::LINA)
+            .offset(0, 200)
+            .level(20)
+            .item("item_force_staff"),
+    ])
+    .passive()
+    .build();
+    s.advance(500.ms());
+    s.hero(lina)
+        .use_item_on("item_force_staff", queen)
+        .until_cast();
+    s.hero(queen)
+        .cast_on(Ab::QOP_BLINK, arena_east(800))
+        .until_cast();
+    s.advance(1.s());
+    s.observe(queen).pos.assert_eq(arena_east(800));
+}
+
+#[test]
+#[ignore = "pv3 RED: The push of a Force Staff goes on after Return"]
+fn kunkkas_return_ends_the_push_of_a_force_staff() {
+    let (mut s, [kunkka, lina, sven]) = TestServer::arena([
+        Seat::rad(HeroId::KUNKKA)
+            .level(20)
+            .learn(Ab::X_MARKS_THE_SPOT, 4),
+        Seat::rad(HeroId::LINA)
+            .offset(0, 200)
+            .level(20)
+            .item("item_force_staff"),
+        Seat::dire(HeroId::SVEN)
+            .east(400)
+            .level(20)
+            .item("item_heart")
+            .facing(arena_east(2000)),
+    ])
+    .passive()
+    .build();
+    s.hero(lina).refresh_hero(true, true);
+    s.advance(500.ms());
+    s.hero(kunkka)
+        .cast_on(Ab::X_MARKS_THE_SPOT, sven)
+        .until_cast();
+    s.advance(300.ms());
+    s.hero(lina)
+        .use_item_on("item_force_staff", sven)
+        .until_cast();
+    s.advance(133.ms());
+    s.hero(kunkka).cast(Ab::KUNKKA_RETURN).until_cast();
+    s.advance(1.s());
+    s.observe(sven).pos.assert_eq(arena_east(400));
+}
+
+#[test]
+#[ignore = "pv3 RED: The push of a Force Staff goes on after Blink Strike"]
+fn blink_strike_ends_the_push_of_an_allys_force_staff() {
+    let (mut s, [riki, lina, axe]) = TestServer::arena([
+        Seat::rad(HeroId::RIKI)
+            .level(20)
+            .learn(Ab::BLINK_STRIKE, 4)
+            .facing(arena_east(2000)),
+        Seat::rad(HeroId::LINA)
+            .offset(0, 200)
+            .level(20)
+            .item("item_force_staff"),
+        Seat::dire(HeroId::AXE)
+            .east(600)
+            .level(20)
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.hero(lina).refresh_hero(true, true);
+    s.advance(500.ms());
+    s.hero(riki).cast_on(Ab::BLINK_STRIKE, axe);
+    s.advance(133.ms());
+    s.hero(lina)
+        .use_item_on("item_force_staff", riki)
+        .until_cast();
+    s.advance(1.5.s());
+    s.observe(riki).pos.assert_within(
+        arena_east(600),
+        Interval::data("beside Axe", Fixed::ZERO..=Fixed::from_int(80)),
     );
 }

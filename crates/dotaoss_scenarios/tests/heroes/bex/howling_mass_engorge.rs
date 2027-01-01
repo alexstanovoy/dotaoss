@@ -7,6 +7,7 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{bex_passive_vs_axe, fx, use_bkb};
+use dotaoss_scenarios::helpers::fountain;
 
 #[test]
 fn bex_howling_mass_all_ranks_barrier_duration_cd_l15l_and_undispellable() {
@@ -704,6 +705,32 @@ fn bex_howling_mass_blink_resets_idle_anchor_forward() {
         Interval::data(
             "Howling Mass settles ~500u forward of Blink landing instead of dragging back",
             fx(0)..=fx(150),
+        ),
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: The turn of a cast steers the Howling Mass aside"]
+fn howling_mass_rolls_straight_on_while_bex_channels_a_teleport() {
+    let (mut s, [bex]) = TestServer::arena([Seat::rad(HeroId::BEX)
+        .level(20)
+        .learn(Ab::BEX_HOWLING_MASS, 3)
+        .facing(arena_east(2000))])
+    .passive()
+    .build();
+    s.hero(bex).refresh_hero(true, true);
+    s.advance(200.ms());
+    s.hero(bex).cast(Ab::BEX_HOWLING_MASS).until_cast();
+    s.wait_for_effect_end(bex, Ef::BEX_HOWLING_MASS_TRANSFORM, 1.5.s());
+    s.advance(200.ms());
+    s.hero(bex)
+        .use_item_on("item_tpscroll", fountain(Team::Radiant));
+    s.advance(1.5.s());
+    s.observe(bex).pos.assert_within(
+        arena_east(418),
+        Interval::data(
+            "the 418 units it rolls by then",
+            Fixed::ZERO..=Fixed::from_int(120),
         ),
     );
 }

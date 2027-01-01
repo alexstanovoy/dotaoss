@@ -5,6 +5,9 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::fx;
+use dotaoss_proto::EffectId as Ef;
+use dotaoss_proto::Fixed;
+use dotaoss_testkit::SeatHandle;
 
 #[test]
 fn one_man_army_solo_armor_scaling_platemail_and_call_feed() {
@@ -280,4 +283,65 @@ fn one_man_army_persists_while_allied_lifestealer_infests_axe() {
     s.hero(ls).cast_on(Ab::INFEST, axe).until_cast();
     s.advance(1.0.s());
     s.observe(axe).max_hp.assert_eq(1320);
+}
+
+fn arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+/// Live: with 23 armor from Platemail his attack fell from 123 to 109 in even steps over the 3 s
+/// after Lina came near, 116 half way. "The effect fades over 3s after approaching an ally".
+#[test]
+#[ignore = "pv3 RED: One Man Army ends at once after 3 s instead of fading"]
+fn one_man_army_strength_fades_while_an_ally_stays_near() {
+    let (mut s, [axe, ally, _]) = arena([
+        Seat::rad(HeroId::AXE)
+            .level(20)
+            .items(["item_platemail", "item_platemail"]),
+        Seat::rad(HeroId::LINA).offset(0, 2000).level(5),
+        Seat::dire(HeroId::SVEN).offset(0, -2500),
+    ]);
+    s.advance(200.ms());
+    let alone = s.observe(axe).attack_damage.value();
+    s.hero(ally).at(arena_east(300));
+    s.advance(1.5.s());
+    let half_way = s.observe(axe).attack_damage.value();
+    s.advance(2.s());
+    let beside = s.observe(axe).attack_damage.value();
+    assert!(
+        alone - beside >= 10,
+        "control: {alone} alone, {beside} beside"
+    );
+    let middle = (alone + beside) / 2;
+    assert!(
+        (middle - 2..=middle + 2).contains(&half_way),
+        "about {middle} damage expected half way from {alone} to {beside}, got {half_way}"
+    );
+}
+
+/// Live: an illusion of Axe with no ally near rose from 86.30 to 92.34 strength and from 1920 to
+/// 2040 health, half of its own armor of 12.1, and lost both again once Lina stood beside it.
+#[test]
+#[ignore = "pv3 RED: One Man Army gives an illusion the buff without its strength"]
+fn one_man_army_strengthens_a_lone_illusion_of_axe() {
+    let (mut s, [axe, _, _]) = arena([
+        Seat::rad(HeroId::AXE).level(20).item("item_manta"),
+        Seat::rad(HeroId::LINA).east(200),
+        Seat::dire(HeroId::SVEN).offset(0, 2500),
+    ]);
+    s.advance(3.5.s());
+    let illusion = s.spawn_manta_illusions(axe)[0];
+    let in_company = s.unit_view(illusion).attributes.strength;
+    s.unit(illusion).at(arena_east(-2500)).hold();
+    s.advance(2.s());
+    let alone = s.unit_view(illusion);
+    assert!(
+        alone.has_effect(Ef::ONE_MAN_ARMY),
+        "control: the illusion wears One Man Army"
+    );
+    assert!(
+        alone.attributes.strength - in_company > Fixed::from_int(4),
+        "{in_company} strength in company, {} alone",
+        alone.attributes.strength
+    );
 }

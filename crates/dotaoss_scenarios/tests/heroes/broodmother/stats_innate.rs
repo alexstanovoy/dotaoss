@@ -446,3 +446,33 @@ fn broodmother_spiders_milk_beats_do_not_drop_their_fraction() {
         122..=123,
     ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Spider's Milk takes an illusion for a hero"]
+fn spiders_milk_is_not_drawn_off_an_illusion() {
+    let (mut s, [brood, sven]) = TestServer::arena([
+        Seat::rad(HeroId::BROODMOTHER)
+            .level(10)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(700)
+            .item(ItemId::MANTA)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(sven).use_item(ItemId::MANTA).until_cast();
+    s.advance(300.ms());
+    let image = s.illusion(sven, 0);
+    s.unit(image).at(arena_east(130)).hold();
+    s.unit(image).disarm_self(20.s());
+    s.set_hp(image, 5);
+    s.hero(brood).attack(image);
+    s.wait_for_death(image, 3.s());
+    s.hero(brood).hold();
+
+    s.observe(brood)
+        .has_effect(Ef::SPIDERS_MILK_HEAL)
+        .assert_false();
+}

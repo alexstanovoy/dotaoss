@@ -9,6 +9,7 @@ use dotaoss_proto::{
 };
 use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::ServerKits as _;
+use dotaoss_testkit::arena_offset;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Rounding, Seat, SeatHandle, TestServer, arena_east, item,
     neutral_tier_of, offset,
@@ -1143,4 +1144,138 @@ fn item_effects_tell_the_speed_they_change() {
         effect_stat(effect, &laying).map(|stat| stat.delta.move_speed_bp / 100)
     });
     assert_eq!(told, [Some(10), Some(-25), Some(-20), Some(6), Some(-6)]);
+}
+
+fn arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+/// Lion with `item` beside Sven, who is a third of a second into his own Eul's Scepter with 200
+/// health and 20 mana left.
+fn beside_a_cycloned_ally(item: &str) -> (TestServer, SeatHandle, SeatHandle) {
+    let (mut s, [holder, ally]) = arena([
+        Seat::rad(HeroId::LION).level(25).item(item),
+        Seat::rad(HeroId::SVEN)
+            .offset(250, 0)
+            .level(5)
+            .item("item_cyclone"),
+    ]);
+    s.hero(ally).use_item_on("item_cyclone", ally).until_cast();
+    s.wait_effect(ally, EffectId::CYCLONE);
+    s.advance(300.ms());
+    s.hero(ally).set_vitals(Some(200), Some(20));
+    s.hero(holder).use_item(item).until_cast();
+    s.advance(100.ms());
+    s.observe(ally).has_effect(EffectId::CYCLONE).assert_true();
+    (s, holder, ally)
+}
+
+/// Live: 202 health in the cyclone, 455 on the tick after Mekansm.
+#[test]
+#[ignore = "pv3 RED: Mekansm passes over an ally in a cyclone"]
+fn mekansm_heals_an_ally_in_a_cyclone() {
+    let (s, _, ally) = beside_a_cycloned_ally("item_mekansm");
+    s.observe(ally)
+        .hp
+        .assert_in(Interval::data("200 + 250 and regeneration", 450..=455));
+}
+
+/// Live: 202 health and 20 mana in the cyclone, 528 and 220 on the tick after Mend.
+#[test]
+#[ignore = "pv3 RED: Guardian Greaves pass over an ally in a cyclone"]
+fn guardian_greaves_restore_an_ally_in_a_cyclone() {
+    let (s, _, ally) = beside_a_cycloned_ally("item_guardian_greaves");
+    s.observe(ally)
+        .hp
+        .assert_in(Interval::data("200 + 325 and regeneration", 525..=530));
+    s.observe(ally)
+        .mana
+        .assert_in(Interval::data("20 + 200 and regeneration", 220..=223));
+}
+
+/// Live: 20 mana in the cyclone, 170 after Replenish Mana.
+#[test]
+#[ignore = "pv3 RED: Arcane Boots pass over an ally in a cyclone"]
+fn arcane_boots_restore_mana_to_an_ally_in_a_cyclone() {
+    let (s, _, ally) = beside_a_cycloned_ally("item_arcane_boots");
+    s.observe(ally)
+        .mana
+        .assert_in(Interval::data("20 + 150 and regeneration", 170..=173));
+}
+
+/// Live: `modifier_item_crimson_guard_extra` runs its 7 s on the cycloned ally, who comes down with
+/// the guard still up.
+#[test]
+#[ignore = "pv3 RED: Crimson Guard passes over an ally in a cyclone"]
+fn crimson_guard_covers_an_ally_in_a_cyclone() {
+    let (s, _, ally) = beside_a_cycloned_ally("item_crimson_guard");
+    s.observe(ally)
+        .has_effect(EffectId::CRIMSON_GUARD_EXTRA)
+        .assert_true();
+}
+
+/// Live: the active of Drums of Endurance runs its 6 s on the cycloned ally.
+#[test]
+#[ignore = "pv3 RED: Drums of Endurance pass over an ally in a cyclone"]
+fn drums_of_endurance_haste_an_ally_in_a_cyclone() {
+    let (s, _, ally) = beside_a_cycloned_ally("item_ancient_janggo");
+    s.observe(ally)
+        .has_effect(EffectId::ANCIENT_JANGGO_ACTIVE)
+        .assert_true();
+}
+
+/// Whether the active `effect` of `item` lies on an allied lane creep, beside a hero who wears it.
+fn active_reaches_a_lane_creep(item: &str, effect: EffectId) -> dotaoss_testkit::Observed<bool> {
+    let (mut s, [holder, ally]) = arena([
+        Seat::rad(HeroId::LION).level(25).item(item),
+        Seat::rad(HeroId::SVEN).offset(250, 0),
+    ]);
+    let creep = s.spawn_demo_melee_creep(holder, Team::Radiant, arena_offset(0, 250));
+    s.advance(100.ms());
+    s.hero(holder).use_item(item).until_cast();
+    s.advance(100.ms());
+    s.observe(ally).has_effect(effect).assert_true();
+    s.observe(creep).has_effect(effect)
+}
+
+/// Live: heroes, their illusions and what a player controls got it. A lane creep and a siege engine
+/// that nobody controls stood beside them, wore the aura and got no active.
+#[test]
+#[ignore = "pv3 RED: the active of Drums of Endurance speeds lane creeps up"]
+fn drums_of_endurance_active_passes_over_lane_creeps() {
+    active_reaches_a_lane_creep("item_ancient_janggo", EffectId::ANCIENT_JANGGO_ACTIVE)
+        .assert_false();
+}
+
+/// Live: a lane creep and a siege engine in a player's hands got it, the same two without an owner
+/// did not.
+#[test]
+#[ignore = "pv3 RED: the active of Boots of Bearing speeds lane creeps up"]
+fn boots_of_bearing_active_passes_over_lane_creeps() {
+    active_reaches_a_lane_creep("item_boots_of_bearing", EffectId::BOOTS_OF_BEARING_ACTIVE)
+        .assert_false();
+}
+
+/// Live: of the auras on an ally in a cyclone Vladmir's and Assault Cuirass's are renewed, those of
+/// Mekansm, Pipe, Drums and Buckler lapse.
+#[test]
+#[ignore = "pv3 RED: the aura of Vladmir's Offering lapses on an ally in a cyclone"]
+fn vladmirs_aura_holds_an_ally_in_a_cyclone() {
+    let (mut s, [_, ally]) = arena([
+        Seat::rad(HeroId::LION).items(["item_vladmir", "item_assault"]),
+        Seat::rad(HeroId::SVEN).offset(250, 0).item("item_cyclone"),
+    ]);
+    s.advance(500.ms());
+    s.observe(ally)
+        .has_effect(EffectId::VLADMIR_AURA)
+        .assert_true();
+    s.hero(ally).use_item_on("item_cyclone", ally).until_cast();
+    s.advance(1.5.s());
+    s.observe(ally).has_effect(EffectId::CYCLONE).assert_true();
+    s.observe(ally)
+        .has_effect(EffectId::ASSAULT_POSITIVE_ARMOR)
+        .assert_true();
+    s.observe(ally)
+        .has_effect(EffectId::VLADMIR_AURA)
+        .assert_true();
 }

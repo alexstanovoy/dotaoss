@@ -6,6 +6,9 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{fx, grim_passive_vs};
+use dotaoss_scenarios::helpers::ab_key;
+use dotaoss_testkit::SeatHandle;
+use dotaoss_testkit::arena_offset;
 
 #[test]
 fn ink_swell_all_four_ranks_ms_tendrils_expiry_stun_and_talents() {
@@ -1046,4 +1049,44 @@ fn grimstroke_soulbind_leash_radius_widens_with_aoe_bonus() {
     s.hero(secondary).at(arena_east(350 + 820)).hold();
     s.advance(200.ms());
     s.observe(secondary).has_effect(Ef::SOULBIND).assert_true();
+}
+
+fn arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+/// Live: Meat Hook dealt the portrait 990 and dragged it along, and Mystic Flare burned it, where
+/// either destroys a common illusion. "Illusion is now a Strong Illusion".
+#[test]
+#[ignore = "pv3 RED: Dark Portrait is no strong illusion"]
+fn dark_portrait_survives_a_meat_hook() {
+    let (portrait, hook) = (
+        ab_key("grimstroke_dark_portrait"),
+        ab_key("pudge_meat_hook"),
+    );
+    let (mut s, [grimstroke, axe, pudge]) = arena([
+        Seat::rad(HeroId::GRIMSTROKE)
+            .offset(0, 300)
+            .level(25)
+            .scepter(),
+        Seat::dire(HeroId::AXE)
+            .east(400)
+            .level(25)
+            .item("item_heart"),
+        Seat::dire(HeroId::PUDGE)
+            .offset(900, 300)
+            .level(25)
+            .learn(hook, 4),
+    ]);
+    s.hero(grimstroke).cast_on(portrait, axe).until_cast();
+    s.advance(300.ms());
+    let illusion = s.illusions_of(grimstroke)[0];
+    s.hero(axe).at(arena_offset(0, 3000));
+    s.unit(illusion).at(arena_offset(500, 300)).hold();
+    s.advance(66.ms());
+    s.hero(pudge)
+        .cast_on(hook, arena_offset(500, 300))
+        .until_cast();
+    s.advance(1.s());
+    s.observe(illusion).alive.assert_true();
 }

@@ -7,6 +7,7 @@ use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot,
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{axe_passive_vs_sven, fx};
+use dotaoss_testkit::SeatHandle;
 
 #[test]
 fn culling_blade_rank_sweep_mana_cd_threshold_above_and_exact_execute() {
@@ -514,4 +515,38 @@ fn culling_blade_begins_from_further_off_a_target_who_runs_away() {
     s.observe(axe)
         .mana
         .assert_in(Interval::data("651 less Culling Blade's 150", 500..=505));
+}
+
+fn arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+/// "Now each hero kill made with Culling Blade provides a permanent stack, which provides 1/1.5/2
+/// armor depending on the current level of Culling Blade". Live every stack stays worth what the
+/// first one was: two at rank 1 and one at rank 3 came to 3 armor.
+#[test]
+#[ignore = "pv3 RED: a Culling Blade stack stays worth the rank it was won at"]
+fn culling_blade_stacks_are_worth_the_armor_of_its_present_rank() {
+    let (mut s, [axe, victim]) = arena([
+        Seat::rad(HeroId::AXE).level(20).learn(Ab::CULLING_BLADE, 1),
+        Seat::dire(HeroId::LINA).east(130),
+    ]);
+    let bare = s.observe(axe).armor.value();
+    s.hero(victim).set_vitals(Some(50), None);
+    s.hero(axe).cast_on(Ab::CULLING_BLADE, victim).until_cast();
+    s.advance(7.s());
+    assert_eq!(
+        s.observe(axe).armor.value() - bare,
+        dotaoss_proto::Fixed::from_int(1),
+        "control: one stack at rank 1"
+    );
+    for _ in 0..2 {
+        s.hero(axe).learn(Ab::CULLING_BLADE, 1);
+    }
+    s.advance(200.ms());
+    assert_eq!(
+        s.observe(axe).armor.value() - bare,
+        dotaoss_proto::Fixed::from_int(2),
+        "armor of one stack at rank 3"
+    );
 }

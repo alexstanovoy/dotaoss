@@ -785,3 +785,44 @@ fn dotaoss_bug_famango_accepts_an_explicit_self_target() {
     s.advance(166.ms());
     s.observe(axe).item("item_famango").has.assert_false();
 }
+
+/// "Lotuses can no longer be picked up by Meepo clones, Arc Warden's Tempest Double or Dazzle's
+/// Nothl Projection".
+#[test]
+#[ignore = "pv3 RED: a Tempest Double plucks Healing Lotuses"]
+fn tempest_double_does_not_pluck_a_healing_lotus() {
+    let pool = dotaoss_core::DOTA_LOTUS_POOLS[0];
+    let (mut s, [arc, _]) = TestServer::builder()
+        .map(dotaoss_core::DOTA_ID)
+        .no_creeps()
+        .rule(|rules| rules.objectives = ObjectiveSet::of(ObjectiveKind::LotusPools))
+        .seats([
+            Seat::rad(HeroId::ARC_WARDEN)
+                .level(18)
+                .learn(AbilityId::TEMPEST_DOUBLE, 3),
+            Seat::dire(HeroId::AXE),
+        ])
+        .build();
+    s.hero(arc).at(dotaoss_testkit::offset(pool, 0, 600));
+    s.set_game_time(179);
+    s.wait_for_game_clock(180, 3.s());
+    s.hero(arc)
+        .cast_on(
+            AbilityId::TEMPEST_DOUBLE,
+            dotaoss_testkit::offset(pool, 0, 500),
+        )
+        .until_cast();
+    let double = s.summoned(
+        arc,
+        AbilityId::TEMPEST_DOUBLE,
+        "npc_dota_hero_arc_warden",
+        0,
+    );
+    s.unit(double).at(dotaoss_testkit::offset(pool, 0, 150));
+    s.advance(4.s());
+    assert!(
+        !s.unit_view(double)
+            .has_item(dotaoss_proto::ItemId::HEALING_LOTUS),
+        "the double holds a Healing Lotus"
+    );
+}

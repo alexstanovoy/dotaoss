@@ -7,6 +7,7 @@ use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::abaddon_vs;
 use dotaoss_scenarios::helpers::fx;
+use dotaoss_testkit::arena_offset;
 
 #[test]
 fn curse_of_avernus_ranks_1_to_4_slow_dot_timeline_and_duration() {
@@ -370,4 +371,34 @@ fn curse_of_avernus_as_buff_requires_landed_hit_not_windrun_miss() {
     s.observe(ally)
         .has_effect(Ef::CURSE_OF_AVERNUS_BUFF)
         .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: allied creeps gain the Curse of Avernus attack speed"]
+fn curse_of_avernus_gives_no_attack_speed_to_an_allied_creep() {
+    let (mut s, [abaddon, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON)
+            .level(20)
+            .learn(Ab::CURSE_OF_AVERNUS, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN).level(25).east(120),
+    ])
+    .passive()
+    .build();
+    let creep = s.spawn_demo_melee_creep(abaddon, Team::Radiant, arena_offset(120, 120));
+    s.hero(abaddon)
+        .attack(foe)
+        .until_effect(foe, Ef::CURSE_OF_AVERNUS_DEBUFF)
+        .stop();
+    s.observe(abaddon)
+        .has_effect(Ef::CURSE_OF_AVERNUS_BUFF)
+        .assert_true();
+    s.unit(creep).attack(foe).until_hit_on(foe);
+    s.observe(foe)
+        .has_effect(Ef::CURSE_OF_AVERNUS_DEBUFF)
+        .assert_true();
+    s.observe(creep)
+        .has_effect(Ef::CURSE_OF_AVERNUS_BUFF)
+        .assert_false();
 }

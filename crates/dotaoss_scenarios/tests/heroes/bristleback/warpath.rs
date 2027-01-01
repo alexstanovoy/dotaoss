@@ -5,6 +5,7 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, item};
 
 use super::{bb_vs, face_permanently, fx};
+use dotaoss_proto::Fixed;
 
 #[test]
 fn warpath_rank_sweep_damage_ms_max_stacks_and_l25_talent() {
@@ -189,4 +190,37 @@ fn bristleback_kit_combo_goo_armor_amplifies_quill_and_prickly_stacking() {
             "Goo(-9 armor) * Quill(85) * Prickly(L25) * Kaya(8%)",
             143..=143,
         ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Bristleback's illusions gain no Warpath stacks"]
+fn warpath_stacks_grow_on_an_illusion_with_each_spell_of_bristleback() {
+    let (mut s, [bristleback, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::BRISTLEBACK)
+            .level(20)
+            .skills(&[(Ab::QUILL_SPRAY, 4), (Ab::WARPATH, 3)])
+            .item("item_manta"),
+        Seat::dire(HeroId::AXE).east(1500),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(bristleback).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    let image = s.illusion(bristleback, 0);
+    s.observe(image).attack_damage.assert_eq(122);
+    for _ in 0..3 {
+        s.hero(bristleback)
+            .refresh_hero(true, true)
+            .cast(Ab::QUILL_SPRAY)
+            .until_cast();
+        s.advance(100.ms());
+    }
+    // Control: three stacks of 20 on the hero himself.
+    s.observe(bristleback).attack_damage.assert_eq(182);
+    s.observe(image).attack_damage.assert_eq(182);
+    // 295 with Manta's 6 % and three stacks of 3 %.
+    s.observe(image)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(33_925, 100));
 }

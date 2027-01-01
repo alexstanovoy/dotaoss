@@ -9,6 +9,7 @@ use dotaoss_proto::{
     AbilityId, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId, Order,
     ReplayRecord, RulePreset, ServerMsg, StatusFlags, Target, Team, Vec2, WorldView,
 };
+use dotaoss_testkit::SeatHandle;
 use dotaoss_testkit::{ARENA_EAST, DurationExt, Seat, TestServer, arena_east, item, offset};
 
 const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
@@ -718,4 +719,60 @@ fn urn_of_shadows_and_essence_distiller_ignore_status_resistance() {
     s.observe(foe)
         .has_effect(EffectId::ESSENCE_DISTILLER_DAMAGE)
         .assert_true();
+}
+
+fn arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+fn charges_after_own_death(key: &str) -> u8 {
+    let (mut s, [holder, foe]) = arena([
+        Seat::rad(HeroId::LION).item(key),
+        Seat::dire(HeroId::SVEN).east(200),
+    ]);
+    assert_eq!(s.view(holder).item_charges(key), 0, "control: empty");
+    s.hero(foe).hit(holder, 100_000, DamageKind::Pure);
+    s.wait_death(holder);
+    s.advance(100.ms());
+    s.hero(holder).respawn();
+    s.advance(100.ms());
+    s.view(holder).item_charges(key)
+}
+
+/// Live: an empty Vessel held one charge after its owner's death, by an enemy, a neutral, an ally
+/// or himself, and a second one after the next. "Now always gains a charge when the owner dies".
+#[test]
+#[ignore = "pv3 RED: an empty Spirit Vessel gains two charges from its owner's death"]
+fn empty_spirit_vessel_gains_one_charge_from_its_owners_death() {
+    assert_eq!(charges_after_own_death("item_spirit_vessel"), 1);
+}
+
+/// Live: 0 to 1 by any killer, and none more while it holds one. "Gains one charge if the wearer
+/// dies with an empty Essence Distiller".
+#[test]
+#[ignore = "pv3 RED: an empty Essence Distiller gains nothing from its owner's death"]
+fn empty_essence_distiller_gains_a_charge_from_its_owners_death() {
+    assert_eq!(charges_after_own_death("item_essence_distiller"), 1);
+}
+
+/// Live: a Vessel, a Distiller and an Urn of three heroes went from 0 to 2 at the same death. Each
+/// tooltip keeps the charge to the closest item of its own kind.
+#[test]
+#[ignore = "pv3 RED: Spirit Vessel and Essence Distiller of two heroes contend for one charge"]
+fn spirit_vessel_and_essence_distiller_of_two_allies_both_gain_charges() {
+    let (mut s, [lion, lina, victim]) = arena([
+        Seat::rad(HeroId::LION).item("item_spirit_vessel"),
+        Seat::rad(HeroId::LINA)
+            .offset(0, 200)
+            .item("item_essence_distiller"),
+        Seat::dire(HeroId::SVEN).east(400),
+    ]);
+    s.hero(lion).hit(victim, 100_000, DamageKind::Pure);
+    s.wait_death(victim);
+    s.advance(100.ms());
+    let charges = [
+        s.view(lion).item_charges("item_spirit_vessel"),
+        s.view(lina).item_charges("item_essence_distiller"),
+    ];
+    assert_eq!(charges, [2, 2], "charges of the Vessel and the Distiller");
 }

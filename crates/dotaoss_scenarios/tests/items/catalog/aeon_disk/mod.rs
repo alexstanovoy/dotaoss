@@ -14,6 +14,7 @@ mod legacy_non_vscript;
 use dotaoss_core::NeutralKind;
 use dotaoss_proto::{AbilityId, DamageKind, EffectId as Ef, HeroId};
 use dotaoss_scenarios::Build as _;
+use dotaoss_testkit::SeatHandle;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 #[test]
@@ -356,4 +357,29 @@ fn aeon_disk_on_spirit_bear_triggers_combo_breaker() {
     s.hero(foe).hit(bear, 1200, DamageKind::Pure);
     s.advance(100.ms());
     s.observe(bear).has_effect(Ef::AEON_DISK_BUFF).assert_true();
+}
+
+/// A Necrophos whose aura reaches `foe_hero` once he is put beside it, and that foe.
+fn heartstopped(foe: Seat) -> (TestServer, [SeatHandle; 2]) {
+    TestServer::arena([
+        Seat::rad(HeroId::NECROPHOS)
+            .level(20)
+            .learn(AbilityId::HEARTSTOPPER_AURA, 4),
+        foe.east(1500).level(20),
+    ])
+    .passive()
+    .build()
+}
+
+/// Tooltip: when you take damage and your health falls below 70%, on player based damage.
+#[test]
+#[ignore = "pv3 RED: Heartstopper Aura never sets off an Aeon Disk"]
+fn heartstopper_aura_sets_off_an_aeon_disk() {
+    let (mut s, [necro, foe]) = heartstopped(Seat::dire(HeroId::AXE).item("item_aeon_disk"));
+    s.advance(7.s());
+    s.hero(foe).set_pools(71, 100);
+    s.observe(foe).has_effect(Ef::AEON_DISK_BUFF).assert_false();
+    s.hero(necro).at(arena_east(1200)).hold();
+    s.advance(3.s());
+    s.observe(foe).has_effect(Ef::AEON_DISK_BUFF).assert_true();
 }

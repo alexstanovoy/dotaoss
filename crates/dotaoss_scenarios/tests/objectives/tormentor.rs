@@ -19,6 +19,7 @@ use dotaoss_testkit::{
 };
 
 use dotaoss_scenarios::helpers::{is_lane_creep, pt};
+use dotaoss_testkit::UnitHandle;
 
 const ALL_SHARDED_GOLD: i32 = 415;
 const NW: Vec2 = TORMENTOR_NIGHT_CHASM;
@@ -1242,4 +1243,70 @@ fn tormentor_reflect_spares_spirit_bear_shares_damage_and_kills_isolated_non_her
             .any()
     });
     s.wait_for_unit_gone(fam, 1.s());
+}
+
+fn hero_beside_the_tormentor(hero: Seat) -> (TestServer, SeatHandle, UnitHandle) {
+    let (mut s, [hero, _]) = TestServer::builder()
+        .no_creeps()
+        .all_vision(true)
+        .with_spectator()
+        .rule(|rules| rules.runes = RuneSet::NONE)
+        .at_game_time(15 * 60 - 1)
+        .seats([hero, Seat::dire(HeroId::SVEN)])
+        .build();
+    s.advance(8.s());
+    s.hero(hero)
+        .at(dotaoss_testkit::east(TORMENTOR_NIGHT_CHASM, -150))
+        .hold();
+    s.advance(200.ms());
+    let tormentor = s
+        .view_of(hero)
+        .units
+        .iter()
+        .find(|unit| unit.kind == UnitKind::Tormentor)
+        .expect("the Tormentor stands in its night chasm")
+        .id;
+    let tormentor = s.unit_handle(hero, tormentor);
+    (s, hero, tormentor)
+}
+
+/// Live: Nightmare took 149 mana and slept the Tormentor for its 6 seconds, as it does any creep.
+#[test]
+#[ignore = "pv3 RED: Nightmare may not be aimed at the Tormentor"]
+fn nightmare_puts_the_tormentor_to_sleep() {
+    let (mut s, bane, tormentor) = hero_beside_the_tormentor(
+        Seat::rad(HeroId::BANE)
+            .level(20)
+            .learn(AbilityId::NIGHTMARE, 4),
+    );
+    s.hero(bane)
+        .try_cast_on(AbilityId::NIGHTMARE, tormentor)
+        .allow_rejected();
+    s.advance(1.s());
+    assert!(
+        s.unit_view(tormentor).has_effect(EffectId::BANE_NIGHTMARE),
+        "the Tormentor sleeps"
+    );
+}
+
+/// Live: the cast cost its mana and its 60 second cooldown, and Batrider wore the lasso while the
+/// Tormentor stayed where it was, unstunned and unhurt.
+#[test]
+#[ignore = "pv3 RED: Flaming Lasso thrown at the Tormentor is never cast"]
+fn flaming_lasso_is_spent_on_the_tormentor() {
+    let (mut s, batrider, tormentor) = hero_beside_the_tormentor(
+        Seat::rad(HeroId::BATRIDER)
+            .level(20)
+            .learn(AbilityId::FLAMING_LASSO, 3),
+    );
+    s.hero(batrider)
+        .try_cast_on(AbilityId::FLAMING_LASSO, tormentor)
+        .allow_rejected();
+    s.advance(1.s());
+    assert!(
+        s.view(batrider)
+            .ability_cooldown_remaining(AbilityId::FLAMING_LASSO)
+            > 50.s(),
+        "Flaming Lasso went on cooldown"
+    );
 }

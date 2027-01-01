@@ -11,6 +11,7 @@ use dotaoss_proto::{
     AbilityId, DamageKind, EffectId, EntityId, Fixed, HeroId, ItemId, ObjectiveKind, ObjectiveSet,
     Order, RejectReason, RulePreset, StatusFlags, Target, Team, UnitKind, Vec2,
 };
+use dotaoss_testkit::UnitHandle;
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, item, offset,
 };
@@ -880,4 +881,44 @@ fn dotaoss_bug_mjollnir_cannot_apply_static_charge_to_an_invulnerable_ally() {
         .item("item_mjollnir")
         .cooldown
         .assert_eq(0.s());
+}
+
+fn sven_beside_a_plague_ward(item: &'static str) -> (TestServer, SeatHandle, UnitHandle) {
+    let (mut s, [sven, venomancer]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).level(1).item(item),
+        Seat::dire(HeroId::VENOMANCER)
+            .level(20)
+            .east(600)
+            .learn(AbilityId::PLAGUE_WARD, 4),
+    ])
+    .passive()
+    .build();
+    s.hero(venomancer)
+        .cast_on(AbilityId::PLAGUE_WARD, arena_east(150))
+        .until_cast();
+    let ward = s.summoned(
+        venomancer,
+        AbilityId::PLAGUE_WARD,
+        "npc_dota_venomancer_plague_ward",
+        0,
+    );
+    s.unit(ward).hold().disarm_self(20.s());
+    s.hero(sven).attack(ward).until_hit_on(ward);
+    (s, sven, ward)
+}
+
+#[test]
+#[ignore = "pv3 RED: Eye of Skadi passes over a Plague Ward"]
+fn eye_of_skadi_chills_a_plague_ward() {
+    let (s, _, ward) = sven_beside_a_plague_ward("item_skadi");
+    s.observe(ward)
+        .has_effect(EffectId::SKADI_SLOW)
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Orb of Corrosion takes armor off a Plague Ward"]
+fn orb_of_corrosion_takes_no_armor_off_a_plague_ward() {
+    let (s, _, ward) = sven_beside_a_plague_ward("item_orb_of_corrosion");
+    s.observe(ward).armor.assert_eq(Fixed::ZERO);
 }

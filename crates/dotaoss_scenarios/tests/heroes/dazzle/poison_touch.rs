@@ -716,3 +716,63 @@ fn dazzle_poison_touch_cone_end_radius_widens_with_aoe_bonus() {
     s.advance(700.ms());
     s.observe(c_edge).has_effect(Ef::POISON_TOUCH).assert_true();
 }
+
+/// Dota's cone takes only the enemies its caster can see.
+#[test]
+#[ignore = "pv3 RED: Poison Touch finds an invisible hero in its cone"]
+fn poison_touch_passes_over_an_unseen_hero_in_its_cone() {
+    let (mut s, [dazzle, foe, unseen]) = TestServer::arena([
+        Seat::rad(HeroId::DAZZLE)
+            .level(10)
+            .learn(Ab::POISON_TOUCH, 4),
+        Seat::dire(HeroId::LINA).east(400).level(10),
+        Seat::dire(HeroId::SVEN)
+            .offset(400, 150)
+            .level(10)
+            .item("item_invis_sword"),
+    ])
+    .passive()
+    .build();
+    s.hero(unseen).use_item("item_invis_sword").until_cast();
+    s.advance(600.ms());
+    s.observe(unseen).invisible.assert_true();
+    s.hero(dazzle)
+        .cast_on(Ab::POISON_TOUCH, foe)
+        .until_effect(foe, Ef::POISON_TOUCH);
+    s.advance(200.ms());
+    s.observe(unseen)
+        .has_effect(Ef::POISON_TOUCH)
+        .assert_false();
+}
+
+/// Casting Poison Touch again on a poisoned hero keeps the slow that Dazzle's attacks have added.
+/// Dota even adds the slow of the cast to it: 22% and three attacks of 4% become 56%.
+#[test]
+#[ignore = "pv3 RED: a second Poison Touch takes back the slow that attacks have added"]
+fn poison_touch_cast_again_keeps_the_slow_that_attacks_added() {
+    let (mut s, [dazzle, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DAZZLE)
+            .level(20)
+            .learn(Ab::POISON_TOUCH, 4)
+            .item("item_refresher")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::CENTAUR).east(400).level(20).passive(),
+    ])
+    .build();
+    s.hero(dazzle)
+        .cast_on(Ab::POISON_TOUCH, foe)
+        .until_effect(foe, Ef::POISON_TOUCH);
+    for _ in 0..3 {
+        s.hero(dazzle).attack(foe).until_hit_on(foe);
+    }
+    s.hero(dazzle).stop();
+    let built_up = Interval::data("339 less 34%, the three attacks counted", fx(223)..=fx(224));
+    s.observe(foe).move_speed.assert_in(built_up);
+    s.hero(dazzle).use_item("item_refresher").until_cast();
+    s.hero(dazzle).cast_on(Ab::POISON_TOUCH, foe).until_cast();
+    s.advance(700.ms());
+    s.observe(foe)
+        .move_speed
+        .assert_in(Interval::data("no faster than before", fx(100)..=fx(224)));
+}

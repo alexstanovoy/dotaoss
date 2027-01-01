@@ -13,6 +13,8 @@ mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, HeroId};
 use dotaoss_scenarios::Build as _;
+use dotaoss_testkit::SeatHandle;
+use dotaoss_testkit::arena_offset;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 #[test]
@@ -354,4 +356,126 @@ fn magic_wand_and_stick_do_not_double_charge_across_slot_swaps() {
         .item("item_magic_stick")
         .charges
         .assert_in(Interval::data("Stick holds 0 or 1 charge", 0..=1));
+}
+
+const WAND: &str = "item_magic_wand";
+
+/// A hero with `skills` beside an enemy Pudge who holds an empty Magic Wand.
+fn beside_a_wand(hero: HeroId, skills: &[(Ab, u8)]) -> (TestServer, [SeatHandle; 2]) {
+    TestServer::arena([
+        Seat::rad(hero).level(20).skills(skills),
+        Seat::dire(HeroId::PUDGE).east(300).level(20).item(WAND),
+    ])
+    .no_auto_attack()
+    .build()
+}
+
+/// Dota: Quas, Wex, Exort and Invoke are no spells to a Magic Stick.
+#[test]
+#[ignore = "pv3 RED: Invoker's orbs and Invoke charge an enemy Magic Wand"]
+fn magic_wand_gains_nothing_from_invokers_orbs_and_invoke() {
+    let orbs = [(Ab::QUAS, 2), (Ab::WEX, 1), (Ab::EXORT, 1)];
+    let (mut s, [invoker, foe]) = beside_a_wand(HeroId::INVOKER, &orbs);
+    for orb in [Ab::QUAS, Ab::WEX, Ab::EXORT] {
+        s.hero(invoker).cast(orb).until_cast();
+        s.advance(100.ms());
+    }
+    s.observe(foe).item(WAND).charges.assert_eq(0);
+    s.hero(invoker).cast(Ab::INVOKE).until_cast();
+    s.advance(300.ms());
+    s.observe(foe).item(WAND).charges.assert_eq(0);
+}
+
+/// Dota: an orb attack cast by hand charges a Magic Stick no more than one on autocast.
+#[test]
+#[ignore = "pv3 RED: orb attacks cast by hand charge an enemy Magic Wand"]
+fn magic_wand_gains_nothing_from_an_orb_attack_cast_by_hand() {
+    for (hero, orb) in [
+        (HeroId::DROW_RANGER, "drow_ranger_frost_arrows"),
+        (HeroId::CLINKZ, "clinkz_searing_arrows"),
+        (HeroId::HUSKAR, "huskar_burning_spear"),
+        (HeroId::SILENCER, "silencer_glaives_of_wisdom"),
+        (HeroId::ENCHANTRESS, "enchantress_impetus"),
+        (HeroId::JAKIRO, "jakiro_liquid_fire"),
+        (HeroId::DOOM_BRINGER, "doom_bringer_infernal_blade"),
+        (HeroId::OMNIKNIGHT, "omniknight_hammer_of_purity"),
+        (HeroId::KUNKKA, "kunkka_tidebringer"),
+    ] {
+        let orb = Ab::from_key(orb).expect("a registered ability");
+        let (mut s, [archer, foe]) = beside_a_wand(hero, &[(orb, 1)]);
+        s.hero(archer).cast_on(orb, foe);
+        s.advance(1200.ms());
+        s.observe(foe).item(WAND).charges.assert_eq(0);
+    }
+}
+
+/// Dota: the second half of a two-part spell is no new cast: only the first charges a Magic Stick.
+#[test]
+#[ignore = "pv3 RED: Converge charges an enemy Magic Wand on top of Celestial Hammer"]
+fn magic_wand_gains_nothing_from_converge() {
+    let hammer = Ab::CELESTIAL_HAMMER;
+    let (mut s, [dawn, foe]) = beside_a_wand(HeroId::DAWNBREAKER, &[(hammer, 4)]);
+    s.hero(dawn)
+        .cast_on(hammer, arena_offset(0, 700))
+        .until_cast();
+    s.advance(500.ms());
+    s.observe(foe).item(WAND).charges.assert_eq(1);
+    s.hero(dawn).cast(Ab::CONVERGE).until_cast();
+    s.advance(300.ms());
+    s.observe(foe).item(WAND).charges.assert_eq(1);
+}
+
+/// Dota: throwing a brewed concoction and setting off a trap charge nothing: the brew and the
+/// trap have.
+#[test]
+#[ignore = "pv3 RED: the release of a two-part spell charges an enemy Magic Wand again"]
+fn magic_wand_gains_nothing_from_the_release_of_a_two_part_spell() {
+    let brew = Ab::UNSTABLE_CONCOCTION;
+    let (mut s, [alchemist, foe]) = beside_a_wand(HeroId::ALCHEMIST, &[(brew, 4)]);
+    s.hero(alchemist).cast(brew).until_cast();
+    s.advance(500.ms());
+    s.observe(foe).item(WAND).charges.assert_eq(1);
+    let throw = Ab::from_key("alchemist_unstable_concoction_throw").expect("registered");
+    s.hero(alchemist).cast_on(throw, foe).until_cast();
+    s.advance(300.ms());
+    s.observe(foe).item(WAND).charges.assert_eq(1);
+
+    let trap = Ab::from_key("templar_assassin_psionic_trap").expect("registered");
+    let (mut s, [lanaya, foe]) = beside_a_wand(HeroId::TEMPLAR_ASSASSIN, &[(trap, 1)]);
+    s.hero(lanaya).cast_on(trap, arena_east(200)).until_cast();
+    s.advance(300.ms());
+    s.observe(foe).item(WAND).charges.assert_eq(1);
+    let burst = Ab::from_key("templar_assassin_trap").expect("registered");
+    s.hero(lanaya).cast(burst).until_cast();
+    s.advance(300.ms());
+    s.observe(foe).item(WAND).charges.assert_eq(1);
+}
+
+/// Dota: laying a remnant, taking Mischief's guise and changing Kez's weapon charge no stick.
+#[test]
+#[ignore = "pv3 RED: remnants, Mischief and Switch Discipline charge an enemy Magic Wand"]
+fn magic_wand_gains_nothing_from_remnants_and_changes_of_guise() {
+    let at = arena_offset(100, 150);
+    let fire = Ab::from_key("ember_spirit_fire_remnant").expect("registered");
+    let (mut s, [ember, foe]) = beside_a_wand(HeroId::EMBER_SPIRIT, &[(fire, 1)]);
+    s.hero(ember).cast_on(fire, at).until_cast();
+    s.advance(300.ms());
+    s.observe(foe).item(WAND).charges.assert_eq(0);
+
+    let stone = Ab::from_key("earth_spirit_stone_caller").expect("registered");
+    let (mut s, [earth, foe]) = beside_a_wand(HeroId::EARTH_SPIRIT, &[]);
+    s.hero(earth).cast_on(stone, at).until_cast();
+    s.advance(300.ms());
+    s.observe(foe).item(WAND).charges.assert_eq(0);
+
+    for (hero, guise) in [
+        (HeroId::MONKEY_KING, "monkey_king_mischief"),
+        (HeroId::KEZ, "kez_switch_weapons"),
+    ] {
+        let guise = Ab::from_key(guise).expect("registered");
+        let (mut s, [caster, foe]) = beside_a_wand(hero, &[]);
+        s.hero(caster).cast(guise).until_cast();
+        s.advance(300.ms());
+        s.observe(foe).item(WAND).charges.assert_eq(0);
+    }
 }

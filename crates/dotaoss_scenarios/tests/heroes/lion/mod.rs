@@ -10,6 +10,8 @@ use dotaoss_proto::{
     AbilityId as Ab, CreepTier, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot,
     Team, UnitKind, Vec2,
 };
+use dotaoss_scenarios::helpers::ab_key;
+use dotaoss_testkit::SeatHandle;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
 const DIRE_FOUNTAIN: Vec2 = Vec2::from_ints(16368, 15808);
@@ -1385,4 +1387,28 @@ fn earth_spike_landing_separates_from_hero_underneath() {
         gap_walk >= 48.0,
         "Earth Spike landing after walking under victim must separate solid heroes (got {gap_walk:.1})"
     );
+}
+
+fn arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+/// Live: an illusion lived through the drain with all of its health; "No longer instantly kills
+/// enemy illusions".
+#[test]
+#[ignore = "pv3 RED: Mana Drain destroys illusions"]
+fn mana_drain_does_not_destroy_an_illusion() {
+    let drain = ab_key("lion_mana_drain");
+    let (mut s, [lion, foe]) = arena([
+        Seat::rad(HeroId::LION).level(20).learn(drain, 4),
+        Seat::dire(HeroId::AXE)
+            .east(2000)
+            .level(25)
+            .item("item_heart"),
+    ]);
+    let illusion = s.spawn_manta_illusions(foe)[0];
+    s.unit(illusion).at(arena_east(300)).hold();
+    s.hero(lion).cast_on(drain, illusion).until_cast();
+    s.advance(500.ms());
+    s.observe(illusion).alive.assert_true();
 }

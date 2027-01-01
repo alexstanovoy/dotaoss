@@ -5,6 +5,15 @@ use dotaoss_proto::{AbilitySlot, Order, OutgoingOrder, RejectReason, Target};
 use dotaoss_scenarios::helpers::prelude::*;
 
 use super::{me, persuade, pudge_at};
+use dotaoss_core::effect_def;
+use dotaoss_proto::AbilityId as Ab;
+use dotaoss_proto::HeroId as Hero;
+use dotaoss_proto::ItemId as Item;
+use dotaoss_scenarios::Build as _;
+use dotaoss_testkit::DurationExt;
+use dotaoss_testkit::Seat;
+use dotaoss_testkit::SeatHandle;
+use dotaoss_testkit::TestServer;
 
 #[test]
 fn persuaded_creep_shows_its_neutral_upgrade() {
@@ -206,4 +215,46 @@ fn penitence_reach_includes_an_aether_lens() {
     s.hero(chen).item("item_aether_lens");
     s.advance(100.ms());
     assert_eq!(s.view(chen).ability(Ab::PENITENCE).range(), Some(1000));
+}
+
+fn chen_against(foe: Seat, skills: &[(Ab, u8)], item: Item) -> (TestServer, [SeatHandle; 2]) {
+    TestServer::arena([
+        Seat::rad(Hero::CHEN)
+            .level(18)
+            .skills(skills)
+            .item(item)
+            .held()
+            .no_auto_attack(),
+        foe.held().no_auto_attack(),
+    ])
+    .build()
+}
+
+/// Bots and recordings know a buff by its name in Dota.
+#[test]
+#[ignore = "pv3 RED: Chen's buffs go by names Dota does not have"]
+fn chens_buffs_go_by_their_names_in_dota() {
+    let (mut s, [chen, _]) = chen_against(
+        Seat::dire(Hero::SVEN).east(1500),
+        &[(Ab::DIVINE_FAVOR, 4), (Ab::HAND_OF_GOD, 3)],
+        Item::HEART,
+    );
+    s.hero(chen).cast_on(Ab::DIVINE_FAVOR, chen).until_cast();
+    s.hero(chen).cast(Ab::HAND_OF_GOD).until_cast();
+    s.advance(100.ms());
+    let told: Vec<_> = s
+        .view(chen)
+        .effects
+        .iter()
+        .filter_map(|row| effect_def(row.id))
+        .map(|def| def.key)
+        .collect();
+
+    for name in [
+        "modifier_chen_divine_favor",
+        "modifier_chen_divine_favor_armor_buff",
+        "modifier_chen_hand_of_god_hot",
+    ] {
+        assert!(told.contains(&name), "no {name} on Chen among {told:?}");
+    }
 }

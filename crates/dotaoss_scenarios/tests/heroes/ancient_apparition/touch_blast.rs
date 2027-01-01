@@ -9,6 +9,9 @@ use dotaoss_proto::{
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::fx;
+use dotaoss_proto::Team;
+use dotaoss_testkit::SeatHandle;
+use dotaoss_testkit::arena_offset;
 
 #[test]
 fn chilling_touch_rank_sweep_mana_cd_damage_and_range() {
@@ -514,4 +517,54 @@ fn ice_blast_does_not_apply_frostbite_to_illusions() {
     s.observe_unit(path_illu)
         .has_effect(Ef::ICE_BLAST)
         .assert_false();
+}
+
+fn ice_blast_lands(s: &mut TestServer, apparition: SeatHandle, victim: SeatHandle) {
+    s.hero(apparition)
+        .cast_on(Ab::ICE_BLAST, arena_east(700))
+        .until_cast();
+    s.advance(500.ms());
+    s.hero(apparition)
+        .cast(Ab::ICE_BLAST_RELEASE)
+        .until_effect(victim, Ef::ICE_BLAST);
+    s.advance(1.s());
+}
+
+#[test]
+#[ignore = "pv3 RED: Ice Blast leaves its frostbite on creeps"]
+fn ice_blast_leaves_no_frostbite_on_a_creep() {
+    let (mut s, [apparition, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ANCIENT_APPARITION)
+            .level(20)
+            .learn(Ab::ICE_BLAST, 3),
+        Seat::dire(HeroId::AXE).level(20).east(700),
+    ])
+    .passive()
+    .build();
+    let creep = s.spawn_demo_melee_creep(apparition, Team::Dire, arena_offset(700, 120));
+    let mark = s.checkpoint();
+    ice_blast_lands(&mut s, apparition, foe);
+    s.observe_damage_since(mark, creep)
+        .by_ability(Ab::ICE_BLAST)
+        .assert_gt(0);
+    s.observe(creep).has_effect(Ef::ICE_BLAST).assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: health grows with its maximum under Ice Blast"]
+fn ice_blast_keeps_health_as_it_is_when_its_maximum_rises() {
+    let (mut s, [apparition, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ANCIENT_APPARITION)
+            .level(20)
+            .learn(Ab::ICE_BLAST, 1),
+        Seat::dire(HeroId::AXE).level(20).east(700),
+    ])
+    .passive()
+    .build();
+    ice_blast_lands(&mut s, apparition, foe);
+    s.set_hp(foe, 1000);
+    s.hero(foe).item("item_reaver");
+    s.advance(100.ms());
+    s.observe(foe).max_hp.assert_gt(2200);
+    s.observe(foe).hp.assert_le(1000);
 }

@@ -5,6 +5,7 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::ck_vs_pudge;
+use dotaoss_proto::Inflictor;
 
 #[test]
 fn chaos_strike_crit_lifesteal_vs_bkb_and_break_suppression() {
@@ -170,4 +171,50 @@ fn chaos_strike_illusions_inherit_crit_and_lifesteal() {
         "Phantasm illusion Chaos Strike lifesteal over 4s",
         140..=1100,
     ));
+}
+
+/// A creep-hero counts as a hero for lifesteal: the critical strike heals 60% of its damage, not
+/// the 36% of a creep.
+#[test]
+#[ignore = "pv3 RED: Chaos Strike steals off a Spirit Bear at the rate of a creep"]
+fn chaos_strike_steals_its_full_share_off_a_spirit_bear() {
+    let (mut s, [knight, druid]) = TestServer::arena([
+        Seat::rad(HeroId::CHAOS_KNIGHT)
+            .level(7)
+            .skills(&[(Ab::CHAOS_STRIKE, 4)])
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LONE_DRUID)
+            .east(700)
+            .level(18)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(130)).hold();
+    s.unit(bear).disarm_self(120.s());
+
+    let stolen = (0..40).find_map(|_| {
+        s.set_hp(knight, 300);
+        s.set_hp(bear, 1_500);
+        let mark = s.checkpoint();
+        s.hero(knight).attack(bear).until_hit_on(bear);
+        s.hero(knight).stop();
+        let healed = s.healed_on_by(knight, knight, Inflictor::Ability(Ab::CHAOS_STRIKE), mark);
+        let dealt = s
+            .observe_damage_since(mark, bear)
+            .by_attack()
+            .total()
+            .value();
+        (healed > 0).then_some((healed, dealt))
+    });
+    let (healed, dealt) = stolen.expect("a critical strike in 40 blows");
+    let share = healed * 100 / dealt;
+    assert!(
+        (58..=61).contains(&share),
+        "Chaos Strike healed {healed} of {dealt} dealt to a Spirit Bear: {share}%, not 60%"
+    );
 }

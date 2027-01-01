@@ -12,6 +12,7 @@ use dotaoss_testkit::{
 };
 
 use super::fx;
+use dotaoss_testkit::UnitHandle;
 
 #[test]
 fn starbreaker_ranks_damage_stun_self_stun_flags_l25r_cd_and_tp_cancel() {
@@ -649,4 +650,143 @@ fn starbreaker_shard_advances_forward_without_move_order() {
             fx(0)..=fx(40),
         ),
     );
+}
+
+/// Dota ends Starbreaker as its caster is hexed: the blows still to come are lost.
+#[test]
+#[ignore = "pv3 RED: Starbreaker goes on through a hex"]
+fn starbreaker_ends_when_dawnbreaker_is_hexed() {
+    let (mut s, [dawn, lion]) = TestServer::arena([
+        Seat::rad(HeroId::DAWNBREAKER)
+            .level(10)
+            .learn(Ab::STARBREAKER, 4),
+        Seat::dire(HeroId::LION)
+            .east(200)
+            .level(20)
+            .item("item_sheepstick"),
+    ])
+    .passive()
+    .build();
+    s.hero(dawn)
+        .cast_on(Ab::STARBREAKER, arena_east(200))
+        .until_cast();
+    s.hero(lion)
+        .use_item_on("item_sheepstick", dawn)
+        .until_cast();
+    s.observe(dawn).hexed.assert_true();
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.advance(1500.ms());
+    s.observe_damage_since(mark, lion)
+        .by_ability(Ab::STARBREAKER)
+        .assert_eq(0);
+    s.observe(lion).stunned.assert_false();
+}
+
+/// Calls Lone Druid's bear, disarmed, to `at`.
+fn bear_at(s: &mut TestServer, druid: SeatHandle, at: dotaoss_proto::Vec2) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).disarm_self(60.s());
+    s.unit(bear).at(at).hold();
+    bear
+}
+
+/// Dota takes the creeps' share off Luminosity's heal for creeps alone: a Spirit Bear mends her
+/// as a hero does, by half of the crit's 119 to 134 and not by three tenths of it.
+#[test]
+#[ignore = "pv3 RED: a Spirit Bear mends Dawnbreaker as little as a creep"]
+fn luminosity_heals_in_full_from_a_spirit_bear() {
+    let (mut s, [dawn, druid]) = TestServer::arena([
+        Seat::rad(HeroId::DAWNBREAKER)
+            .level(10)
+            .learn(Ab::LUMINOSITY, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LONE_DRUID).east(700).level(10).passive(),
+    ])
+    .night()
+    .build();
+    let bear = bear_at(&mut s, druid, arena_offset(0, 150));
+    for _ in 0..3 {
+        s.hero(dawn).attack(bear).until_hit_on(bear);
+    }
+    s.observe(dawn)
+        .has_effect(Ef::LUMINOSITY_BUFF)
+        .assert_true();
+    s.set_hp(dawn, 100);
+    s.hero(dawn).attack(bear).until_hit_on(bear);
+    s.hero(dawn).stop();
+    s.observe(dawn).hp.assert_in(Interval::data(
+        "100, half of 119 to 134 and up to 9 of regen",
+        159..=176,
+    ));
+}
+
+/// Tooltip: Cleave does not work with this ability.
+#[test]
+#[ignore = "pv3 RED: Starbreaker's blows cleave with a Battle Fury"]
+fn starbreaker_does_not_cleave_with_a_battle_fury() {
+    let (mut s, [dawn, foe, beside]) = TestServer::arena([
+        Seat::rad(HeroId::DAWNBREAKER)
+            .level(10)
+            .learn(Ab::STARBREAKER, 1)
+            .item("item_bfury"),
+        Seat::dire(HeroId::CENTAUR).east(200).level(30),
+        Seat::dire(HeroId::SVEN).offset(330, 60).level(30),
+    ])
+    .passive()
+    .build();
+    let mark = s.checkpoint();
+    s.hero(dawn)
+        .cast_on(Ab::STARBREAKER, arena_east(200))
+        .until_cast();
+    s.advance(1500.ms());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::STARBREAKER)
+        .assert_gt(0);
+    for victim in [foe, beside] {
+        s.observe_damage_since(mark, victim)
+            .by_item("item_bfury")
+            .assert_eq(0);
+    }
+}
+
+/// Luminosity mends a Spirit Bear near Dawnbreaker as it mends the heroes there: by half of what
+/// it heals her for. A lane creep beside them gets nothing.
+#[test]
+#[ignore = "pv3 RED: Luminosity passes an allied Spirit Bear by"]
+fn luminosity_heals_an_allied_spirit_bear() {
+    let (mut s, [dawn, druid, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DAWNBREAKER)
+            .level(10)
+            .learn(Ab::LUMINOSITY, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::LONE_DRUID)
+            .offset(0, 250)
+            .level(10)
+            .passive(),
+        Seat::dire(HeroId::CENTAUR).east(130).level(30).passive(),
+    ])
+    .night()
+    .build();
+    let bear = bear_at(&mut s, druid, arena_offset(-200, 150));
+    for _ in 0..3 {
+        s.hero(dawn).attack(foe).until_hit_on(foe);
+    }
+    s.hero(dawn).stop();
+    s.observe(dawn)
+        .has_effect(Ef::LUMINOSITY_BUFF)
+        .assert_true();
+    s.set_hp(bear, 100);
+    s.set_hp(druid, 100);
+    s.hero(dawn).attack(foe).until_hit_on(foe);
+    s.hero(dawn).stop();
+    s.observe(druid)
+        .hp
+        .assert_in(Interval::data("a hero beside her is healed", 125..=150));
+    s.observe(bear)
+        .hp
+        .assert_in(Interval::data("and so is the bear", 125..=150));
 }

@@ -411,3 +411,38 @@ fn surge_haste_speed_survives_lion_hex() {
     s.observe(d).hexed.assert_true();
     s.observe(d).move_speed.assert_eq(fx(550));
 }
+
+/// Debuff immunity holds off the slow of the trail that a surged unit leaves with the Shard: the
+/// immune hero in it keeps his pace, the one beside him does not.
+#[test]
+#[ignore = "pv3 RED: the trail of Surge slows a debuff-immune hero"]
+fn surge_trail_does_not_slow_a_debuff_immune_hero() {
+    let (mut s, [seer, immune, plain]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_SEER)
+            .level(10)
+            .learn(Ab::SURGE, 4)
+            .shard(),
+        Seat::dire(HeroId::AXE)
+            .offset(200, 60)
+            .level(10)
+            .item("item_black_king_bar"),
+        Seat::dire(HeroId::AXE).offset(350, -60).level(10),
+    ])
+    .no_auto_attack()
+    .build();
+    s.hero(immune).use_item("item_black_king_bar").until_cast();
+    let pace = s.view(immune).move_speed;
+    s.hero(seer)
+        .cast_on(Ab::SURGE, seer)
+        .until_effect(seer, Ef::DARK_SEER_SURGE)
+        .move_to(arena_east(600));
+    s.advance(2.s());
+    s.observe(plain)
+        .has_effect(Ef::DARK_SEER_SURGE_TRAIL)
+        .assert_true();
+    s.observe(plain)
+        .move_speed
+        .assert_in(Interval::data("slowed by 35%", fx(200)..=fx(210)));
+    s.observe(immune).debuff_immune.assert_true();
+    s.observe(immune).move_speed.assert_eq(pace);
+}

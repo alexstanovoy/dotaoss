@@ -8,6 +8,8 @@ use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot,
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{cm_passive_vs_sven, fx};
+use dotaoss_proto::UnitKind;
+use dotaoss_testkit::arena_offset;
 
 #[test]
 fn crystal_clone_hop_phased_channel_safe_tp_safe_shatter_expiry_gleipnir_and_unlearned_frostbite() {
@@ -399,4 +401,31 @@ fn crystal_clone_unlearned_frostbite_and_scepter_backpack_mid_ult() {
     s.hero(cm).backpack("item_ultimate_scepter", 0);
     s.advance(500.ms());
     s.observe(cm).has_effect(Ef::FREEZING_FIELD).assert_true();
+}
+
+/// The clone wears Crystal Maiden's own armor, 7.77 at level 18: 150 physical damage leaves it
+/// 48 of its 150 health.
+#[test]
+#[ignore = "pv3 RED: the Crystal Clone has no armor"]
+fn crystal_clone_wears_crystal_maidens_own_armor() {
+    let (mut s, [maiden, _]) = TestServer::arena([
+        Seat::rad(HeroId::CRYSTAL_MAIDEN)
+            .level(18)
+            .skills(&[(Ab::FROSTBITE, 4)])
+            .shard()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN).east(900).held().no_auto_attack(),
+    ])
+    .build();
+    let own = s.view(maiden).armor;
+    s.hero(maiden)
+        .cast_on(Ab::CRYSTAL_CLONE, arena_offset(0, 600))
+        .until_cast();
+    s.advance(500.ms());
+    let clone = s.require_unit(maiden, |unit| {
+        unit.kind == UnitKind::CreepMelee && unit.max_hp == 150
+    });
+
+    assert_eq!(s.unit_view(clone).armor, own, "armor of the Crystal Clone");
 }

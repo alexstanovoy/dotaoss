@@ -26,6 +26,7 @@
 //!   and is covered by `tests/ability_draft/`.
 
 use dotaoss_core::NeutralKind;
+use dotaoss_proto::UnitTemplateId;
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId as Hero, ItemId as Item, TalentSlot,
     Team, Vec2,
@@ -2025,4 +2026,52 @@ fn clinkz_burning_barrage_hits_through_windrun_100_pct_evasion() {
             "Burning Barrage hits through 100% Windrun evasion",
             120..=550,
         ));
+}
+
+fn clinkz_against_sven(skills: &[(Ab, u8)]) -> (TestServer, [SeatHandle; 2]) {
+    TestServer::arena([
+        Seat::rad(Hero::CLINKZ)
+            .level(18)
+            .skills(skills)
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::SVEN).east(1500).held().no_auto_attack(),
+    ])
+    .build()
+}
+
+/// "Invisibly until the moment he attacks or uses items": raising the army is neither.
+#[test]
+#[ignore = "pv3 RED: Burning Army ends Skeleton Walk"]
+fn burning_army_keeps_clinkz_in_skeleton_walk() {
+    let (mut s, [clinkz, _]) = clinkz_against_sven(&[(Ab::SKELETON_WALK, 3)]);
+    s.hero(clinkz).cast(Ab::SKELETON_WALK).until_cast();
+    s.advance(1.s());
+    s.hero(clinkz)
+        .cast_vector(Ab::BURNING_ARMY, arena_east(300), arena_east(900))
+        .until_cast();
+    s.advance(200.ms());
+
+    s.observe(clinkz)
+        .has_effect(Ef::CLINKZ_WIND_WALK)
+        .assert_true();
+}
+
+/// "Leaving Skeleton Walk creates Skeleton Archers", and live a death leaves it too.
+#[test]
+#[ignore = "pv3 RED: Clinkz dying in Skeleton Walk leaves no Skeleton Archers"]
+fn clinkz_dying_in_skeleton_walk_leaves_his_archers() {
+    let (mut s, [clinkz, _]) = clinkz_against_sven(&[(Ab::SKELETON_WALK, 3)]);
+    s.hero(clinkz).cast(Ab::SKELETON_WALK).until_cast();
+    s.advance(1.s());
+    s.kill_credited(clinkz, clinkz);
+    s.advance(300.ms());
+
+    let archers = s.find_units(clinkz, |unit| {
+        unit.hp > 0
+            && unit.template.and_then(UnitTemplateId::key)
+                == Some("npc_dota_clinkz_skeleton_archer")
+    });
+    assert_eq!(archers.len(), 4, "Skeleton Archers of a rank 3 walk");
 }

@@ -5,6 +5,9 @@ use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, StatusFlags
 use dotaoss_testkit::{DurationExt, Interval, arena_east};
 
 use super::{dp_passive_vs, dp_vs, fx};
+use dotaoss_scenarios::Build as _;
+use dotaoss_testkit::Seat;
+use dotaoss_testkit::TestServer;
 
 #[test]
 fn exorcism_all_three_ranks_mana_cooldown_and_cast_cancel() {
@@ -399,4 +402,36 @@ fn exorcism_refresher_recast_waits_for_first_swarm_spirits_to_return_before_heal
         "Recalled first-swarm spirits heal DP after the recast tick (+100ms to +3.1s: live ~220, dotaoss regen only ~45)",
         120..=420,
     ));
+}
+
+/// Dota's spirits bring back a quarter of what they strike for, not of what armor lets through:
+/// some 20 blows of 65 heal above 300, of which 20 points of armor would leave under 150.
+#[test]
+#[ignore = "pv3 RED: Exorcism heals by its damage past armor"]
+fn exorcism_heals_by_its_damage_before_armor() {
+    let (mut s, [prophet, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DEATH_PROPHET)
+            .level(20)
+            .learn(Ab::EXORCISM, 1),
+        Seat::dire(HeroId::CENTAUR)
+            .east(300)
+            .level(30)
+            .items(["item_heart", "item_shivas_guard"]),
+    ])
+    .passive()
+    .build();
+    let mark = s.checkpoint();
+    s.hero(prophet).cast(Ab::EXORCISM).until_cast();
+    s.advance(6.s());
+    s.hero(foe).at(arena_east(1400)).hold();
+    s.advance(500.ms());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::EXORCISM)
+        .assert_in(Interval::data("18 to 27 blows past the armor", 500..=800));
+    s.advance(32.s());
+    s.set_hp(prophet, 100);
+    s.advance(4.s());
+    s.observe(prophet)
+        .hp
+        .assert_in(Interval::data("100, its regen and the heal", 400..=600));
 }

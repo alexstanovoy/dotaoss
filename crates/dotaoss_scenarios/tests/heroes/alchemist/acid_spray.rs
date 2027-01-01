@@ -8,6 +8,9 @@ use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, StatusFlags
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{alch_vs_sven, fx};
+use dotaoss_proto::CreepTier;
+use dotaoss_proto::Team;
+use dotaoss_proto::UnitKind;
 
 #[test]
 fn acid_spray_ranks_1_to_4_mana_cd_armor_and_damage() {
@@ -475,4 +478,54 @@ fn acid_spray_out_of_mana_rejected() {
         .cooldown
         .assert_eq(Duration::ZERO);
     s.observe(foe).has_effect(Ef::ACID_SPRAY).assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Break on Alchemist stops the Corrosive Weaponry stacks of Acid Spray"]
+fn acid_spray_lays_corrosive_weaponry_while_alchemist_is_broken() {
+    let (mut s, [alchemist, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ALCHEMIST)
+            .level(20)
+            .skills(&[(Ab::ACID_SPRAY, 4), (Ab::CORROSIVE_WEAPONRY, 4)]),
+        Seat::dire(HeroId::SVEN).level(20).east(300),
+    ])
+    .passive()
+    .build();
+    s.break_passives(alchemist, 10.s());
+    s.advance(100.ms());
+    s.hero(alchemist)
+        .cast_on(Ab::ACID_SPRAY, arena_east(300))
+        .until_cast();
+    s.advance(500.ms());
+    s.observe(foe).has_effect(Ef::ACID_SPRAY).assert_true();
+    s.observe(foe)
+        .has_effect(Ef::CORROSIVE_WEAPONRY)
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: a hero's physical spells hurt siege creeps in full"]
+fn acid_spray_deals_a_siege_creep_half_of_its_damage() {
+    let (mut s, [alchemist, _]) = TestServer::arena([
+        Seat::rad(HeroId::ALCHEMIST)
+            .level(20)
+            .learn(Ab::ACID_SPRAY, 4),
+        Seat::dire(HeroId::AXE).level(20).east(1400),
+    ])
+    .passive()
+    .build();
+    let siege = s.spawn_demo_lane_creep(
+        alchemist,
+        Team::Dire,
+        UnitKind::CreepSiege,
+        CreepTier::Normal,
+        arena_east(400),
+    );
+    let mark = s.checkpoint();
+    s.hero(alchemist)
+        .cast_on(Ab::ACID_SPRAY, arena_east(400))
+        .until_cast();
+    s.advance(200.ms());
+    // The first pulse burns before any armor is taken, and a siege creep has none of its own.
+    s.observe_damage_since(mark, siege).assert_eq(20);
 }

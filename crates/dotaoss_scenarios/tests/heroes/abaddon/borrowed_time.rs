@@ -466,3 +466,51 @@ fn borrowed_time_auto_triggers_on_mist_coil_self_damage_below_400_hp() {
         .cooldown
         .assert_in(Interval::data("R3 Borrowed Time 65s CD", 64.s()..=65.s()));
 }
+
+#[test]
+#[ignore = "pv3 RED: Heartstopper Aura hurts through Borrowed Time"]
+fn borrowed_time_heals_from_heartstopper_aura() {
+    let (mut s, [abaddon, _]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON)
+            .level(20)
+            .learn(Ab::BORROWED_TIME, 3),
+        Seat::dire(HeroId::NECROPHOS)
+            .level(20)
+            .east(300)
+            .learn(Ab::HEARTSTOPPER_AURA, 4),
+    ])
+    .passive()
+    .build();
+    s.set_hp(abaddon, 1000);
+    s.hero(abaddon)
+        .cast(Ab::BORROWED_TIME)
+        .until_effect(abaddon, Ef::BORROWED_TIME);
+    let before = s.observe(abaddon).hp;
+    s.advance(1.s());
+    // His own regeneration alone is worth less than ten a second.
+    (s.observe(abaddon).hp - before).assert_gt(30);
+}
+
+#[test]
+#[ignore = "pv3 RED: a health cost hurts through Borrowed Time"]
+fn borrowed_time_heals_by_the_cost_of_soul_ring() {
+    let (mut s, [abaddon, _]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON)
+            .level(20)
+            .learn(Ab::BORROWED_TIME, 3)
+            .item("item_soul_ring"),
+        Seat::dire(HeroId::SVEN).level(20).east(900),
+    ])
+    .passive()
+    .build();
+    s.set_hp(abaddon, 1000);
+    s.hero(abaddon)
+        .cast(Ab::BORROWED_TIME)
+        .until_effect(abaddon, Ef::BORROWED_TIME);
+    s.hero(abaddon).use_item("item_soul_ring").until_cast();
+    s.advance(100.ms());
+    s.observe(abaddon).hp.assert_in(Interval::data(
+        "1000 and the 170 of Soul Ring, with a tick or more of regeneration",
+        1170..=1175,
+    ));
+}

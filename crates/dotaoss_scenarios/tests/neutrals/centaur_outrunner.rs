@@ -269,3 +269,45 @@ fn centaur_outrunner_cloak_aura_tells_its_magic_resist() {
         })
     );
 }
+
+/// The aura is worth 10% to a hero and 20% to a creep, and live a Familiar takes the creep's.
+#[test]
+#[ignore = "pv3 RED: Cloak Aura gives a Familiar the hero's share"]
+fn cloak_aura_gives_a_familiar_the_creeps_share() {
+    let (mut s, [visage, sven]) = TestServer::arena([
+        Seat::rad(HeroId::VISAGE)
+            .level(18)
+            .skills(&[(Ab::SUMMON_FAMILIARS, 1)])
+            .item(ItemId::HELM_OF_THE_DOMINATOR)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN).east(1500).held().no_auto_attack(),
+    ])
+    .build();
+    s.hero(visage).cast(Ab::SUMMON_FAMILIARS).until_cast();
+    let familiar = s.summoned(visage, Ab::SUMMON_FAMILIARS, "npc_dota_visage_familiar1", 0);
+    s.unit(familiar).hold();
+    let bare = s.checkpoint();
+    s.hero(sven).damage_on(familiar, 200, DamageKind::Magical);
+    let before = s.observe_damage_since(bare, familiar).total().value();
+
+    let courser = s.spawn_demo_neutral_at(
+        visage,
+        NeutralKind::CentaurOutrunner,
+        arena_offset(200, 100),
+    );
+    s.advance(100.ms());
+    s.hero(visage)
+        .use_item_on(ItemId::HELM_OF_THE_DOMINATOR, courser)
+        .until_cast();
+    s.advance(1.s());
+    let cloaked = s.checkpoint();
+    s.hero(sven).damage_on(familiar, 200, DamageKind::Magical);
+
+    s.observe_damage_since(cloaked, familiar)
+        .total()
+        .assert_in(Interval::data(
+            "four fifths of the blow without the aura",
+            before * 4 / 5 - 1..=before * 4 / 5 + 1,
+        ));
+}

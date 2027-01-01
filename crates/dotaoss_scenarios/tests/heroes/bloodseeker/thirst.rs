@@ -5,7 +5,13 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, offset};
 
 use super::bs_passive_vs_axe;
+use dotaoss_proto::DamageKind;
+use dotaoss_proto::Fixed;
 use dotaoss_scenarios::helpers::fx;
+use dotaoss_testkit::SeatHandle;
+use dotaoss_testkit::SeatSpec;
+use dotaoss_testkit::UnitHandle;
+use dotaoss_testkit::arena_east;
 
 #[test]
 fn thirst_rank_sweep_linear_scaling_and_multi_hero_stacking() {
@@ -257,4 +263,39 @@ fn morphling_clears_thirst_speed_and_vision_after_morph_replicate() {
     s.observe(axe)
         .has_effect(Ef::BLOODSEEKER_THIRST_VISION)
         .assert_false();
+}
+
+/// `hero` and an enemy Spirit Bear of 3020 health, 400 units east of him.
+fn hero_and_bear(hero: SeatSpec) -> (TestServer, SeatHandle, UnitHandle) {
+    let (mut s, [hero, druid]) =
+        TestServer::arena([hero, Seat::dire(HeroId::LONE_DRUID).east(1400).level(18)])
+            .passive()
+            .build();
+    s.hero(druid).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(400)).hold();
+    s.advance(300.ms());
+    s.observe(bear).max_hp.assert_eq(3020);
+    (s, hero, bear)
+}
+
+#[test]
+#[ignore = "pv3 RED: Thirst passes the wounds of a Spirit Bear by"]
+fn thirst_quickens_bloodseeker_for_the_wounds_of_a_spirit_bear() {
+    let (mut s, bloodseeker, bear) = hero_and_bear(
+        Seat::rad(HeroId::BLOODSEEKER)
+            .level(18)
+            .learn(Ab::THIRST, 4),
+    );
+    s.observe(bloodseeker)
+        .move_speed
+        .assert_eq(Fixed::from_int(290));
+    s.hero(bloodseeker).hit(bear, 2800, DamageKind::Pure);
+    s.advance(300.ms());
+    // All of its 36 %, for an enemy below a quarter of his health.
+    s.observe(bloodseeker)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(3944, 10));
 }

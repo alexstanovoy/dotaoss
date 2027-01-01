@@ -11,6 +11,9 @@ use dotaoss_testkit::{
 };
 
 use super::fx;
+use dotaoss_proto::Team;
+use dotaoss_testkit::SeatHandle;
+use dotaoss_testkit::UnitHandle;
 
 #[test]
 fn celestial_hammer_ranks_damage_return_converge_cap_root_burn_slow_and_talents() {
@@ -747,4 +750,64 @@ fn celestial_hammer_throw_range_scales_with_aether_lens() {
     s.observe_damage_since(m1, far_foe)
         .by_ability(Ab::CELESTIAL_HAMMER)
         .assert_eq(0);
+}
+
+/// Calls Lone Druid's bear, disarmed, to `at`.
+fn bear_at(s: &mut TestServer, druid: SeatHandle, at: dotaoss_proto::Vec2) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).disarm_self(60.s());
+    s.unit(bear).at(at).hold();
+    bear
+}
+
+/// Tooltip: each pulse heals allies. Dota heals every allied unit, two pulses of 95 in 0.7 s.
+#[test]
+#[ignore = "pv3 RED: Solar Guardian heals heroes alone"]
+fn solar_guardian_heals_allied_creeps_and_a_spirit_bear() {
+    let (mut s, [dawn, druid]) = TestServer::arena([
+        Seat::rad(HeroId::DAWNBREAKER)
+            .level(18)
+            .learn(Ab::SOLAR_GUARDIAN, 3),
+        Seat::rad(HeroId::LONE_DRUID).east(200).level(10),
+    ])
+    .passive()
+    .build();
+    let bear = bear_at(&mut s, druid, arena_offset(100, 150));
+    let creep = s.spawn_demo_melee_creep(dawn, Team::Radiant, arena_offset(100, -150));
+    s.unit(creep).hold();
+    s.set_hp(bear, 100);
+    s.set_hp(creep, 100);
+    s.hero(dawn)
+        .cast_on(Ab::SOLAR_GUARDIAN, arena_east(50))
+        .until_cast();
+    s.advance(700.ms());
+    s.observe(creep).hp.assert_eq(290);
+    s.observe(bear)
+        .hp
+        .assert_in(Interval::data("100 + 2 * 95 and its regen", 290..=300));
+}
+
+/// Dota's hammer flies on to where it was thrown though Dawnbreaker has died: 140 on Lina.
+#[test]
+#[ignore = "pv3 RED: Celestial Hammer vanishes as Dawnbreaker dies"]
+fn celestial_hammer_flies_on_after_dawnbreaker_dies() {
+    let (mut s, [dawn, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DAWNBREAKER)
+            .level(10)
+            .learn(Ab::CELESTIAL_HAMMER, 4),
+        Seat::dire(HeroId::LINA).east(1000).level(10),
+    ])
+    .passive()
+    .build();
+    let mark = s.checkpoint();
+    s.hero(dawn)
+        .cast_on(Ab::CELESTIAL_HAMMER, arena_east(1250))
+        .until_cast();
+    s.advance(100.ms());
+    s.hero(dawn).suicide();
+    s.advance(1.s());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::CELESTIAL_HAMMER)
+        .assert_in(Interval::data("140 on a level 10 Lina", 92..=96));
 }

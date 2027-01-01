@@ -5,6 +5,8 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{bm_passive_vs_axe, bm_vs_lion, fx};
+use dotaoss_testkit::SeatHandle;
+use dotaoss_testkit::arena_offset;
 
 #[test]
 fn beastmaster_l1_base_stats_and_growth_l10_l11_l20_l21_l30() {
@@ -466,4 +468,30 @@ fn inner_beast_aura_lingers_half_a_second_after_leaving_radius() {
     s.observe_unit(boar)
         .has_effect(Ef::INNER_BEAST)
         .assert_false();
+}
+
+fn arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+/// Live: with Beastmaster 5000 units away a boar beside an illusion of him kept Inner Beast, and
+/// lost it within half a second of the illusion's end.
+#[test]
+#[ignore = "pv3 RED: an illusion of Beastmaster carries no Inner Beast"]
+fn beastmaster_illusion_keeps_inner_beast_on_a_razorback_beside_it() {
+    let (mut s, [beastmaster, _]) = arena([
+        Seat::rad(HeroId::BEASTMASTER)
+            .level(20)
+            .learn(Ab::SUMMON_RAZORBACK, 4),
+        Seat::dire(HeroId::AXE).east(2400),
+    ]);
+    s.hero(beastmaster).cast(Ab::SUMMON_RAZORBACK).until_cast();
+    let boar = s.summons_of(beastmaster)[0];
+    s.unit(boar).hold();
+    let illusion = s.spawn_manta_illusions(beastmaster)[0];
+    s.unit(illusion).hold();
+    s.hero(beastmaster).at(arena_offset(0, 4000)).hold();
+    s.advance(1.5.s());
+    s.observe(illusion).alive.assert_true();
+    s.observe(boar).has_effect(Ef::INNER_BEAST).assert_true();
 }

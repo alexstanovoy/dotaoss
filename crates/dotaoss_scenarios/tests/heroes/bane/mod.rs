@@ -12,6 +12,7 @@ mod fiends_grip;
 mod legacy_non_vscript;
 mod nightmare;
 
+use dotaoss_proto::DamageKind;
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east};
@@ -251,6 +252,32 @@ fn ichor_of_nyctasha_is_not_breakable() {
     s.advance(100.ms());
     s.hero(foe).at(arena_east(450));
     s.advance(100.ms());
+    s.observe(foe)
+        .has_effect(Ef::BANE_ICHOR_DEBUFF)
+        .assert_true();
+}
+
+fn arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+/// Live: a hero whom an ally killed under Orchid of Bane came back with one Terror more, as under
+/// Enfeeble. "or they die under the effect of any debuff applied by Bane".
+#[test]
+#[ignore = "pv3 RED: debuffs of Bane's items do not count for a Terror"]
+fn death_by_an_ally_under_banes_orchid_leaves_a_terror() {
+    let (mut s, [bane, ally, foe]) = arena([
+        Seat::rad(HeroId::BANE).level(20).item("item_orchid"),
+        Seat::rad(HeroId::LINA).offset(0, 300).level(20),
+        Seat::dire(HeroId::AXE).east(300).level(20),
+    ]);
+    s.hero(bane).use_item_on("item_orchid", foe).until_cast();
+    s.advance(100.ms());
+    s.hero(ally).hit(foe, 100_000, DamageKind::Pure);
+    s.advance(100.ms());
+    assert!(!s.is_alive(foe), "control: Axe is dead");
+    s.hero(foe).respawn();
+    s.advance(200.ms());
     s.observe(foe)
         .has_effect(Ef::BANE_ICHOR_DEBUFF)
         .assert_true();

@@ -4,7 +4,13 @@ use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot,
 use dotaoss_testkit::{DurationExt, Interval, TestServer, arena_east, arena_offset};
 
 use super::{SPIDERLING_KEY, brood_passive_vs, brood_vs, spawn_single_spiderling};
+use dotaoss_proto::Inflictor;
+use dotaoss_proto::UnitTemplateId;
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::fx;
+use dotaoss_testkit::Seat;
+use dotaoss_testkit::SeatHandle;
+use dotaoss_testkit::UnitHandle;
 
 #[test]
 fn broodmother_spawn_spiderlings_rank_sweep_mana_cd_nuke_slow_and_l10_talent() {
@@ -411,4 +417,170 @@ fn broodmother_spiderling_poison_sting_is_not_breakable() {
     s.observe(foe)
         .has_effect(Ef::SPIDERLING_POISON_STING)
         .assert_true();
+}
+
+const SPIDERLING: &str = "npc_dota_broodmother_spiderling";
+
+fn spiderlings(s: &TestServer, brood: SeatHandle) -> usize {
+    s.find_units(brood, |unit| {
+        unit.hp > 0 && unit.template.and_then(UnitTemplateId::key) == Some(SPIDERLING)
+    })
+    .len()
+}
+
+/// Broodmother with rank 3 Spawn Spiderlings (6 a brood) against a held Axe `dx` units east.
+fn brood_against_axe(dx: i32, axe_item: Option<&str>) -> (TestServer, [SeatHandle; 2]) {
+    let mut axe = Seat::dire(HeroId::AXE).east(dx).held().no_auto_attack();
+    if let Some(item) = axe_item {
+        axe = axe.item(item);
+    }
+    TestServer::arena([
+        Seat::rad(HeroId::BROODMOTHER)
+            .level(18)
+            .skills(&[(Ab::SPAWN_SPIDERLINGS, 3)])
+            .held()
+            .no_auto_attack(),
+        axe,
+    ])
+    .build()
+}
+
+/// The two marks are two modifiers, and each hatches its own: 6 of Spawn Spiderlings and 1 of the
+/// Spiderling's bite.
+#[test]
+#[ignore = "pv3 RED: a Spiderling's own mark hatches nothing beside Spawn Spiderlings"]
+fn a_creep_under_both_spider_marks_hatches_the_brood_and_one_more() {
+    let (mut s, [brood, _]) = brood_against_axe(1500, None);
+    let first = s.spawn_demo_melee_creep(brood, Team::Dire, arena_east(200));
+    s.set_hp(first, 1);
+    s.unit(first).hold();
+    s.hero(brood)
+        .cast_on(Ab::SPAWN_SPIDERLINGS, first)
+        .until_cast();
+    s.wait_for_death(first, 2.s());
+    let spiders: Vec<_> = (0..6)
+        .map(|at| s.summoned(brood, Ab::SPAWN_SPIDERLINGS, SPIDERLING, at))
+        .collect();
+    for extra in &spiders[1..] {
+        s.hero(brood).destroy(*extra);
+    }
+
+    let marked = s.spawn_demo_melee_creep(brood, Team::Dire, arena_east(260));
+    s.set_hp(marked, 300);
+    s.unit(marked).hold();
+    s.unit(spiders[0]).attack(marked).until_hit_on(marked);
+    s.unit(spiders[0]).hold();
+    s.observe(marked)
+        .has_effect(Ef::SPAWN_SPIDERITE_DEBUFF)
+        .assert_true();
+    s.hero(brood)
+        .refresh_hero(true, true)
+        .cast_on(Ab::SPAWN_SPIDERLINGS, marked)
+        .until_cast();
+    s.wait_for_death(marked, 2.s());
+    s.advance(100.ms());
+
+    assert_eq!(
+        spiderlings(&s, brood),
+        1 + 6 + 1,
+        "spiderlings: the biter, the brood of 6, and 1 off the biter's mark"
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: a death into a reincarnation never reaches the Spiderling marks"]
+fn spawn_spiderlings_hatch_off_a_hero_who_dies_into_an_aegis() {
+    let (mut s, [brood, axe]) = brood_against_axe(500, Some("item_aegis"));
+    s.set_hp(axe, 100);
+    s.hero(brood)
+        .cast_on(Ab::SPAWN_SPIDERLINGS, axe)
+        .until_cast();
+    s.wait_for_death(axe, 2.s());
+    s.advance(100.ms());
+
+    assert_eq!(
+        spiderlings(&s, brood),
+        6,
+        "spiderlings off a marked hero who fell with an Aegis"
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: a death into a reincarnation never reaches Spider's Milk"]
+fn spiders_milk_is_drawn_off_a_hero_who_dies_into_an_aegis() {
+    let (mut s, [brood, axe]) = brood_against_axe(150, Some("item_aegis"));
+    s.set_hp(axe, 1);
+    s.hero(brood).attack(axe);
+    s.wait_for_death(axe, 3.s());
+    s.advance(100.ms());
+
+    s.observe(brood)
+        .has_effect(Ef::SPIDERS_MILK_HEAL)
+        .assert_true();
+}
+
+fn brood_beside_a_bear() -> (TestServer, [SeatHandle; 2], UnitHandle) {
+    let (mut s, [brood, druid]) = TestServer::arena([
+        Seat::rad(HeroId::BROODMOTHER)
+            .level(18)
+            .skills(&[(Ab::SPAWN_SPIDERLINGS, 3)])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LONE_DRUID)
+            .east(900)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(150)).hold();
+    s.unit(bear).disarm_self(60.s());
+    (s, [brood, druid], bear)
+}
+
+/// The bite stays 2 seconds on a hero and 6 on anything else, and live a Spirit Bear is a hero.
+#[test]
+#[ignore = "pv3 RED: a Spiderling's poison stays on a Spirit Bear as long as on a creep"]
+fn a_spiderlings_poison_leaves_a_spirit_bear_as_soon_as_a_hero() {
+    let (mut s, [brood, druid], bear) = brood_beside_a_bear();
+    let creep = s.spawn_demo_melee_creep(brood, Team::Dire, arena_offset(200, 200));
+    s.set_hp(creep, 1);
+    s.hero(brood)
+        .cast_on(Ab::SPAWN_SPIDERLINGS, creep)
+        .until_cast();
+    s.wait_for_death(creep, 2.s());
+    let spider = s.summoned(brood, Ab::SPAWN_SPIDERLINGS, SPIDERLING, 0);
+    s.unit(spider).attack(bear).until_hit_on(bear);
+    let on_the_bear = s
+        .unit_view(bear)
+        .effect_duration(Ef::SPIDERLING_POISON_STING);
+    s.hero(druid).at(arena_offset(150, -150)).hold();
+    s.unit(spider).attack(druid).until_hit_on(druid);
+    let on_the_druid = s.view(druid).effect_duration(Ef::SPIDERLING_POISON_STING);
+
+    assert_eq!(on_the_druid, Some(2.s()), "2 seconds on Lone Druid");
+    assert_eq!(on_the_bear, on_the_druid, "the bite on his Spirit Bear");
+}
+
+/// "Healing from creeps is reduced by 40%": a creep-hero is no creep, and its death heals her
+/// in full, 4.6% of its health at level 18 on each of 6 beats.
+#[test]
+#[ignore = "pv3 RED: Spider's Milk takes the creep's cut off a creep-hero"]
+fn spiders_milk_heals_in_full_off_a_spirit_bear() {
+    let (mut s, [brood, _], bear) = brood_beside_a_bear();
+    let health = s.unit_view(bear).max_hp;
+    s.set_hp(brood, 300);
+    s.set_hp(bear, 1);
+    let mark = s.checkpoint();
+    s.hero(brood).attack(bear);
+    s.wait_for_death(bear, 3.s());
+    s.advance(3500.ms());
+
+    let healed = s.healed_on_by(brood, brood, Inflictor::Ability(Ab::SPIDERS_MILK), mark);
+    let share = healed * 1000 / health;
+    assert!(
+        (270..=280).contains(&share),
+        "Spider's Milk healed {healed} off a Spirit Bear of {health} health, not 27.6%"
+    );
 }

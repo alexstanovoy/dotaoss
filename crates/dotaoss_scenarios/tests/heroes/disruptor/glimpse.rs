@@ -6,6 +6,8 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{disruptor_passive_vs_axe, disruptor_vs_axe, fx, use_bkb};
+use dotaoss_testkit::SeatHandle;
+use dotaoss_testkit::UnitHandle;
 
 #[test]
 fn disruptor_glimpse_all_ranks_mana_cd_range_and_distance_damage() {
@@ -416,5 +418,62 @@ fn disruptor_glimpse_preserves_pre_death_history_after_immediate_respawn() {
             "Post-respawn (<4s) Glimpse returns to pre-death origin on live",
             fx(0)..=fx(30),
         ),
+    );
+}
+
+/// Dota counts the distance as Glimpse is cast: where its target goes while the glimpse is
+/// under way changes nothing. 600 away at the cast is 210 of damage, 280 is the most.
+#[test]
+#[ignore = "pv3 RED: Glimpse counts the distance as it arrives"]
+fn glimpse_deals_damage_for_the_distance_at_the_cast() {
+    let (mut s, [disruptor, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DISRUPTOR).level(10).learn(Ab::GLIMPSE, 4),
+        Seat::dire(HeroId::LINA).east(-300).level(10),
+    ])
+    .passive()
+    .build();
+    s.advance(5.s());
+    s.hero(foe).at(arena_east(300)).hold();
+    s.advance(500.ms());
+    let mark = s.checkpoint();
+    s.hero(disruptor).cast_on(Ab::GLIMPSE, foe).until_cast();
+    s.hero(foe).at(arena_east(-250)).hold();
+    s.advance(2.s());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::GLIMPSE)
+        .assert_in(Interval::data(
+            "35% of 600 = 210 on a level 10 Lina",
+            139..=145,
+        ));
+}
+
+/// Calls Lone Druid's bear, disarmed, to `at`.
+fn bear_at(s: &mut TestServer, druid: SeatHandle, at: dotaoss_proto::Vec2) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).disarm_self(60.s());
+    s.unit(bear).at(at).hold();
+    bear
+}
+
+/// Dota remembers where a Spirit Bear was four seconds ago as it does a hero.
+#[test]
+#[ignore = "pv3 RED: Glimpse leaves a Spirit Bear where it stands"]
+fn glimpse_sends_a_spirit_bear_back() {
+    let (mut s, [disruptor, druid]) = TestServer::arena([
+        Seat::rad(HeroId::DISRUPTOR).level(10).learn(Ab::GLIMPSE, 4),
+        Seat::dire(HeroId::LONE_DRUID).east(900).level(10),
+    ])
+    .passive()
+    .build();
+    let bear = bear_at(&mut s, druid, arena_east(600));
+    s.advance(5.s());
+    s.unit(bear).at(arena_east(100)).hold();
+    s.advance(500.ms());
+    s.hero(disruptor).cast_on(Ab::GLIMPSE, bear).until_cast();
+    s.advance(2.s());
+    s.observe(bear).pos.assert_within(
+        arena_east(600),
+        Interval::data("back where it was", fx(0)..=fx(60)),
     );
 }

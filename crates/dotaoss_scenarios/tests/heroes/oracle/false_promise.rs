@@ -617,3 +617,28 @@ fn false_promise_euls_cyclone_defers_settlement_until_landing() {
     s.observe(ally).invulnerable.assert_false();
     s.observe(ally).alive.assert_false();
 }
+
+/// False Promise delays all damage its bearer takes, Heartstopper Aura's too.
+#[test]
+#[ignore = "pv3 RED: Heartstopper Aura wears a hero down through False Promise"]
+fn false_promise_delays_heartstopper_aura() {
+    let (mut s, [necro, foe, oracle]) = TestServer::arena([
+        Seat::rad(HeroId::NECROPHOS)
+            .level(20)
+            .learn(Ab::HEARTSTOPPER_AURA, 4),
+        Seat::dire(HeroId::AXE).east(1500).level(20),
+        Seat::dire(HeroId::ORACLE)
+            .east(1700)
+            .level(20)
+            .learn(Ab::FALSE_PROMISE, 3),
+    ])
+    .passive()
+    .build();
+    s.hero(oracle)
+        .cast_on(Ab::FALSE_PROMISE, foe)
+        .until_effect(foe, Ef::ORACLE_FALSE_PROMISE);
+    s.hero(necro).at(arena_east(1200)).hold();
+    s.hero(foe).set_vitals(Some(1000), None);
+    s.advance(3.s());
+    s.observe(foe).hp.assert_eq(1000);
+}

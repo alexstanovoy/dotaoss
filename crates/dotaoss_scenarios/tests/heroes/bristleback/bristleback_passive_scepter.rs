@@ -9,6 +9,8 @@ use dotaoss_testkit::{
 };
 
 use super::{face_permanently, fx};
+use dotaoss_proto::Fixed;
+use dotaoss_testkit::SeatHandle;
 
 #[test]
 fn bristleback_passive_rank_sweep_front_side_rear_and_l15_talent() {
@@ -758,4 +760,91 @@ fn bristleback_passive_ignores_rear_damage_absorbed_by_pipe_barrier() {
     s.observe_damage_since(m, lina)
         .by(Ab::QUILL_SPRAY)
         .assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Bristleback's Scepter barrage lets its quills out of a hexed Bristleback"]
+fn bristleback_barrage_lets_no_quills_out_while_he_is_hexed() {
+    let (mut s, [bristleback, lina]) = TestServer::arena([
+        Seat::rad(HeroId::BRISTLEBACK)
+            .level(20)
+            .skills(&[(Ab::QUILL_SPRAY, 4), (Ab::BRISTLEBACK, 4), (Ab::WARPATH, 3)])
+            .scepter(),
+        Seat::dire(HeroId::LINA)
+            .east(300)
+            .level(20)
+            .item("item_heart")
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.hero(bristleback).refresh_hero(true, true);
+    s.advance(200.ms());
+    s.observe(bristleback).attack_damage.assert_eq(112);
+    let cast = s.checkpoint();
+    s.hero(bristleback)
+        .cast_on(Ab::BRISTLEBACK, arena_east(300))
+        .until_cast();
+    // Two of the five sprays are out by now, 0.5 s and 0.9 s from the cast.
+    s.advance(1.1.s());
+    s.hero(bristleback).hex(3.s());
+    s.advance(2.s());
+    s.observe_damage_since(cast, lina)
+        .by_ability(Ab::QUILL_SPRAY)
+        .assert_eq(136);
+    // A stack of Warpath, 20 damage, for each spray.
+    s.observe(bristleback).attack_damage.assert_eq(152);
+}
+
+/// A Bristleback half a second into the barrage of his Scepter, with his back to Lina.
+fn bristleback_in_his_barrage() -> (TestServer, [SeatHandle; 2]) {
+    let (mut s, [bristleback, lina]) = TestServer::arena([
+        Seat::rad(HeroId::BRISTLEBACK)
+            .level(20)
+            .skills(&[
+                (Ab::VISCOUS_NASAL_GOO, 4),
+                (Ab::QUILL_SPRAY, 4),
+                (Ab::BRISTLEBACK, 4),
+            ])
+            .scepter()
+            .item("item_blink"),
+        Seat::dire(HeroId::LINA)
+            .east(300)
+            .level(20)
+            .item("item_heart")
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.hero(bristleback).refresh_hero(true, true);
+    s.advance(200.ms());
+    s.hero(bristleback)
+        .cast_on(Ab::BRISTLEBACK, arena_east(300))
+        .until_cast();
+    s.advance(600.ms());
+    (s, [bristleback, lina])
+}
+
+#[test]
+#[ignore = "pv3 RED: A blink to the side waits for the barrage to end"]
+fn bristleback_blinks_to_his_side_during_his_barrage() {
+    let (mut s, [bristleback, _lina]) = bristleback_in_his_barrage();
+    s.hero(bristleback)
+        .use_item_on("item_blink", arena_offset(0, 300));
+    s.advance(300.ms());
+    s.observe(bristleback).pos.assert_within(
+        arena_offset(0, 300),
+        Interval::data("where he blinked", Fixed::ZERO..=Fixed::from_int(5)),
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Nasal Goo at the enemy behind him waits for the barrage to end"]
+fn bristleback_spits_goo_at_the_enemy_behind_him_during_his_barrage() {
+    let (mut s, [bristleback, lina]) = bristleback_in_his_barrage();
+    s.hero(bristleback).cast_on(Ab::VISCOUS_NASAL_GOO, lina);
+    s.advance(800.ms());
+    s.observe(lina)
+        .has_effect(Ef::BRISTLEBACK_VISCOUS_NASAL_GOO)
+        .assert_true();
 }

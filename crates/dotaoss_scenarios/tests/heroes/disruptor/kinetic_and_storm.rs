@@ -9,6 +9,7 @@ use dotaoss_testkit::{
 };
 
 use super::{disruptor_passive_vs_axe, fx, use_bkb};
+use dotaoss_testkit::SeatHandle;
 
 #[test]
 fn disruptor_kinetic_field_all_ranks_mana_cd_formation_duration_l20r_and_gleipnir() {
@@ -570,5 +571,59 @@ fn disruptor_kinetic_field_stops_a_walker_at_its_rim() {
     s.observe(lina).pos.assert_within(
         arena_offset(400, -345),
         Interval::data("the rim", fx(0)..=fx(5)),
+    );
+}
+
+/// A Lina in the middle, at 800, of a Kinetic Field that has just formed, and an ally of its
+/// Disruptor.
+fn fenced_in(ally: Seat) -> (TestServer, [SeatHandle; 2]) {
+    let field = Ab::KINETIC_FIELD;
+    let (mut s, [disruptor, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DISRUPTOR)
+            .offset(0, 250)
+            .level(10)
+            .learn(field, 4),
+        ally,
+        Seat::dire(HeroId::LINA).east(800).level(10),
+    ])
+    .passive()
+    .build();
+    s.hero(disruptor)
+        .cast_on(field, arena_east(800))
+        .until_cast();
+    s.advance(1200.ms());
+    (s, [ally, foe])
+}
+
+/// Dota's field stops those who walk, leap or are pushed; Vacuum draws its victims through.
+#[test]
+#[ignore = "pv3 RED: a Kinetic Field holds its captive against Vacuum"]
+fn vacuum_draws_a_hero_out_of_a_kinetic_field() {
+    let seer = Seat::rad(HeroId::DARK_SEER).level(10).learn(Ab::VACUUM, 4);
+    let (mut s, [seer, foe]) = fenced_in(seer);
+    s.hero(seer)
+        .cast_on(Ab::VACUUM, arena_east(350))
+        .until_cast();
+    s.advance(800.ms());
+    s.observe(foe).pos.assert_within(
+        arena_east(350),
+        Interval::data("the middle of Vacuum", fx(0)..=fx(25)),
+    );
+}
+
+/// Dota's Meat Hook draws its catch out of a Kinetic Field to Pudge.
+#[test]
+#[ignore = "pv3 RED: a Kinetic Field holds its captive against Meat Hook"]
+fn meat_hook_draws_a_hero_out_of_a_kinetic_field() {
+    let pudge = Seat::rad(HeroId::PUDGE).level(10).learn(Ab::MEAT_HOOK, 4);
+    let (mut s, [pudge, foe]) = fenced_in(pudge);
+    s.hero(pudge)
+        .cast_on(Ab::MEAT_HOOK, arena_east(800))
+        .until_cast();
+    s.advance(1800.ms());
+    // The field's near rim is at 450.
+    s.observe(foe).pos.assert_within(
+        arena_east(0),
+        Interval::data("drawn past the rim", fx(0)..=fx(400)),
     );
 }

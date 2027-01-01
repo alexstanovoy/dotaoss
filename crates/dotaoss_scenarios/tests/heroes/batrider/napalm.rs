@@ -9,7 +9,9 @@ use dotaoss_proto::{
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{axe_l1_cloak_magic, axe_l1_magic, bat_passive_vs_axe, bat_vs_axe, land_one_hit};
+use dotaoss_proto::DamageKind;
 use dotaoss_scenarios::helpers::fx;
+use dotaoss_testkit::SeatHandle;
 
 #[test]
 fn sticky_napalm_rank_sweep_mana_cd_damage_and_slow() {
@@ -541,4 +543,85 @@ fn sticky_napalm_status_resistance_does_not_shorten_duration() {
     s.observe(axe).has_effect(Ef::STICKY_NAPALM).assert_true();
     s.advance(1.0.s());
     s.observe(axe).has_effect(Ef::STICKY_NAPALM).assert_false();
+}
+
+fn arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+/// How far from due east a hero faces, in whole degrees.
+fn degrees_from_east(s: &TestServer, seat: SeatHandle) -> u32 {
+    let brads = u32::from(s.view(seat).facing.brads);
+    (brads.min(65_536 - brads) * 360 + 32_768) / 65_536
+}
+
+/// Live: under Sticky Napalm of rank 4 Axe turned 11.5 degrees a tick, 21.6 without it. The 55%
+/// slow takes his turn rate from 0.6 to 0.27, and a rate of 0.27 turns 53% as far as 0.6 does.
+#[test]
+#[ignore = "pv3 RED: a turn rate slow cuts the degrees a unit turns, not its turn rate"]
+fn sticky_napalm_slows_the_turn_rate_before_the_turn_speed_curve() {
+    let (mut s, [bat, foe]) = arena([
+        Seat::rad(HeroId::BATRIDER)
+            .level(7)
+            .learn(Ab::STICKY_NAPALM, 4),
+        Seat::dire(HeroId::AXE).east(300).item("item_heart"),
+    ]);
+    // What he turns in three ticks, once he is under way.
+    let turned = |s: &mut TestServer| {
+        s.hero(foe).at(arena_east(300)).face_toward(arena_east(900));
+        s.advance(700.ms());
+        s.hero(foe).move_to(ARENA_WEST);
+        s.advance(67.ms());
+        let start = degrees_from_east(s, foe);
+        s.advance(100.ms());
+        degrees_from_east(s, foe) - start
+    };
+    // Control: three ticks at 21.6 degrees.
+    let bare = turned(&mut s);
+    assert!((64..=66).contains(&bare), "bare turn of {bare} degrees");
+    s.hero(bat)
+        .cast_on(Ab::STICKY_NAPALM, arena_east(300))
+        .until_effect(foe, Ef::STICKY_NAPALM);
+    let slowed = turned(&mut s);
+    assert!(
+        (33..=35).contains(&slowed),
+        "three ticks at 11.2 to 11.5 degrees, got {slowed}"
+    );
+}
+
+/// Live: Urn of Shadows, Spirit Vessel and the Essence Distiller made of it burn a coated Axe
+/// without waking Sticky Napalm; the tooltip names the first two.
+#[test]
+#[ignore = "pv3 RED: Sticky Napalm answers the damage of Essence Distiller"]
+fn sticky_napalm_ignores_essence_distiller() {
+    let (mut s, [batrider, foe, victim]) = arena([
+        Seat::rad(HeroId::BATRIDER)
+            .level(25)
+            .learn(Ab::STICKY_NAPALM, 4)
+            .item("item_essence_distiller"),
+        Seat::dire(HeroId::AXE)
+            .east(300)
+            .level(25)
+            .item("item_heart"),
+        Seat::dire(HeroId::SVEN).offset(-400, 400),
+    ]);
+    s.hero(victim).set_vitals(Some(10), None);
+    s.hero(batrider).hit(victim, 200, DamageKind::Pure);
+    s.wait_death(victim);
+    s.advance(100.ms());
+    s.hero(batrider)
+        .cast_on(Ab::STICKY_NAPALM, arena_east(300))
+        .until_cast();
+    s.advance(200.ms());
+    let mark = s.checkpoint();
+    s.hero(batrider)
+        .use_item_on("item_essence_distiller", foe)
+        .until_cast();
+    s.advance(2.5.s());
+    s.observe_damage_since(mark, foe)
+        .by_item("item_essence_distiller")
+        .assert_gt(0);
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::STICKY_NAPALM)
+        .assert_eq(0);
 }

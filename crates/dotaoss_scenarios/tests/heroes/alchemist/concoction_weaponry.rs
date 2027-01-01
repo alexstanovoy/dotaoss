@@ -900,3 +900,31 @@ fn unstable_concoction_five_second_brew_applies_six_corrosive_weaponry_stacks() 
         Fixed::from_ratio(239, 1)..=Fixed::from_ratio(240, 1),
     ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Status Resistance shortens Corrosive Weaponry"]
+fn corrosive_weaponry_lasts_its_four_seconds_through_status_resistance() {
+    let (mut s, [alchemist, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ALCHEMIST)
+            .level(20)
+            .learn(Ab::CORROSIVE_WEAPONRY, 4),
+        Seat::dire(HeroId::SVEN)
+            .level(20)
+            .east(120)
+            .item("item_sange_and_yasha"),
+    ])
+    .passive()
+    .build();
+    s.hero(alchemist)
+        .attack(foe)
+        .until_effect(foe, Ef::CORROSIVE_WEAPONRY)
+        .stop();
+    s.advance(3700.ms());
+    s.observe(foe)
+        .has_effect(Ef::CORROSIVE_WEAPONRY)
+        .assert_true();
+    s.advance(500.ms());
+    s.observe(foe)
+        .has_effect(Ef::CORROSIVE_WEAPONRY)
+        .assert_false();
+}

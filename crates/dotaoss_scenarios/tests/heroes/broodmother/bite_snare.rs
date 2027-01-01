@@ -585,3 +585,34 @@ fn sticky_snare_is_not_consumed_when_a_debuff_immune_hero_walks_across_it() {
     s.advance(1.5.s());
     s.observe(plain_foe).rooted.assert_true();
 }
+
+/// Live, the thread roots Lone Druid's Spirit Bear as it does a hero, and no other creep-hero.
+#[test]
+#[ignore = "pv3 RED: Spinner's Snare lets a Spirit Bear through"]
+fn spinners_snare_catches_a_spirit_bear() {
+    let (mut s, [brood, druid]) = TestServer::arena([
+        Seat::rad(HeroId::BROODMOTHER)
+            .level(18)
+            .skills(&[(Ab::SPIN_WEB, 1)])
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LONE_DRUID)
+            .east(700)
+            .level(18)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).hold();
+    s.hero(brood)
+        .cast_vector(Ab::STICKY_SNARE, arena_east(300), arena_offset(300, 180))
+        .until_cast();
+    s.advance(2300.ms());
+    s.unit(bear).at(arena_offset(300, 30)).hold();
+    s.advance(200.ms());
+
+    s.observe(bear).rooted.assert_true();
+}

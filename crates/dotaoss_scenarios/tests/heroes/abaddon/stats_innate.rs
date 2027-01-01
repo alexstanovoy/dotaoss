@@ -299,3 +299,27 @@ fn abaddon_withering_mist_manta_illusion_applies_debuff() {
     s.unit(ill).stop();
     s.observe(foe).has_effect(Ef::WITHERING_MIST).assert_true();
 }
+
+#[test]
+#[ignore = "pv3 RED: damage the Shard's Aphotic Shield sends back lays no Withering Mist"]
+fn aphotic_shield_shard_damage_lays_withering_mist() {
+    let (mut s, [abaddon, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON)
+            .level(20)
+            .learn(Ab::APHOTIC_SHIELD, 4)
+            .item("item_aghanims_shard"),
+        Seat::dire(HeroId::SVEN).level(20).east(300),
+    ])
+    .passive()
+    .build();
+    s.hero(abaddon)
+        .cast_on(Ab::APHOTIC_SHIELD, abaddon)
+        .until_effect(abaddon, Ef::APHOTIC_SHIELD);
+    let mark = s.checkpoint();
+    s.hit(foe, abaddon, 100, DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::APHOTIC_SHIELD)
+        .assert_gt(0);
+    s.observe(foe).has_effect(Ef::WITHERING_MIST).assert_true();
+}

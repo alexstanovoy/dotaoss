@@ -16,6 +16,8 @@ mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, DamageKind, EffectId as Ef, HeroId, Target};
 use dotaoss_scenarios::Build as _;
+use dotaoss_testkit::SeatHandle;
+use dotaoss_testkit::arena_offset;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 #[test]
@@ -413,4 +415,69 @@ fn spirit_vessel_ally_heal_persists_under_heartstopper_aura() {
     s.observe(ally)
         .has_effect(Ef::SPIRIT_VESSEL_HEAL)
         .assert_true();
+}
+
+fn arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+/// Two heroes side by side release an Urn and then a Vessel on the third: an ally or an enemy.
+fn souls_of_two_allies(on_ally: bool) -> (TestServer, [SeatHandle; 1]) {
+    let mut target = if on_ally {
+        Seat::rad(HeroId::AXE)
+    } else {
+        Seat::dire(HeroId::AXE)
+    };
+    target = target.east(350).level(25);
+    let (mut s, [first, second, target, victim]) = arena([
+        Seat::rad(HeroId::LION).item("item_urn_of_shadows"),
+        Seat::rad(HeroId::LINA)
+            .offset(0, 200)
+            .item("item_spirit_vessel"),
+        target,
+        Seat::dire(HeroId::SVEN).offset(400, 400),
+    ]);
+    for killer in [first, second] {
+        s.hero(victim).set_vitals(Some(10), None);
+        s.hero(killer).hit(victim, 200, DamageKind::Pure);
+        s.wait_death(victim);
+        s.advance(100.ms());
+        s.hero(victim).respawn();
+        s.hero(victim).at(arena_offset(400, 400));
+        s.advance(100.ms());
+    }
+    if on_ally {
+        s.hero(target).set_vitals(Some(500), None);
+    }
+    s.hero(first)
+        .use_item_on("item_urn_of_shadows", target)
+        .until_cast();
+    s.advance(100.ms());
+    s.hero(second)
+        .use_item_on("item_spirit_vessel", target)
+        .until_cast();
+    s.advance(200.ms());
+    (s, [target])
+}
+
+/// Live: the burn of Urn of Shadows ended as Spirit Vessel was released on the same victim, and an
+/// Urn released on one under the Vessel laid nothing.
+#[test]
+#[ignore = "pv3 RED: Urn of Shadows and Spirit Vessel burn the same victim at once"]
+fn spirit_vessel_takes_the_place_of_urn_of_shadows_on_a_victim() {
+    let (s, [foe]) = souls_of_two_allies(false);
+    s.observe(foe)
+        .has_effect(Ef::SPIRIT_VESSEL_DAMAGE)
+        .assert_true();
+    s.observe(foe).has_effect(Ef::URN_DAMAGE).assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Urn of Shadows and Spirit Vessel heal the same ally at once"]
+fn spirit_vessel_takes_the_place_of_urn_of_shadows_on_an_ally() {
+    let (s, [ally]) = souls_of_two_allies(true);
+    s.observe(ally)
+        .has_effect(Ef::SPIRIT_VESSEL_HEAL)
+        .assert_true();
+    s.observe(ally).has_effect(Ef::URN_HEAL).assert_false();
 }

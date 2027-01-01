@@ -13,6 +13,7 @@ use dotaoss_testkit::{
 };
 
 use super::{MEEPO_CLONE_KEY, fx, meepo_vs};
+use dotaoss_core::ITEM_DEBUFF_IMMUNITY_EFFECT;
 
 #[test]
 fn meepo_divided_we_stand_clones_apportionment_shared_cd_and_moon_shard() {
@@ -907,4 +908,137 @@ fn meepo_shard_fling_shared_hits_round_to_whole_points() {
     s.advance(67.ms());
     s.observe(meepo).alive.assert_false();
     s.observe(c0).alive.assert_false();
+}
+
+fn arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+/// Meepo with `item` and his one clone, which stands 2600 units west of him, a Zeus 300 units from
+/// the clone and an ally of Meepo beside Zeus.
+fn meepo_and_his_far_clone(item: &str) -> (TestServer, [SeatHandle; 3], UnitHandle) {
+    let (mut s, seats) = arena([
+        Seat::rad(HeroId::MEEPO)
+            .level(12)
+            .learn(Ab::DIVIDED_WE_STAND, 1)
+            .item(item),
+        Seat::dire(HeroId::ZEUS)
+            .east(-2300)
+            .level(12)
+            .learn(Ab::ARC_LIGHTNING, 4),
+        Seat::rad(HeroId::LINA).offset(-2300, 500),
+    ]);
+    let clone = s.summoned(seats[0], Ab::DIVIDED_WE_STAND, "npc_dota_hero_meepo", 0);
+    s.unit(clone).at(arena_east(-2600)).hold();
+    s.advance(200.ms());
+    (s, seats, clone)
+}
+
+/// Live: the Armlet pressed on one body went on, and off again, on every body, whether it was Meepo
+/// or a clone who pressed it; Radiance too.
+#[test]
+#[ignore = "pv3 RED: a clone switches its own copy of the Armlet alone"]
+fn armlet_pressed_by_a_meepo_clone_goes_on_for_meepo_too() {
+    let (mut s, [meepo, ..], clone) = meepo_and_his_far_clone("item_armlet");
+    s.unit(clone).use_item("item_armlet");
+    s.advance(1.s());
+    assert!(
+        s.unit_view(clone).has_effect(Ef::UNHOLY_STRENGTH),
+        "control: the clone wears it"
+    );
+    assert!(
+        s.view(meepo).has_effect(Ef::UNHOLY_STRENGTH),
+        "Meepo wears Unholy Strength as his clone does"
+    );
+}
+
+/// Live: of seven presses by two clones and Meepo each moved the Treads of all three.
+#[test]
+#[ignore = "pv3 RED: a clone turns its own copy of Power Treads alone"]
+fn power_treads_pressed_by_a_meepo_clone_turn_on_every_body() {
+    let (mut s, [meepo, ..], clone) = meepo_and_his_far_clone("item_power_treads");
+    let strength = s.view(meepo).attributes.strength;
+    s.unit(clone).use_item("item_power_treads");
+    s.advance(500.ms());
+    assert_eq!(
+        (strength - s.view(meepo).attributes.strength).to_int(),
+        10,
+        "the strength of Power Treads is gone from Meepo"
+    );
+}
+
+/// Live: three spells beside a far clone gave its wand three charges and those of Meepo and two
+/// more clones none; two beside those three gave each of them two and the far one none.
+#[test]
+#[ignore = "pv3 RED: a clone shows the charges of Meepo's Magic Wand and never gains its own"]
+fn magic_wand_of_a_meepo_clone_counts_the_spells_beside_the_clone() {
+    let (mut s, [_, zeus, lina], clone) = meepo_and_his_far_clone("item_magic_wand");
+    for _ in 0..3 {
+        s.hero(zeus)
+            .refresh_hero(true, true)
+            .cast_on(Ab::ARC_LIGHTNING, lina)
+            .until_cast();
+        s.advance(500.ms());
+    }
+    assert_eq!(s.unit_view(clone).item_charges("item_magic_wand"), 3);
+}
+
+/// Live: an enemy who died 300 units from a clone and 2300 from Meepo left no charge in Urn of
+/// Shadows, Spirit Vessel or Essence Distiller; one who died beside Meepo left two with him.
+#[test]
+#[ignore = "pv3 RED: a clone of Meepo gathers souls for him"]
+fn death_beside_a_meepo_clone_alone_leaves_no_soul() {
+    let (mut s, [meepo, zeus, _], clone) = meepo_and_his_far_clone("item_urn_of_shadows");
+    s.unit(clone).hit(zeus, 50_000, DamageKind::Pure);
+    s.advance(500.ms());
+    assert!(
+        s.try_view(zeus).is_none_or(|zeus| zeus.hp == 0),
+        "control: Zeus died"
+    );
+    assert_eq!(s.view(meepo).item_charges("item_urn_of_shadows"), 0);
+}
+
+/// Meepo and his clone use Black King Bar one after the other, the first use run out and the item
+/// ready again: how long the second use will hold.
+fn second_black_king_bar(clone_first: bool) -> Duration {
+    const BAR: &str = "item_black_king_bar";
+    let (mut s, [meepo, ..], clone) = meepo_and_his_far_clone(BAR);
+    if clone_first {
+        s.unit(clone).use_item(BAR);
+    } else {
+        s.hero(meepo).use_item(BAR).until_cast();
+    }
+    s.advance(10.s());
+    s.hero(meepo).refresh_hero(true, true);
+    s.advance(100.ms());
+    if clone_first {
+        s.hero(meepo).use_item(BAR).until_cast();
+    } else {
+        s.unit(clone).use_item(BAR);
+    }
+    s.advance(100.ms());
+    let left = if clone_first {
+        s.view(meepo).effect_remaining(ITEM_DEBUFF_IMMUNITY_EFFECT)
+    } else {
+        s.unit_view(clone)
+            .effect_remaining(ITEM_DEBUFF_IMMUNITY_EFFECT)
+    };
+    left.expect("the second body is debuff immune")
+}
+
+/// Live: Meepo's first Black King Bar lasted 9 seconds and the clone's after it 8. All bodies show
+/// one level of the item, and it is the level that the seconds come from.
+#[test]
+#[ignore = "pv3 RED: a clone's Black King Bar lasts as long as an unused one every time"]
+fn black_king_bar_of_a_meepo_clone_is_worn_by_the_use_of_meepo() {
+    let left = second_black_king_bar(false);
+    assert!(left <= 8.s(), "{left:?} of the clone's immunity are left");
+}
+
+/// Live: the clone's first Black King Bar lasted 9 seconds and Meepo's after it 8.
+#[test]
+#[ignore = "pv3 RED: a clone's use of Black King Bar does not wear the item"]
+fn black_king_bar_of_meepo_is_worn_by_the_use_of_a_clone() {
+    let left = second_black_king_bar(true);
+    assert!(left <= 8.s(), "{left:?} of Meepo's immunity are left");
 }

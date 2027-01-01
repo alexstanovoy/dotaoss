@@ -13,6 +13,7 @@ use dotaoss_testkit::{
     arena_offset, offset,
 };
 
+use dotaoss_proto::UnitTemplateId;
 use dotaoss_scenarios::helpers::{arena_facing, arena_passive, fx};
 
 fn me() -> Seat {
@@ -2310,3 +2311,212 @@ fn chen_penitence_attack_speed_buff_waits_for_attack_windup_while_chasing() {
 
 mod dotaoss_only;
 mod legacy_non_vscript;
+
+fn chen_against(foe: Seat, skills: &[(Ab, u8)], item: Item) -> (TestServer, [SeatHandle; 2]) {
+    TestServer::arena([
+        Seat::rad(Hero::CHEN)
+            .level(18)
+            .skills(skills)
+            .item(item)
+            .held()
+            .no_auto_attack(),
+        foe.held().no_auto_attack(),
+    ])
+    .build()
+}
+
+/// "Heals all allied heroes on the map as well as all units under Chen's control": his own
+/// illusions are such units, an ally's are not.
+#[test]
+#[ignore = "pv3 RED: Hand of God passes over Chen's own illusions"]
+fn hand_of_god_heals_chens_own_illusions() {
+    let (mut s, [chen, _]) = chen_against(
+        Seat::dire(Hero::SVEN).east(1500),
+        &[(Ab::HAND_OF_GOD, 3)],
+        Item::MANTA,
+    );
+    s.hero(chen).use_item(Item::MANTA).until_cast();
+    s.advance(300.ms());
+    let image = s.illusion(chen, 0);
+    s.unit(image).hold();
+    s.set_hp(image, 100);
+    s.hero(chen).cast(Ab::HAND_OF_GOD).until_cast();
+    s.advance(100.ms());
+
+    s.observe(image).hp.assert_in(Interval::data(
+        "100 + the 400 of rank 3 + a few ticks of regeneration",
+        500..=508,
+    ));
+}
+
+/// The first living Dire unit made from `key`, as `viewer` sees it.
+fn foe_from(s: &TestServer, viewer: SeatHandle, key: &str) -> UnitHandle {
+    s.find_units(viewer, |unit| {
+        unit.team == Team::Dire
+            && unit.hp > 0
+            && unit.template.and_then(UnitTemplateId::key) == Some(key)
+    })[0]
+}
+
+/// `npc_dota_unit_undying_zombie` cannot be dominated (`CanBeDominated` 0).
+#[test]
+#[ignore = "pv3 RED: whether a unit can be dominated is not asked"]
+fn holy_persuasion_refuses_a_tombstone_zombie() {
+    let (mut s, [chen, undying]) = chen_against(
+        Seat::dire(Hero::UNDYING)
+            .east(450)
+            .level(18)
+            .skills(&[(Ab::TOMBSTONE, 4)]),
+        &[(Ab::HOLY_PERSUASION, 4)],
+        Item::HEART,
+    );
+    s.hero(undying)
+        .cast_on(Ab::TOMBSTONE, arena_offset(500, 100))
+        .until_cast();
+    s.advance(600.ms());
+    let zombie = foe_from(&s, chen, "npc_dota_unit_undying_zombie");
+    s.hero(chen)
+        .try_cast_on(Ab::HOLY_PERSUASION, zombie)
+        .allow_rejected();
+    s.advance(1.5.s());
+
+    s.observe(chen)
+        .ability(Ab::HOLY_PERSUASION)
+        .cooldown
+        .assert_eq(0.s());
+}
+
+/// `npc_dota_necronomicon_warrior_3` takes the same refusal from `npc_dota_necronomicon_warrior_1`.
+#[test]
+#[ignore = "pv3 RED: whether a unit can be dominated is not asked"]
+fn helm_of_the_dominator_refuses_a_book_of_the_dead_warrior() {
+    let (mut s, [chen, sven]) = chen_against(
+        Seat::dire(Hero::SVEN)
+            .east(500)
+            .neutral(4, "item_demonicon", None),
+        &[],
+        Item::HELM_OF_THE_DOMINATOR,
+    );
+    s.hero(sven).use_neutral().until_cast();
+    s.advance(200.ms());
+    let warrior = foe_from(&s, chen, "npc_dota_necronomicon_warrior_3");
+    s.hero(chen)
+        .try_use_item_on(Item::HELM_OF_THE_DOMINATOR, warrior)
+        .allow_rejected();
+    s.advance(900.ms());
+
+    s.observe(chen)
+        .item(Item::HELM_OF_THE_DOMINATOR)
+        .cooldown
+        .assert_eq(0.s());
+}
+
+/// Unsummoning a convert kills it: the Mud Golem splits into its two Shard Golems, Chen's now.
+#[test]
+#[ignore = "pv3 RED: an unsummoned convert vanishes without dying"]
+fn a_mud_golem_chen_unsummons_splits_into_shards() {
+    let (mut s, [chen, _]) = chen_against(
+        Seat::dire(Hero::SVEN).east(1500),
+        &[(Ab::HOLY_PERSUASION, 4)],
+        Item::HEART,
+    );
+    let golem = s.spawn_demo_neutral_at(chen, NeutralKind::MudGolem, arena_offset(250, 0));
+    s.advance(100.ms());
+    s.hero(chen)
+        .cast_on(Ab::HOLY_PERSUASION, golem)
+        .until_cast();
+    s.unit(golem).hold();
+    s.advance(4.s());
+    s.hero(chen)
+        .refresh_hero(true, true)
+        .cast_on(Ab::HOLY_PERSUASION, golem)
+        .until_cast();
+    s.advance(200.ms());
+
+    let shards = s.find_units(chen, |unit| {
+        unit.hp > 0
+            && unit.team == Team::Radiant
+            && unit.neutral_creep == Some(NeutralKind::MudGolemSplit.id())
+    });
+    assert_eq!(shards.len(), 2, "Shard Golems of an unsummoned Mud Golem");
+}
+
+/// A Centaur Conqueror's bounty is 49 to 54 gold, rolled for a persuasion as for a kill.
+#[test]
+#[ignore = "pv3 RED: Holy Persuasion always pays the greatest bounty"]
+fn holy_persuasion_pays_a_rolled_bounty() {
+    let (mut s, [chen, _]) = chen_against(
+        Seat::dire(Hero::SVEN).east(1500),
+        &[(Ab::HOLY_PERSUASION, 4)],
+        Item::HEART,
+    );
+    let paid: Vec<i32> = (0..12)
+        .map(|_| {
+            let khan =
+                s.spawn_demo_neutral_at(chen, NeutralKind::CentaurKhan, arena_offset(250, 0));
+            s.advance(100.ms());
+            let before = s.player(chen).gold();
+            s.hero(chen)
+                .refresh_hero(true, true)
+                .cast_on(Ab::HOLY_PERSUASION, khan)
+                .until_cast();
+            let paid = s.player(chen).gold() - before;
+            s.hero(chen).destroy(khan);
+            paid
+        })
+        .collect();
+
+    assert!(
+        paid.iter().any(|&gold| gold < 54),
+        "gold of 12 persuaded Centaur Conquerors of 49 to 54: {paid:?}"
+    );
+}
+
+/// Chen beside Lone Druid, an ally, and the druid's Spirit Bear.
+fn chen_beside_a_bear() -> (TestServer, SeatHandle, UnitHandle) {
+    let (mut s, [chen, druid, _]) = TestServer::arena([
+        Seat::rad(Hero::CHEN)
+            .level(18)
+            .skills(&[(Ab::DIVINE_FAVOR, 4), (Ab::HAND_OF_GOD, 3)])
+            .held()
+            .no_auto_attack(),
+        Seat::rad(Hero::LONE_DRUID)
+            .east(300)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(Hero::SVEN).east(1500).held().no_auto_attack(),
+    ])
+    .build();
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).hold();
+    (s, chen, bear)
+}
+
+/// Live, an ally's Spirit Bear is one of the "allied heroes" the spell heals.
+#[test]
+#[ignore = "pv3 RED: Hand of God passes over an ally's Spirit Bear"]
+fn hand_of_god_heals_an_allys_spirit_bear() {
+    let (mut s, chen, bear) = chen_beside_a_bear();
+    s.set_hp(bear, 100);
+    s.hero(chen).cast(Ab::HAND_OF_GOD).until_cast();
+    s.observe(bear).hp.assert_in(Interval::data(
+        "100 + the 400 of rank 3 + a few ticks of regeneration",
+        500..=508,
+    ));
+}
+
+/// Live, the aura reaches allied heroes and what Chen controls, not the lane's creeps.
+#[test]
+#[ignore = "pv3 RED: Divine Favor's aura mends allied lane creeps"]
+fn divine_favors_aura_leaves_lane_creeps_alone() {
+    let (mut s, chen, _) = chen_beside_a_bear();
+    let creep = s.spawn_demo_melee_creep(chen, Team::Radiant, arena_offset(200, 200));
+    s.unit(creep).hold();
+    s.set_hp(creep, 100);
+    s.advance(10.s());
+    s.observe(creep).hp.assert_in(Interval::data(
+        "100 + 10 seconds of a melee creep's own half a point",
+        100..=110,
+    ));
+}

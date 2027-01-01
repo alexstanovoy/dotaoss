@@ -10,6 +10,8 @@ use dotaoss_testkit::{
 };
 
 use super::fx;
+use dotaoss_testkit::Observed;
+use dotaoss_testkit::SeatHandle;
 
 #[test]
 fn shuriken_toss_ranks_1_to_4_damage_mana_cd_slow_l10r_l20r_and_kaya() {
@@ -738,4 +740,58 @@ fn shuriken_toss_impact_time_after_cast_at_300_and_390_units() {
         .ability(Ab::SHURIKEN_TOSS)
         .cooldown
         .assert_eq_10hz(s.ticks_to_dur(Ticks::new(5 * 30 - 10)));
+}
+
+/// Bounty Hunter with the Scepter and rank 4 Shuriken Toss and Jinada, and Lina to throw at.
+fn scepter_toss(guard: bool) -> (TestServer, [SeatHandle; 2]) {
+    let mut lina = Seat::dire(HeroId::LINA).east(400).item("item_heart");
+    if guard {
+        lina = lina.item("item_crimson_guard");
+    }
+    TestServer::arena([
+        Seat::rad(HeroId::BOUNTY_HUNTER)
+            .level(15)
+            .skills(&[(Ab::JINADA, 4), (Ab::SHURIKEN_TOSS, 4)])
+            .scepter(),
+        lina,
+    ])
+    .passive()
+    .build()
+}
+
+/// What one Shuriken Toss, with the Jinada in it, takes off `victim`.
+fn toss(s: &mut TestServer, bounty_hunter: SeatHandle, victim: SeatHandle) -> Observed<i32> {
+    let thrown = s.checkpoint();
+    s.hero(bounty_hunter)
+        .cast_on(Ab::SHURIKEN_TOSS, victim)
+        .until_cast();
+    s.advance(900.ms());
+    s.observe_damage_since(thrown, victim).total()
+}
+
+#[test]
+#[ignore = "pv3 RED: The Jinada of a Scepter Shuriken Toss is not raised by spell amplification"]
+fn jinada_of_a_scepter_shuriken_grows_with_spell_amplification() {
+    let (mut s, [bounty_hunter, lina]) = scepter_toss(false);
+    s.advance(100.ms());
+    // Control: 310 magical and 175 physical are 222 and 145 on Lina.
+    toss(&mut s, bounty_hunter, lina).assert_eq(367);
+    s.hero(lina).set_pools(100, 100);
+    s.hero(bounty_hunter)
+        .item("item_kaya")
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    // Kaya's 6 % raises both: 235 and 154.
+    toss(&mut s, bounty_hunter, lina).assert_eq(389);
+}
+
+#[test]
+#[ignore = "pv3 RED: The Jinada of a Scepter Shuriken Toss passes a damage block by"]
+fn jinada_of_a_scepter_shuriken_meets_a_damage_block() {
+    let (mut s, [bounty_hunter, lina]) = scepter_toss(true);
+    s.advance(100.ms());
+    s.observe(lina).max_hp.assert_eq(1670);
+    s.hero(lina).use_item("item_crimson_guard").until_cast();
+    // 222 magical, and 175 less the block of 45 and 2 % of 1670 through her armor: 60.
+    toss(&mut s, bounty_hunter, lina).assert_eq(282);
 }

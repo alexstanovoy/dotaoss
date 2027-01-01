@@ -6,6 +6,15 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{axe_l1_magic, bm_passive_vs_axe, fx, land_one_hit, sven_l1_magic};
+use dotaoss_core::NeutralKind;
+use dotaoss_proto::DamageKind;
+use dotaoss_proto::DemoUnit;
+use dotaoss_proto::Vec2;
+use dotaoss_scenarios::helpers::ab_key;
+use dotaoss_testkit::SeatHandle;
+use dotaoss_testkit::UnitHandle;
+use dotaoss_testkit::arena_offset;
+use std::time::Duration;
 
 /// Dota 7.42a `beastmaster_hawk_dive` (the Hawk unit's own dive ability inflictor).
 const HAWK_DIVE: Ab = Ab(914);
@@ -1013,4 +1022,180 @@ fn summon_raptor_ignores_player_move_orders() {
             fx(0)..=fx(340),
         ),
     );
+}
+
+fn arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+/// A Beastmaster of level 20 calls raptors beside Axe: the times of each raptor's dives on him in
+/// the next 20 s, counted from the cast.
+fn raptor_dives() -> Vec<Vec<Duration>> {
+    let (mut s, [beastmaster, foe]) = arena([
+        Seat::rad(HeroId::BEASTMASTER)
+            .level(20)
+            .learn(Ab::SUMMON_RAPTOR, 4),
+        Seat::dire(HeroId::AXE)
+            .east(150)
+            .level(25)
+            .items(["item_heart", "item_heart"]),
+    ]);
+    s.hero(beastmaster).cast(Ab::SUMMON_RAPTOR).until_cast();
+    let (mark, called) = (s.checkpoint(), s.game_time());
+    s.advance(20.s());
+    let raptors = s.summons_of(beastmaster);
+    raptors
+        .iter()
+        .map(|raptor| {
+            s.events_for(beastmaster)
+                .since(mark)
+                .damaged(foe)
+                .by_source(raptor.id())
+                .times()
+                .into_iter()
+                .map(|at| at - called)
+                .collect()
+        })
+        .collect()
+}
+
+/// Live: a raptor hovers through the 0.4 s cast point of Dive Bomb, then flies for 0.4 s however
+/// far its target is. Its first dive struck 25 ticks after it was called, with Axe already there.
+#[test]
+#[ignore = "pv3 RED: a raptor dives the moment it is called, without the cast point of Dive Bomb"]
+fn raptor_winds_up_before_its_first_dive() {
+    let first = raptor_dives()[0][0];
+    assert!(
+        (700.ms()..=1100.ms()).contains(&first),
+        "first dive expected about 0.83 s after the call, got {first:?}"
+    );
+}
+
+/// Live: with 167 attack speed a raptor dives every 3.2 to 3.3 s, with 100 every 4.9 s: its attack
+/// interval of 4 s starts once a dive has struck, not as it begins.
+#[test]
+#[ignore = "pv3 RED: the attack interval of a raptor runs while it dives"]
+fn raptor_waits_its_attack_interval_out_after_each_dive() {
+    for dives in raptor_dives() {
+        assert!(dives.len() >= 3, "control: dives at {dives:?}");
+        let gaps: Vec<Duration> = dives.windows(2).map(|at| at[1] - at[0]).collect();
+        assert!(
+            gaps.iter().all(|gap| *gap >= 3.s()),
+            "dives expected 3.2 to 3.3 s apart, got {gaps:?}"
+        );
+    }
+}
+
+/// Live: both raptors are gone on the tick Beastmaster dies, and one that was yet to come did not.
+/// The rule is as old as the bird: "is killed upon Beastmaster's death".
+#[test]
+#[ignore = "pv3 RED: raptors outlive Beastmaster"]
+fn raptors_die_with_beastmaster() {
+    let (mut s, [beastmaster, foe]) = arena([
+        Seat::rad(HeroId::BEASTMASTER)
+            .level(20)
+            .learn(Ab::SUMMON_RAPTOR, 4),
+        Seat::dire(HeroId::AXE).offset(0, 1500).level(20),
+    ]);
+    s.hero(beastmaster).cast(Ab::SUMMON_RAPTOR).until_cast();
+    s.advance(1.5.s());
+    assert_eq!(s.summons_of(beastmaster).len(), 2, "control: two raptors");
+    s.hero(foe).hit(beastmaster, 100_000, DamageKind::Pure);
+    s.advance(500.ms());
+    assert!(!s.is_alive(beastmaster), "control: Beastmaster is dead");
+    assert_eq!(s.summons_of(beastmaster).len(), 0, "raptors left");
+}
+
+fn neutral(s: &mut TestServer, seat: SeatHandle, kind: NeutralKind, at: Vec2) -> UnitHandle {
+    s.spawn_unit(seat, Team::Neutral, DemoUnit::Neutral { id: kind.id() }, at)
+}
+
+/// Live: with Beastmaster attacking a dragon all six dives of 9 s went for it, with two heroes in
+/// reach; attacking the farther hero, five of six for that one. "Hawks will now prioritize
+/// Beastmaster's current attack target when selecting their Dive target".
+#[test]
+#[ignore = "pv3 RED: raptors do not look at what Beastmaster attacks"]
+fn raptors_dive_on_the_attack_target_of_beastmaster() {
+    let (mut s, [beastmaster, near]) = arena([
+        Seat::rad(HeroId::BEASTMASTER)
+            .level(20)
+            .learn(Ab::SUMMON_RAPTOR, 4),
+        Seat::dire(HeroId::AXE)
+            .offset(200, 200)
+            .level(25)
+            .item("item_heart"),
+    ]);
+    let dragon = neutral(
+        &mut s,
+        near,
+        NeutralKind::BlackDragon,
+        arena_offset(-150, -100),
+    );
+    s.hero(beastmaster).attack(dragon).until_hit();
+    s.hero(beastmaster).cast(Ab::SUMMON_RAPTOR).until_cast();
+    let mark = s.checkpoint();
+    s.hero(beastmaster).attack(dragon).until_hit();
+    s.advance(700.ms());
+    s.observe_damage_since(mark, near).assert_eq(0);
+}
+
+/// The Thunderhide of a Beastmaster with the Scepter, disarmed.
+fn thunderhide(s: &mut TestServer, beastmaster: SeatHandle) -> UnitHandle {
+    s.hero(beastmaster)
+        .cast(Ab::SUMMON_THUNDERHIDE)
+        .until_cast();
+    let hide = s.summoned(
+        beastmaster,
+        Ab::SUMMON_THUNDERHIDE,
+        "npc_dota_beastmaster_thunderhide",
+        0,
+    );
+    s.hero(beastmaster)
+        .control(hide, dotaoss_proto::ControlKind::Disarm, 11.5.s());
+    hide
+}
+
+/// Live: Beastmaster's attack on a creep of his own side put a stack on the drum as one on a hero
+/// does. The ability gains a stack whenever he "make[s] an attack".
+#[test]
+#[ignore = "pv3 RED: an attack on an allied creep adds no stack to the Thunderhide's drum"]
+fn thunderhide_drum_gains_a_stack_from_a_denying_attack() {
+    let (mut s, [beastmaster, _]) = arena([
+        Seat::rad(HeroId::BEASTMASTER)
+            .level(20)
+            .learn(ab_key("beastmaster_primal_roar"), 1)
+            .scepter(),
+        Seat::dire(HeroId::AXE).offset(0, 2500),
+    ]);
+    let hide = thunderhide(&mut s, beastmaster);
+    let creep = s.spawn_demo_melee_creep(beastmaster, Team::Radiant, arena_east(150));
+    s.unit(creep).set_vitals(Some(200), None);
+    s.hero(beastmaster).attack(creep).until_hit();
+    s.advance(66.ms());
+    s.observe(hide)
+        .has_effect(Ef::THUNDERHIDE_DRUM)
+        .assert_true();
+}
+
+/// Live: the boar of rank 1 slowed by 10% before and after the ability was raised to 4, its other
+/// numbers staying as they were summoned too.
+#[test]
+#[ignore = "pv3 RED: a razorback already out bites with the rank its ability has now"]
+fn razorback_poison_keeps_the_rank_it_was_summoned_at() {
+    let (mut s, [beastmaster, foe]) = arena([
+        Seat::rad(HeroId::BEASTMASTER)
+            .level(25)
+            .learn(Ab::SUMMON_RAZORBACK, 1),
+        Seat::dire(HeroId::AXE).east(300).level(25),
+    ]);
+    s.hero(beastmaster).cast(Ab::SUMMON_RAZORBACK).until_cast();
+    let boar = s.summons_of(beastmaster)[0];
+    for _ in 0..3 {
+        s.hero(beastmaster).learn(Ab::SUMMON_RAZORBACK, 1);
+    }
+    s.unit(boar).attack(foe).until_hit();
+    s.advance(66.ms());
+    s.observe(foe)
+        .move_speed
+        .assert_ratio(315 * 90, 100, "315 less the 10% of rank 1");
 }
