@@ -75,6 +75,61 @@ impl StateHash for TrueSightLingers {
     }
 }
 
+/// One thing that sees for a side: a unit, or a spot shown to it.
+#[derive(Clone, Copy)]
+struct Eye {
+    from: Vec2,
+    reach: Fixed,
+    /// Whether it sees past height and trees.
+    flying: bool,
+    cone: Option<SightCone>,
+    /// Where the lane ends that it watches from `from` on, `reach` to either side: an Aether Remnant's.
+    lane_end: Option<Vec2>,
+}
+
+/// The eyes of each side, gathered when the side is first asked about, in buffers that are kept.
+#[derive(Clone, Default)]
+pub struct SideEyes {
+    eyes: [Vec<Eye>; 4],
+    gathered: [bool; 4],
+}
+
+impl SideEyes {
+    fn of(&mut self, world: &World, team: Team) -> &[Eye] {
+        let eyes = &mut self.eyes[team as usize];
+        if !std::mem::replace(&mut self.gathered[team as usize], true) {
+            eyes.clear();
+            world.visit_eyes(team, |eye| {
+                eyes.push(eye);
+                false
+            });
+        }
+        eyes
+    }
+}
+
+thread_local! {
+    /// The eyes lent by [`World::use_gathered_eyes`]. What a view is made of asks the world from many places, none of
+    /// which knows of the view's buffers.
+    static EYES_IN_USE: std::cell::Cell<Option<SideEyes>> = const { std::cell::Cell::new(None) };
+}
+
+/// Ends the use of gathered eyes as it goes, a panic included.
+pub struct EyesInUse;
+
+impl EyesInUse {
+    /// The buffers, for the next view.
+    pub fn give_back(self) -> SideEyes {
+        EYES_IN_USE.take().unwrap_or_default()
+    }
+}
+
+impl Drop for EyesInUse {
+    fn drop(&mut self) {
+        EYES_IN_USE.set(None);
+    }
+}
+
 /// What working out sight reads and writes.
 pub struct SightCx<'a> {
     pub pits: &'static [dotaoss_core::PitZone],
@@ -1282,92 +1337,121 @@ impl World {
 
     /// Whether one side's own live sight overlaps `(center, radius)` (`radius == 0` for a point).
     fn side_sees_circle(&self, team: Team, center: Vec2, radius: i32) -> bool {
-        let seen_from = |from: Vec2, reach: Fixed, flying: bool, cone| {
-            let Some(probe) = dotaoss_core::circle_sight_probe(from, reach, center, radius) else {
-                return false;
-            };
-            if !SightCone::permits(cone, from, probe)
-                || !dotaoss_core::pit_sight_clear(self.map.boss_zones, from, probe)
-            {
-                return false;
-            }
-            if flying {
-                return true;
-            }
-            let viewer_tier = self.ground.tier(from);
-            viewer_tier >= self.ground.tier(probe)
-                && self.sight_block.clear(from, viewer_tier, probe)
+        let Some(mut eyes) = EYES_IN_USE.take() else {
+            return self.visit_eyes(team, |eye| self.eye_sees(&eye, center, radius));
         };
-        let unit_sees = self.entities.iter().any(|entity| {
-            let (Some(from), Some(stats)) = (self.pos(entity), self.stats.get(entity)) else {
-                return false;
-            };
-            let (reach, flies, cone) = if self.team.get(entity) == Some(&team) {
-                (
-                    dotaoss_core::pit_vision(
-                        stats.vision,
-                        stats.pit_blind,
-                        from,
-                        self.map.boss_zones,
-                    ),
-                    stats.flying_vision,
-                    self.transform.get(entity).and_then(|transform| {
-                        sources::sight_cone(transform.facing, self.modifiers.get(entity))
-                    }),
-                )
-            } else {
-                match stats.vision_grant {
-                    Some((side, reach)) if side == team => (reach, false, None),
-                    _ => return false,
-                }
-            };
-            seen_from(from, reach, flies, cone)
-        });
-        if unit_sees {
+        let seen = eyes
+            .of(self, team)
+            .iter()
+            .any(|eye| self.eye_sees(eye, center, radius));
+        debug_assert_eq!(
+            seen,
+            self.visit_eyes(team, |eye| self.eye_sees(&eye, center, radius)),
+            "the eyes gathered for {team:?} are not those of this world as it stands"
+        );
+        EYES_IN_USE.set(Some(eyes));
+        seen
+    }
+
+    /// Whether any part of the circle `(center, radius)` lies in sight of one eye.
+    fn eye_sees(&self, eye: &Eye, center: Vec2, radius: i32) -> bool {
+        let pits = self.map.boss_zones;
+        if let Some(end) = eye.lane_end {
+            let reach = i128::from(eye.reach.raw) + (i128::from(radius.max(0)) << Fixed::FRAC_BITS);
+            return dotaoss_core::pit_sight_clear(pits, eye.from, center)
+                && i128::from(dotaoss_core::segment_distance_squared(
+                    center, eye.from, end,
+                )) <= reach * reach;
+        }
+        let Some(probe) = dotaoss_core::circle_sight_probe(eye.from, eye.reach, center, radius)
+        else {
+            return false;
+        };
+        if !SightCone::permits(eye.cone, eye.from, probe)
+            || !dotaoss_core::pit_sight_clear(pits, eye.from, probe)
+        {
+            return false;
+        }
+        if eye.flying {
             return true;
         }
-        let exposed = self.entities.iter().any(|entity| {
-            self.exposure
-                .get(entity)
-                .and_then(|e| e.0[team as usize])
-                .is_some_and(|cell| {
-                    self.tick <= cell.until
-                        && seen_from(
-                            cell.at,
-                            rules::units(rules::STRIKE_REVEAL_RADIUS),
-                            cell.flying,
-                            None,
-                        )
+        let tier = self.ground.tier(eye.from);
+        tier >= self.ground.tier(probe) && self.sight_block.clear(eye.from, tier, probe)
+    }
+
+    /// Visits everything that sees for a side as the world stands, until `visit` says that it has seen enough.
+    fn visit_eyes(&self, team: Team, mut visit: impl FnMut(Eye) -> bool) -> bool {
+        let circle = |from, radius, flying| Eye {
+            from,
+            reach: rules::units(radius),
+            flying,
+            cone: None,
+            lane_end: None,
+        };
+        self.entities
+            .iter()
+            .filter_map(|entity| self.eye_of(entity, team))
+            .any(&mut visit)
+            || self
+                .exposure
+                .iter()
+                .filter(|&(entity, _)| self.entities.contains(entity))
+                .filter_map(|(_, Exposure(cells))| cells[team as usize])
+                .filter(|cell| self.tick <= cell.until)
+                .any(|cell| visit(circle(cell.at, rules::STRIKE_REVEAL_RADIUS, cell.flying)))
+            || self
+                .fow_viewers
+                .iter()
+                .filter(|viewer| viewer.side == team && viewer.until > self.tick)
+                .any(|viewer| visit(circle(viewer.at, viewer.radius, viewer.flying)))
+            || self.visit_ordinary_sights(|side, from, radius, flying| {
+                side == team && visit(circle(from, radius, flying))
+            })
+            || self.visit_detection_sights(|(side, from, radius, _, flying, _, _)| {
+                side == team && visit(circle(from, radius, flying))
+            })
+            || self
+                .aether_remnant_sights()
+                .filter(|&(side, ..)| side == team)
+                .any(|(_, from, end, radius, _)| {
+                    visit(Eye {
+                        lane_end: Some(end),
+                        ..circle(from, radius, true)
+                    })
                 })
-        });
-        if exposed {
-            return true;
+    }
+
+    /// What a unit sees for a side: for its own all that it sees, for another what it grants that one.
+    fn eye_of(&self, entity: Entity, team: Team) -> Option<Eye> {
+        let (from, stats) = (self.pos(entity)?, self.stats.get(entity)?);
+        if self.team.get(entity) == Some(&team) {
+            let pits = self.map.boss_zones;
+            let facing = self.transform.get(entity)?.facing;
+            return Some(Eye {
+                from,
+                reach: dotaoss_core::pit_vision(stats.vision, stats.pit_blind, from, pits),
+                flying: stats.flying_vision,
+                cone: sources::sight_cone(facing, self.modifiers.get(entity)),
+                lane_end: None,
+            });
         }
-        if self.fow_viewers.iter().any(|viewer| {
-            viewer.side == team
-                && viewer.until > self.tick
-                && viewer.radius > 0
-                && seen_from(viewer.at, rules::units(viewer.radius), viewer.flying, None)
-        }) {
-            return true;
-        }
-        if self.visit_ordinary_sights(|side, from, r, flying| {
-            side == team && r > 0 && seen_from(from, rules::units(r), flying, None)
-        }) {
-            return true;
-        }
-        if self.visit_detection_sights(|(side, from, vision, _, flying, _, _)| {
-            side == team && vision > 0 && seen_from(from, rules::units(vision), flying, None)
-        }) {
-            return true;
-        }
-        self.aether_remnant_sights().any(|(side, from, to, r, _)| {
-            let reach = (i128::from(r) + i128::from(radius.max(0))) << Fixed::FRAC_BITS;
-            side == team
-                && dotaoss_core::pit_sight_clear(self.map.boss_zones, from, center)
-                && i128::from(dotaoss_core::segment_distance_squared(center, from, to))
-                    <= reach * reach
+        let (_, reach) = stats.vision_grant.filter(|&(side, _)| side == team)?;
+        Some(Eye {
+            from,
+            reach,
+            flying: false,
+            cone: None,
+            lane_end: None,
         })
+    }
+
+    /// Has each side's eyes gathered but once for every question this thread asks about points and circles, until the
+    /// guard is given back. Only for as long as nothing changes the world: a view asks hundreds of questions about the
+    /// world at one moment.
+    pub fn use_gathered_eyes(&self, mut buffers: SideEyes) -> EyesInUse {
+        buffers.gathered = [false; 4];
+        EYES_IN_USE.set(Some(buffers));
+        EyesInUse
     }
 
     /// Whether a side's views show an entity: what the tick's sight found,

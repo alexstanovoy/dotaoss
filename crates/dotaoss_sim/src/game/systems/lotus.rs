@@ -239,36 +239,25 @@ impl World {
 
     /// Clears stale lotus-count memory for any side that currently has sight of a pool.
     pub fn note_pool_sightings(&mut self) {
-        if self.pool.is_empty() {
-            return;
-        }
-        let mut stack: [Option<(Entity, dotaoss_proto::Vec2)>; 8] = [None; 8];
-        let mut len = 0usize;
-        let mut overflow = Vec::new();
-        for entity in self.entities.iter() {
-            if self.pool.get(entity).is_none() {
-                continue;
-            }
-            let Some(at) = self.pos(entity) else {
-                continue;
-            };
-            if len < stack.len() {
-                stack[len] = Some((entity, at));
-                len += 1;
-            } else {
-                overflow.push((entity, at));
-            }
-        }
-        for (entity, at) in stack[..len].iter().flatten().copied().chain(overflow) {
+        let pools = self.snapshot_component(|world| &world.pool);
+        for entity in pools.iter().copied() {
             for team in [Team::Radiant, Team::Dire] {
-                if self.can_see_point(team, at)
-                    && let Some(idx) = dotaoss_core::side_index(team)
+                let Some(side) = dotaoss_core::side_index(team) else {
+                    continue;
+                };
+                // What a side sees matters only where its memory is out of date, and that is hardly ever.
+                let outdated = |pool: &crate::game::LotusPool| pool.known_lotuses[side].is_some();
+                if self.pool.get(entity).is_some_and(outdated)
+                    && self
+                        .pos(entity)
+                        .is_some_and(|at| self.can_see_point(team, at))
                     && let Some(pool) = self.pool.get_mut(entity)
                 {
-                    pool.known_lotuses[idx] = None;
+                    pool.known_lotuses[side] = None;
                 }
             }
         }
+        self.recycle_entity_snapshot(pools);
     }
 
     /// What every pool holds, for `viewer`.

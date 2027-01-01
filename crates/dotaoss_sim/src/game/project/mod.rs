@@ -17,6 +17,7 @@ use dotaoss_proto::{
     WorkshopCastability, WorkshopCastabilityView, WorldView,
 };
 
+use crate::game::systems::visibility::SideEyes;
 use crate::game::{Entity, World};
 use crate::profile::Phase;
 use unit::DenyScan;
@@ -62,6 +63,7 @@ impl World {
         workshop: Option<&mut WorkshopCastabilityView>,
     ) {
         let _profile = self.scope(Phase::Projection);
+        let eyes = self.use_gathered_eyes(std::mem::take(&mut scratch.eyes));
         // The entity pass writes the fields ignored by the pattern below.
         self.project_entities(viewer, view, scratch, workshop);
         let WorldView {
@@ -174,6 +176,7 @@ impl World {
             |id| units.binary_search_by_key(&id, |unit| unit.id).is_ok(),
         );
         later.truncate(dotaoss_proto::limits::MAX_LATER_FACTS);
+        scratch.eyes = eyes.give_back();
         debug_assert!(within_limits(view), "a view past the protocol's bounds");
     }
 
@@ -340,6 +343,8 @@ pub struct ProjectScratch {
     bound_ids: Vec<dotaoss_proto::EntityId>,
     raw_later: Vec<dotaoss_proto::LaterFact>,
     deny_scan: DenyScan,
+    /// What sees for each side in the view being projected.
+    eyes: SideEyes,
     /// The sheet each hero lends its illusions in the view being projected, by hero, in
     /// the order first asked for; empty between projections.
     sheets: Vec<(Entity, Option<Sheet>)>,
@@ -685,5 +690,85 @@ fn shown(held: Fixed) -> i32 {
 fn per_second_view(per_tick: Fixed) -> Fixed {
     Fixed {
         raw: per_tick.raw.saturating_mul(rules::TICKS_PER_SECOND as i32),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::{Stats, Transform};
+    use dotaoss_proto::{Angle, Vec2};
+
+    fn standing_at(x: i32, y: i32) -> Transform {
+        Transform {
+            pos: Vec2::from_ints(x, y),
+            facing: Angle::default(),
+        }
+    }
+
+    /// A world where both sides see something, and a scout of Radiant.
+    fn watched_world() -> (World, Entity) {
+        let mut world = World::new(&crate::game::systems::kit_calls::STUB_KITS);
+        let mut unit = |team, place, vision| {
+            let unit = world.spawn();
+            world.transform.insert(unit, place);
+            world.team.insert(unit, team);
+            let stats = Stats {
+                vision: rules::units(vision),
+                ..crate::game::systems::stats::empty_for_test()
+            };
+            world.stats.insert(unit, stats);
+            unit
+        };
+        let scout = unit(Team::Radiant, standing_at(4_000, 4_000), 800);
+        unit(Team::Radiant, standing_at(9_000, 9_000), 1_800);
+        unit(Team::Dire, standing_at(5_500, 4_000), 1_200);
+        world.add_fow_viewer(Team::Dire, Vec2::from_ints(12_000, 3_000), 500, 30);
+        (world, scout)
+    }
+
+    /// What every side sees of a grid of points and of circles about them.
+    fn sights(world: &World) -> Vec<bool> {
+        let spots = (0..rules::MAP_SIZE).step_by(700);
+        spots
+            .clone()
+            .flat_map(|x| spots.clone().map(move |y| Vec2::from_ints(x, y)))
+            .flat_map(|at| [(at, 0), (at, 300)])
+            .flat_map(|(at, radius)| {
+                [Team::Radiant, Team::Dire, Team::Neutral]
+                    .map(|team| world.can_see_circle(team, at, radius))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn eyes_gathered_for_a_view_see_what_the_world_shows_at_that_moment() {
+        let (mut world, scout) = watched_world();
+        let mut eyes = SideEyes::default();
+        let mut seen = Vec::new();
+        for place in [standing_at(4_000, 4_000), standing_at(15_000, 15_000)] {
+            world.transform.insert(scout, place);
+            let plain = sights(&world);
+            let in_use = world.use_gathered_eyes(eyes);
+            assert_eq!(sights(&world), plain);
+            eyes = in_use.give_back();
+            seen.push(plain);
+        }
+        assert!(seen[0].contains(&true) && seen[0].contains(&false));
+        assert_ne!(seen[0], seen[1]);
+    }
+
+    #[test]
+    fn eyes_gathered_for_a_view_are_gone_with_it() {
+        let (mut world, scout) = watched_world();
+        let far = standing_at(15_000, 15_000);
+        let unfinished = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _in_use = world.use_gathered_eyes(SideEyes::default());
+            assert!(!world.can_see_point(Team::Radiant, far.pos));
+            panic!("a view that is never finished");
+        }));
+        assert!(unfinished.is_err());
+        world.transform.insert(scout, far);
+        assert!(world.can_see_point(Team::Radiant, far.pos));
     }
 }
