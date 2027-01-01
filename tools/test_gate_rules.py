@@ -477,8 +477,11 @@ class Steps(unittest.TestCase):
         told = '{"steps": {}, "skipped": {}, "tests": [], "later": []}'
         by_crate = {"fmt", "kani-gate", "pregate-tests", "fuzz-check"}
         names = {step.name for step in gate_steps.pregate_steps(gate_flow.targets_of(told, "main", ()), wasm=False)}
-        self.assertEqual({name for name in names - by_crate - set(gate_rules.STEPS) if not name.startswith("clippy")}, set())
-        self.assertLessEqual(set(gate_rules.STEPS), names)
+        borrowed = set(gate_steps.RULED_AS)
+        self.assertEqual({name for name in names - by_crate - borrowed - set(gate_rules.STEPS) if not name.startswith("clippy")}, set())
+        self.assertLessEqual(set(gate_rules.STEPS) | borrowed, names)
+        self.assertLessEqual(set(gate_steps.RULED_AS.values()), set(gate_rules.STEPS))
+        self.assertFalse(borrowed & set(gate_rules.STEPS), "a rule of its own would never be asked")
 
     def test_every_rule_for_tests_names_some_and_one_that_names_none_is_a_failure(self):
         change = touched(KIT)

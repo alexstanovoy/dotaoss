@@ -17,9 +17,9 @@ arguments = sys.argv[1:]
 seen = {
     key: value
     for key, value in os.environ.items()
-    if key.startswith(("DOTAOSS_COVERAGE_", "DOTAOSS_WORKSHOP_", "DOTAOSS_KIT_", "DOTAOSS_PRINT_"))
+    if key.startswith(("DOTAOSS_COVERAGE_", "DOTAOSS_WORKSHOP_", "DOTAOSS_SOHAI_", "DOTAOSS_KIT_", "DOTAOSS_PRINT_"))
 }
-pin = "COVERAGE" if "coverage_determinism" in arguments else "WORKSHOP"
+pin = "COVERAGE" if "coverage_determinism" in arguments else "SOHAI" if "sohai_vs_sohai" in arguments else "WORKSHOP"
 token = os.environ.get(f"DOTAOSS_{pin}_RECORD_TOKEN")
 kit_token = os.environ.get("DOTAOSS_KIT_RECORD_TOKEN")
 with open(os.environ["PINS_TRACE"], "a") as trace:
@@ -52,6 +52,9 @@ elif pin == "COVERAGE":
     else:
         print("COVERAGE-PINS-VERIFIED 0x1122334455667788")
         print("KIT-PINS-VERIFIED 0x8877665544332211")
+elif pin == "SOHAI":
+    prefix = "--verify-prefix" in arguments
+    print(f"SOHAI-PREFIX-VERIFIED {arguments[arguments.index('--verify-prefix') + 1]} 0x1122334455667788" if prefix else "verified 3 pinned matches")
 else:
     usual = (
         f"WORKSHOP-PREFIX-VERIFIED {ticks} 0x1122334455667788"
@@ -84,6 +87,7 @@ LEAKED = {
         "DOTAOSS_WORKSHOP_RECORD_PIN": "1",
         "DOTAOSS_WORKSHOP_RECORD_TOKEN": "/tmp/leaked",
     },
+    "sohai": {"DOTAOSS_SOHAI_PIN_FILE": "/tmp/leaked", "DOTAOSS_SOHAI_MAX_TICKS": "9"},
 }
 
 
@@ -98,7 +102,9 @@ class Pins(unittest.TestCase):
         self.files = {
             "coverage": self.tools / "coverage_determinism_pins.json",
             "workshop": self.tools / "workshop_determinism_pin.json",
+            "sohai": self.root / "repo/crates/dotaoss_lua/benches/sohai_vs_sohai/duel.rs",
         }
+        self.files["sohai"].parent.mkdir(parents=True)
         for file in self.files.values():
             file.write_text("{}\n")
         self.cov_rs = self.root / "repo/crates/dotaoss_world/tests/coverage_determinism.rs"
@@ -241,6 +247,7 @@ class Pins(unittest.TestCase):
             ("verify", "coverage", "--ticks", "300"),
             ("record", "workshop", "--ticks", "300"),
             ("verify", "workshop", "--max-ticks", "300"),
+            ("verify", "sohai", "--max-ticks", "300"),
         ):
             self.assertEqual(self.pins(*wrong).returncode, 2, wrong)
 
@@ -269,6 +276,53 @@ class Pins(unittest.TestCase):
         done = self.pins("verify", "workshop", PINS_ONE_PACK="1")
         self.assertEqual(done.returncode, 1)
         self.assertIn("workshop-fetch (exit status 0, 1 packs)", done.stderr)
+        self.assertEqual(self.trace.read_text(), "")
+
+    def test_sohai_is_its_bench_asked_for_whole_matches_or_for_the_first_ticks_of_one(self):
+        leaked = LEAKED["sohai"] | LEAKED["workshop"] | LEAKED["coverage"]
+        for ticks, asked in (((), ["--verify"]), (("--ticks", "6000"), ["--seeds", "1", "--verify-prefix", "6000"])):
+            with self.subTest(ticks=ticks):
+                done = self.pins("verify", "sohai", *ticks, **leaked)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertEqual(done.stdout.splitlines()[-1], "PINS-OK sohai")
+                self.assertIn(f"pins: verify sohai: {self.files['sohai']} (sha256:", done.stdout)
+                call = self.call()
+                self.assertEqual(call["environment"], {})
+                self.assertEqual(
+                    call["arguments"],
+                    ["test", "--profile", "test-release", "-p", "dotaoss_lua", "--features", "native", "--bench", "sohai_vs_sohai", "--", *asked, "--bot-dir", "/packs/radiant"],
+                )
+
+    def test_sohai_passes_only_when_the_bench_says_what_it_verified(self):
+        for ticks, said in (
+            ((), ""),
+            ((), "verified 1 pinned matches"),
+            ((), "SOHAI-PREFIX-VERIFIED 6000 0x1122334455667788"),
+            (("--ticks", "6000"), "verified 3 pinned matches"),
+            (("--ticks", "6000"), "SOHAI-PREFIX-VERIFIED 600 0x1122334455667788"),
+            (("--ticks", "6000"), "WORKSHOP-PREFIX-VERIFIED 6000 0x1122334455667788"),
+        ):
+            with self.subTest(ticks=ticks, said=said):
+                done = self.pins("verify", "sohai", *ticks, PINS_SAYS=said)
+                self.assertEqual(done.returncode, 1)
+                self.assertIn("PINS-FAIL verify sohai: the sohai test did not say", done.stderr)
+        done = self.pins("verify", "sohai", "--ticks", "6000", PINS_STATUS="1")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("the sohai test failed (exit status 1)", done.stderr)
+
+    def test_the_scripts_of_sohai_are_those_named_or_fetched_as_its_bench_pins_them(self):
+        self.pins("verify", "sohai", "--ticks", "6000", DOTAOSS_WORKSHOP_CACHE_DIR="cache", DOTAOSS_WORKSHOP_GIT_CACHE="mirror")
+        packs = self.files["sohai"].with_name("packs.json")
+        self.assertEqual(self.fetched.read_text(), f"fetch --pin {packs} --cache-dir {self.root}/cache --format lines --git-cache {self.root}/mirror")
+        self.fetched.unlink()
+        self.pins("verify", "sohai", "--ticks", "6000", DOTAOSS_SOHAI_DIR="mine")
+        self.assertEqual(self.call()["arguments"][-2:], ["--bot-dir", str(self.root / "mine")])
+        self.assertFalse(self.fetched.exists())
+
+    def test_sohai_is_not_recorded_and_the_refusal_names_where_its_pins_are(self):
+        done = self.pins("record", "sohai")
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("constants of crates/dotaoss_lua/benches/sohai_vs_sohai/duel.rs", done.stderr)
         self.assertEqual(self.trace.read_text(), "")
 
 

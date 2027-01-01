@@ -19,42 +19,62 @@ const BENCH: Bench = Bench {
     seeds: &[1, 2, 3],
     // An hour and a half of play.
     max_ticks: 162_000,
-    own_options: &[DIRECTORY_OPTION],
+    own_options: &[DIRECTORY_OPTION, PREFIX_OPTION],
     pins: &PINS,
 };
+
+/// Plays the seeds only up to the tick given, where each must stand as [`PREFIX_PINS`] tells.
+const PREFIX_OPTION: &str = "--verify-prefix";
 
 const PINS: [(u64, End); 3] = [
     (
         1,
         fallen(
-            71_954,
+            122_169,
             Team::Radiant,
-            0x4203_d1ef_ef3d_1a10,
-            153_642,
-            0xd6cf_bf03_375b_cba3,
+            0xe226_14e8_23de_55da,
+            262_629,
+            0xa31b_ddc1_cd45_c324,
         ),
     ),
     (
         2,
         fallen(
-            106_573,
-            Team::Dire,
-            0xa320_5794_ae1d_5344,
-            251_681,
-            0xe30b_4eb1_d7a4_ac01,
+            92_443,
+            Team::Radiant,
+            0x5216_ddc3_39f9_b503,
+            200_899,
+            0xe594_5834_84b7_1034,
         ),
     ),
     (
         3,
         fallen(
-            121_320,
+            77_946,
             Team::Dire,
-            0x4bff_b82c_e70b_2b9e,
-            272_331,
-            0x6ed5_7483_c28b_75dd,
+            0x896a_f3a6_62a8_72a3,
+            176_321,
+            0xdfa4_e547_d889_3e45,
         ),
     ),
 ];
+
+/// Where the first minutes of a match lead. `tools/pins.py verify sohai --ticks` plays them in each extended gate: a change of
+/// the rules that moves [`PINS`], which take most of an hour to play, mostly shows there already. One that only the later
+/// match sees does not.
+const PREFIX_PINS: [(u64, End); 1] = [(
+    1,
+    End {
+        ticks: 6_000,
+        winner: None,
+        world_hash: 0x0e83_6735_e567_5414,
+        bots: Some(Bots {
+            orders: 8_828,
+            callback_failures: 0,
+            orders_hash: 0x472d_b93c_97fa_4442,
+        }),
+    },
+)];
 
 /// Ticks of the match that `--test` plays: the bots have crossed the river and met.
 const CHECKED_TICKS: u32 = 1_500;
@@ -83,17 +103,23 @@ pub fn main() -> ExitCode {
 }
 
 fn measure(options: &Options) -> Result<(), String> {
+    let prefix = options
+        .own(PREFIX_OPTION)
+        .map(|ticks| pinned_prefix(ticks, options))
+        .transpose()?;
+    let max_ticks = prefix.unwrap_or(options.max_ticks);
     let pack = Pack::pinned()?;
     let variable = std::env::var_os(DIRECTORY_VARIABLE);
     let directory = pack.directory(options.own(DIRECTORY_OPTION), variable)?;
     // Read once, right after they were checked: every match plays the same scripts, whatever happens to the directory.
-    let limits = default_match_cfg(options.max_ticks).limits();
+    let limits = default_match_cfg(max_ticks).limits();
     let scripts = load_modules(&directory, None, limits)
         .map_err(|error| format!("{}: {error}", directory.display()))?;
     let engine = if aot_enabled() { "aot" } else { "interp" };
     let setting = [("engine", engine.to_owned()), ("pack", pack.label())];
+    let mut ends = Vec::with_capacity(options.seeds.len());
     speedup::report(&BENCH, options, &setting, |seed| {
-        let config = config(seed, options.max_ticks);
+        let config = config(seed, max_ticks);
         let duel = open_duel([scripts.clone(), scripts.clone()], &config)?;
         if duel
             .teams
@@ -105,8 +131,39 @@ fn measure(options: &Options) -> Result<(), String> {
                 directory.display()
             ));
         }
-        play(seed, duel, options.max_ticks)
-    })
+        let played = play(seed, duel, max_ticks)?;
+        ends.push(played);
+        Ok(played)
+    })?;
+    if let Some(ticks) = prefix {
+        speedup::verify(&PREFIX_PINS, &ends)?;
+        for played in &ends {
+            let world_hash = played.end.world_hash;
+            println!("SOHAI-PREFIX-VERIFIED {ticks} {world_hash:#018x}");
+        }
+    }
+    Ok(())
+}
+
+/// The ticks that [`PREFIX_OPTION`] names, once every seed asked for is known to have a pin at just that tick.
+fn pinned_prefix(ticks: &str, options: &Options) -> Result<u32, String> {
+    let ticks: u32 = ticks
+        .parse()
+        .map_err(|error| format!("{PREFIX_OPTION} {ticks}: {error}"))?;
+    let pinned = |seed: &u64| {
+        PREFIX_PINS
+            .iter()
+            .any(|(pinned, end)| (pinned, end.ticks) == (seed, ticks))
+    };
+    match options.seeds.iter().find(|seed| !pinned(seed)) {
+        Some(seed) => Err(format!(
+            "{PREFIX_OPTION} {ticks}: seed {seed} has no pin at that tick; there are {}",
+            PREFIX_PINS
+                .map(|(seed, end)| format!("seed {seed} at {}", end.ticks))
+                .join(", ")
+        )),
+        None => Ok(ticks),
+    }
 }
 
 /// Plays the short match twice: its bots must act, none of their callbacks may fail, and both must end the same.

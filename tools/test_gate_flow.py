@@ -423,7 +423,7 @@ class GateFlow(unittest.TestCase):
         self.assertEqual(extended, sorted([
             "access.py --check", "cargo bench -q -p dotaoss_world --features bench --bench dummy --bench creeps_only -- --test", "fuzz_asan.py",
             "fuzz_smoke.py --apart fuzz/Cargo.toml crates/dotaoss_lua/fuzz/Cargo.toml", "kani.sh --lane ext --affected --base origin/main",
-            "pins.py verify workshop --ticks 9000", "stress_tests.py --base origin/main", "test_groups.py check --consumers --base origin/main",
+            "pins.py verify sohai --ticks 6000", "pins.py verify workshop --ticks 9000", "stress_tests.py --base origin/main", "test_groups.py check --consumers --base origin/main",
         ]), "the allocation budgets and the coverage pins passed with their test groups")
         full = self.passes("full", **WHOLE)
         self.assertFalse(set(full) & (set(standard) | set(extended)), "nothing is repeated")

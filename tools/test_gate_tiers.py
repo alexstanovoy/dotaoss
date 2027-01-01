@@ -23,6 +23,7 @@ CRATES, GROUPS, ROUTES = test_groups.load()
 ROUTER = test_groups.Router(CRATES, GROUPS, ROUTES)
 CORE = "crates/dotaoss_core/src/lib.rs"
 LUA = "crates/dotaoss_lua/src/lib.rs"
+SOHAI_BENCH = "crates/dotaoss_lua/benches/sohai_vs_sohai/duel.rs"
 SIM = "crates/dotaoss_sim/src/game/world.rs"
 WORLD = "crates/dotaoss_world/src/lib.rs"
 BY_UNIT = ("test", "clippy", "pending-contracts")  # the steps that remember each crate or group on its own
@@ -171,6 +172,14 @@ class Pregate(unittest.TestCase):
                     self.assertEqual(step.command(step.units), others[name].command(step.units))
                     self.assertEqual(step.environment, others[name].environment)
 
+    def test_the_pinned_match_of_sohai_is_played_when_the_pins_or_the_bench_that_holds_it_change(self):
+        for paths, runs in (((SOHAI_BENCH,), True), (("tools/coverage_determinism_pins.json",), True), (("crates/dotaoss_lua/tests/support/workshop.rs",), True),
+                            ((CORE,), False), ((LUA,), False), (("tools/gate_steps.py",), False)):
+            with self.subTest(paths=paths):
+                chosen = steps("pregate", *paths)
+                self.assertEqual([chosen[name].needed for name in ("sohai-pin-prefix", "bench-pins-lua")], [runs, runs])
+                self.assertEqual(chosen["sohai-pin-prefix"].reason, chosen["bench-pins-lua"].reason)
+
     def test_a_bench_is_built_as_the_tests_of_its_crate_are(self):
         """Else it would compile the simulation and every kit once more."""
         for name, crate in (("bench-pins", "dotaoss_world"), ("bench-pins-lua", "dotaoss_lua")):
@@ -315,7 +324,7 @@ class Extended(unittest.TestCase):
                 self.assertEqual(set().union(*(packages(called(step)) for name, step in chosen.items() if name.startswith("clippy") and step.needed)), above)
                 self.assertLessEqual(ROUTER.crate_wide(crate), set(chosen["test"].units))
                 self.assertEqual(called(chosen["test-groups-built"]), ["python3", "tools/test_groups.py", "check", "--consumers", "--base", "origin/main"])
-                self.assertLessEqual({"fuzz-smoke", "fuzz-apart", "fuzz-asan", "network-stress", "bench-digests", "workshop-pin-prefix"}, needed(chosen))
+                self.assertLessEqual({"fuzz-smoke", "fuzz-apart", "fuzz-asan", "network-stress", "bench-digests", "workshop-pin-prefix", "sohai-pin-prefix"}, needed(chosen))
 
     def test_a_change_below_the_proved_crates_proves_what_it_reaches(self):
         self.assertEqual(called(steps("extended", CORE)["kani-ext"]), ["tools/kani.sh", "--lane", "ext", "--affected", "--base", "origin/main"])
