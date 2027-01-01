@@ -68,7 +68,8 @@ pub(super) fn decode(
     if offset != end {
         return Err(StreamError::Gap);
     }
-    if last_tick < tick {
+    // What a chunk holds is held against this when it is read. Without a chunk there is no tick at all.
+    if last_tick < tick || (chunks.is_empty() && last_tick != 0) {
         return Err(StreamError::OutOfRange);
     }
     Ok((chunks, last_tick))
