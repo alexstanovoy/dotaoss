@@ -325,7 +325,7 @@ pub enum RulePreset {
     /// 1v1 Solo Mid rules: mid-only waves, invulnerable side tier-one towers,
     /// two hero deaths or first tower ends the match, 30s pregame, Shadow Fiend default hero.
     SoloMid,
-    /// Dota's Hero Demo rules: Roshan, no pregame, fixed 4s respawn where fallen,
+    /// Dota's Hero Demo rules: Roshan, no pregame, fixed 4s respawn at the side's start,
     /// free universal shop with every shop in range everywhere, cheats required.
     HeroDemo,
     /// Dota 7.42a Captains Mode (`GAMEMODE_CM`): structured 14-ban / 10-pick draft

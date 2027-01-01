@@ -162,7 +162,7 @@ struct Args {
     map: dotaoss_proto::MapId,
     /// Named rule preset layered on top of the map: `default` (plain map rules),
     /// `solo_mid` (1v1 mid-only waves, two deaths or first tower, 30s pregame),
-    /// `hero_demo` (every objective the map holds, no pregame, 4s fixed respawn where fallen, free universal shop, cheats required), or
+    /// `hero_demo` (every objective the map holds, no pregame, 4s fixed respawn at the side's start, free universal shop, cheats required), or
     /// `captains_mode` (5v5 Dota 7.42a Captains Mode ban/pick draft).
     /// Pass `--ability-draft` separately to enable Ability Draft mode.
     #[arg(long, default_value = "default", value_parser = dotaoss_proto::RulePreset::parse)]
