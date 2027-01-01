@@ -85,4 +85,36 @@ impl Cap {
         self.settled = written;
         self.held = 0;
     }
+
+    #[cfg(kani)]
+    pub fn any() -> Self {
+        Self {
+            limit: kani::any(),
+            trailer: kani::any(),
+            settled: kani::any(),
+            held: kani::any(),
+            chunks: kani::any(),
+        }
+    }
+
+    /// Whether the log can be ended within its limit from here.
+    #[cfg(kani)]
+    pub fn holds_its_bounds(&self, open: bool, most_limit: u64) -> bool {
+        let closing = if open { most(CLOSING_BYTES) } else { 0 };
+        self.longest(0, 0, self.chunks).saturating_add(closing) <= self.limit
+            && self.limit <= most_limit
+            && self.chunks <= MAX_CHUNKS as u64
+            && (open || !self.holds())
+    }
+
+    /// The most that the output can have been given once the packer holds nothing.
+    #[cfg(kani)]
+    pub fn most_written(&self) -> u64 {
+        self.settled.saturating_add(most(self.held))
+    }
+
+    #[cfg(kani)]
+    pub fn chunks(&self) -> u64 {
+        self.chunks
+    }
 }

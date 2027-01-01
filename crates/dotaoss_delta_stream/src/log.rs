@@ -29,6 +29,8 @@ mod reader;
 #[cfg(feature = "log-write")]
 mod writer;
 
+#[cfg(all(kani, feature = "log-write"))]
+pub(crate) use cap::{CLOSING_BYTES, Cap};
 pub use index::ChunkEntry;
 pub use reader::{LogEnds, LogEvent, LogReader, Progress, Trailer};
 #[cfg(feature = "log-write")]

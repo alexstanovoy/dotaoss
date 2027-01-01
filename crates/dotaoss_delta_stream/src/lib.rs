@@ -108,6 +108,9 @@ pub mod varint;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 pub mod web;
 
+#[cfg(test)]
+mod proofs;
+
 pub use chain::{HASH_TICKS, SYNC_TICKS};
 pub use codec::{Codec, Delta, Step};
 pub use control::ControlFrame;

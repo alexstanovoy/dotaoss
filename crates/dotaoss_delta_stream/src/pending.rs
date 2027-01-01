@@ -72,9 +72,51 @@ impl<T, const COUNT: usize> Pending<T, COUNT> {
         Some(taken.step)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, kani))]
     pub fn held(&self) -> (usize, usize) {
         (self.waiting.len(), self.bytes)
+    }
+
+    #[cfg(kani)]
+    pub fn holds(&self, seq: u64) -> bool {
+        self.waiting.iter().any(|waiting| waiting.seq == seq)
+    }
+
+    /// Whether no step is there twice, and the steps and their bytes are as many as they may be and as they are counted.
+    #[cfg(kani)]
+    pub fn holds_its_bounds(&self) -> bool {
+        let counted = self
+            .waiting
+            .iter()
+            .try_fold(0usize, |sum, waiting| sum.checked_add(waiting.bytes));
+        self.waiting.len() <= COUNT
+            && self.waiting.iter().enumerate().all(|(nth, one)| {
+                self.waiting
+                    .iter()
+                    .skip(nth + 1)
+                    .all(|other| one.seq != other.seq)
+            })
+            && counted == Some(self.bytes)
+            && self.bytes <= self.max_bytes
+    }
+}
+
+#[cfg(kani)]
+impl<const COUNT: usize> Pending<(), COUNT> {
+    /// Any `count` steps.
+    pub fn any(count: usize) -> Self {
+        let mut waiting = Vec::with_capacity(COUNT + 1);
+        for _ in 0..count {
+            let seq = kani::any();
+            let bytes = kani::any();
+            let step = ();
+            waiting.push(Waiting { seq, bytes, step });
+        }
+        Self {
+            waiting,
+            bytes: kani::any(),
+            max_bytes: kani::any(),
+        }
     }
 }
 

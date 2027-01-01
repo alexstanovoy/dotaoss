@@ -370,7 +370,7 @@ class KaniManifestTest(unittest.TestCase):
                 proofs = "\n".join(source for owner, _, source in proof_modules() if owner == crate)
                 self.assertTrue(proofs)
                 unshared = re.search(r"^const UNSHARED: \w+ = (\w+);$", proofs, flags=re.MULTILINE)
-                if crate == "dotaoss_sim":
+                if crate in ("dotaoss_sim", "dotaoss_delta_stream"):
                     self.assertNotRegex(proofs, r"(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?static\s")
                 else:
                     self.assertIsNotNone(unshared)
@@ -384,7 +384,7 @@ class KaniManifestTest(unittest.TestCase):
         all_rows = list_kani("--lane", "all", "--list")
 
         self.assertTrue(all(row[1] == "gate" for row in gate_rows))
-        self.assertEqual({row[2] for row in gate_rows}, {"dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_sim"})
+        self.assertEqual({row[2] for row in gate_rows}, {"dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_sim", "dotaoss_delta_stream"})
         self.assertTrue(all(row[1] in {"gate", "ext"} for row in ext_rows))
         self.assertTrue(all(row[1] == "night" for row in night_rows))
         self.assertGreater(len(gate_rows), 0)
@@ -573,6 +573,7 @@ CRATES = {
     "dotaoss_client_sdk": ["dotaoss_wire"],
     "dotaoss_sim": ["dotaoss_core"],
     "dotaoss_server": ["dotaoss_sim", "dotaoss_wire"],
+    "dotaoss_delta_stream": [],
 }
 TESTS_BUILD_ON = {"dotaoss_sim": ["dotaoss_dev_features", "dotaoss_client_sdk"], "dotaoss_dev_features": []}
 FIXTURE_HARNESSES = (

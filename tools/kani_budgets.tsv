@@ -1,4 +1,4 @@
-# Every Kani harness of dotaoss_proto, dotaoss_wire, dotaoss_core and dotaoss_sim (tools/kani.sh proves them), with the most CBMC may have to work through for it:
+# Every Kani harness of dotaoss_proto, dotaoss_wire, dotaoss_core, dotaoss_sim and dotaoss_delta_stream (tools/kani.sh proves them), with the most CBMC may have to work through for it:
 # the steps of its program, the checks and the verification conditions, as counted when it was last recorded. A run fails a harness that takes
 # over 20 % more. `tools/kani.sh --lane LANE --record-budgets` writes the counts anew. memory_mb is what it took at most: a run starts no
 # more harnesses at once than fit the memory.
@@ -125,3 +125,6 @@ C11h	night	dotaoss_core	proofs::admission_refuses_casts_at_an_unseen_unit	969056
 C11i	night	dotaoss_core	proofs::admission_refuses_items_at_an_unseen_unit	394197	12800	15859	2191
 C11j	night	dotaoss_core	proofs::admission_refuses_orders_to_a_controlled_unit	805556	12826	28533	3264
 C11k	night	dotaoss_core	proofs::admission_refuses_a_held_unit_its_bag	259413	12794	12537	2223
+D1	gate	dotaoss_delta_stream	proofs::varint_strict	187973	711	3290	797
+D2	gate	dotaoss_delta_stream	proofs::pending_bound	211045	1037	11063	2790
+D3	gate	dotaoss_delta_stream	proofs::log_cap	3294	143	280	53

@@ -252,7 +252,7 @@ class GateFlow(unittest.TestCase):
             for tier in ("standard", "extended"):
                 self.assertEqual(proofs(self.passes(tier, FLOW_CRATES=crates)), [], (crates, tier))
         self.assertEqual(proofs(self.passes(FLOW_CRATES="dotaoss_sim dotaoss_server")), ["kani.sh --lane gate --crate dotaoss_sim"])
-        for crate in ("dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_sim"):
+        for crate in ("dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_sim", "dotaoss_delta_stream"):
             self.assertEqual(proofs(self.passes("--again", FLOW_CRATES=crate)), [f"kani.sh --lane gate --crate {crate} --again"])
             self.assertEqual(proofs(self.passes("extended", "--again", FLOW_CRATES=crate)), ["kani.sh --lane ext --affected --base origin/main --again"])
         self.write("tools/kani_budgets.tsv", "changed\n")

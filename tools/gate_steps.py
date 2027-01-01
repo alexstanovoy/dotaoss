@@ -19,7 +19,7 @@ REACH = {"standard": "direct", "extended": "consumers"}
 STATIC, LINT = "static", "lint"
 # The lanes that build and test, the longest first: tools/gate_flow.py starts them in this order.
 LANES = ("test", "release", "proofs", "fuzz", "wasm", "macos", "panic")
-PROVED = ("dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_sim")
+PROVED = ("dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_sim", "dotaoss_delta_stream")
 KIT_CRATES = tuple(f"dotaoss_kit{i:02d}" for i in range(1, 11))
 AUDITED = ("dotaoss_proto", "dotaoss_wire")  # the crates with the entrypoints that tools/panic_audit follows
 SERVER_CLIENTS = ("dotaoss_lua",)  # linted with their own features below
@@ -293,7 +293,7 @@ def proof_step(plan: Plan, tier: str, again: bool) -> Step:
         selection = ("--affected", *plan.selection)
     stand_for_it = {f"kani-{lane}:full", "kani-ext:full", f"kani-ext:{plan.files}", "kani-all"} - {f"kani-{lane}:{plan.files}"}
     return Step(f"kani-{lane}", "proofs", fixed("tools/kani.sh", "--lane", lane, *selection, *(["--again"] if again else [])), bool(proved) or runner,
-                "dotaoss_proto, dotaoss_wire, dotaoss_core, dotaoss_sim and the Kani runner are unchanged", units=(plan.files,),
+                f"{', '.join(PROVED)} and the Kani runner are unchanged", units=(plan.files,),
                 also_checked_by=tuple(sorted(stand_for_it)))
 
 
