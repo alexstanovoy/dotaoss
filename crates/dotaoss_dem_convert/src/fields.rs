@@ -471,22 +471,16 @@ pub(crate) fn unit_name_in<'a>(
     entity_name_in(entity, ent_name_path, entity_names)
 }
 
-/// Decodes a Source 2 `PlayerID_t` field (zigzag-encoded inside `varuint32`:
-/// `0 -> 0`, `1 -> -1` (none), `2 -> 1`, `4 -> 2`, ..., `18 -> 9`).
+/// Reads the player of a field: nobody is -1.
 #[inline]
 pub(crate) fn read_player_id(entity: &Entity, path: Option<&FieldPath>) -> Option<i32> {
-    let raw = read_u32(entity, path)?;
-    let signed = ((raw >> 1) as i32) ^ -((raw & 1) as i32);
-    (signed >= 0).then_some(signed)
+    entity.i32(path?).filter(|&player| player >= 0)
 }
 
-/// Decodes a Source 2 `AbilityID_t` field (zigzag-encoded inside `varuint32`:
-/// `1 -> -1` (none), `2 * id -> id` for valid positive Valve ability/item IDs).
+/// Reads the ability or item of a field: none is -1 or 0.
 #[inline]
 pub(crate) fn read_ability_id(entity: &Entity, path: Option<&FieldPath>) -> Option<u32> {
-    let raw = read_u32(entity, path)?;
-    let signed = ((raw >> 1) as i32) ^ -((raw & 1) as i32);
-    (signed > 0).then_some(signed as u32)
+    read_u32(entity, path).filter(|&ability| ability > 0)
 }
 
 /// Reads an unsigned integer stored as `u32`, `u64`, `i32`, or `i64`.
