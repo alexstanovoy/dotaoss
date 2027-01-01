@@ -6,12 +6,13 @@
 mod stream_world;
 
 use dotaoss_world::LocalMatchKits as _;
+use std::io::Cursor;
 use std::num::NonZeroU32;
 use std::path::Path;
 use std::sync::Arc;
 
 use dotaoss_delta_stream::{
-    ControlFrame, LogConfig, LogWriter, Publisher, PublisherConfig, Trailer,
+    ControlFrame, FrameLimits, LogConfig, LogReader, LogWriter, Publisher, PublisherConfig, Trailer,
 };
 use dotaoss_proto::{
     AbilitySlot, AttackTarget, Audience, Body, CameraTarget, Cheat, ClientMsg, Codec, DraftAction,
@@ -167,6 +168,8 @@ fn main() {
     wire_outbox_seeds();
     wire_client_socket_seeds();
     wire_admission_seeds();
+    stream_seeds();
+    stream_log_seeds();
 }
 
 fn proto_decode_seeds() {
@@ -1364,8 +1367,6 @@ fn wire_admission_seeds() {
         "seed-allowance-burst-and-ticks",
         &allowance,
     );
-
-    write_stream_seeds();
 }
 
 /// A small world in which three bodies walk and something happens now and then.
@@ -1386,7 +1387,7 @@ fn stream_state(tick: u32) -> Arc<stream_world::World> {
 }
 
 /// What a publisher tells of its first ticks, as the input of `stream_subscriber`: each frame after the time that goes by.
-fn write_stream_seeds() {
+fn stream_seeds() {
     for packed in [false, true] {
         let config = PublisherConfig {
             packed,
@@ -1454,14 +1455,36 @@ fn write_stream_seeds() {
         frame.encode(&mut bytes);
         write_seed("stream_frames", name, &bytes);
     }
+}
 
+fn stream_log_writer(chunk_ticks: u32) -> LogWriter<stream_world::WorldCodec, Vec<u8>> {
     let config = LogConfig {
-        chunk_ticks: 50,
+        chunk_ticks,
         trailer_reserve: 100,
         ..LogConfig::default()
     };
+    LogWriter::new(stream_world::WorldCodec, Vec::new(), b"seed", config).expect("there is room")
+}
+
+/// A log without its index, as it is when its writer is stopped, and where its chunks start.
+fn stream_log_unfinished(log: &[u8]) -> (Vec<u8>, Vec<usize>) {
     let codec = stream_world::WorldCodec;
-    let mut writer = LogWriter::new(codec, Vec::new(), b"seed", config).expect("there is room");
+    let reader = LogReader::open(codec, Cursor::new(log), FrameLimits::default());
+    let reader = reader.expect("a good log");
+    let chunks = reader.chunks();
+    let end = chunks
+        .last()
+        .map_or(0, |last| last.offset + u64::from(last.bytes));
+    let starts = chunks.iter().map(|chunk| chunk.offset as usize);
+    (log[..end as usize].to_vec(), starts.collect())
+}
+
+/// Logs as the input of `stream_log`: the tick to seek stands in front.
+fn stream_log_seeds() {
+    let seed = |name: &str, tick: u16, log: &[u8]| {
+        write_seed("stream_log", name, &[&tick.to_le_bytes()[..], log].concat());
+    };
+    let mut writer = stream_log_writer(50);
     for tick in 0..120 {
         if tick % 40 == 30 {
             let _ = writer.sideband(tick, 1, b"aside").expect("it is written");
@@ -1475,8 +1498,37 @@ fn write_stream_seeds() {
         bytes: b"trailer".to_vec(),
     };
     let log = writer.finish(Some(&trailer)).expect("it ends").output;
-    // The tick to seek stands in front.
-    let whole = [&70u16.to_le_bytes()[..], &log].concat();
-    write_seed("stream_log", "seed-whole", &whole);
-    write_seed("stream_log", "seed-cut", &whole[..whole.len() * 2 / 3]);
+    seed("seed-whole", 70, &log);
+    seed("seed-cut", 70, &log[..log.len() * 2 / 3]);
+    let (mut damaged, starts) = stream_log_unfinished(&log);
+    damaged[starts[1]] ^= 1;
+    seed("seed-damaged", 70, &damaged);
+
+    // Two chunks, each good in itself, of which the second one starts before the first one ends.
+    let single = |ticks: std::ops::Range<u32>| {
+        let mut writer = stream_log_writer(u32::MAX);
+        for tick in ticks {
+            let state = stream_world::World {
+                tick,
+                events: vec![tick],
+                ..stream_world::World::default()
+            };
+            let _ = writer.push(tick, Arc::new(state)).expect("it is written");
+        }
+        stream_log_unfinished(&writer.finish(None).expect("it ends").output)
+    };
+    let (mut overlapping, _) = single(0..40);
+    let (second, starts) = single(20..30);
+    overlapping.extend_from_slice(&second[starts[0]..]);
+    seed("seed-overlapping", 25, &overlapping);
+
+    let mut aside = stream_log_writer(50);
+    for tick in 0..8 {
+        let _ = aside.sideband(tick, 1, b"aside").expect("it is written");
+    }
+    seed(
+        "seed-aside",
+        3,
+        &aside.finish(None).expect("it ends").output,
+    );
 }
