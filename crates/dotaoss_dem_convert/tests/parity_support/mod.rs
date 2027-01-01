@@ -623,6 +623,7 @@ fn build_schema() -> (Vec<u8>, Vec<u8>) {
             ("int32", "m_iTeamSlot", None),
             ("int32", "m_iLevel", None),
             ("int32", "m_iRespawnSeconds", None),
+            ("int32", "m_iKills", None),
         ],
     );
     sb.serializer(

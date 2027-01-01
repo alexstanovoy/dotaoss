@@ -637,3 +637,23 @@ fn repeated_death_lines_in_one_packet_emit_one_fall() {
         .count();
     assert_eq!((deaths, destroyed, bounties), (1, 1, 1));
 }
+
+#[test]
+fn forged_team_kills_saturate_scoreboard_without_panicking() {
+    let mut demo = two_heroes();
+    demo.dire_ally = Some(HeroSpec::new(12, CLS_HERO_PUDGE, TEAM_DIRE, 2));
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3002,
+        ops: vec![DeltaEnt::Update(
+            2,
+            vec![
+                (&[1, 1, 5], Val::I32(i32::from(u16::MAX))),
+                (&[1, 2, 5], Val::I32(i32::from(u16::MAX))),
+            ],
+        )],
+        msgs: Vec::new(),
+    });
+    let snapshots = opened("forged-kills", demo.build());
+    let last = snapshots.last().expect("a snapshot");
+    assert_eq!(last.view.scores, [0, u16::MAX]);
+}

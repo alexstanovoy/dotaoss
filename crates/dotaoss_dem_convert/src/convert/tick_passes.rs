@@ -4053,18 +4053,7 @@ impl Converter {
             day: Ticks::new(dotaoss_tick),
             light: env.time_of_day_override,
         };
-        let scores = [
-            players
-                .iter()
-                .filter(|p| p.team == Team::Radiant)
-                .map(|p| p.kills)
-                .sum(),
-            players
-                .iter()
-                .filter(|p| p.team == Team::Dire)
-                .map(|p| p.kills)
-                .sum(),
-        ];
+        let scores = [Team::Radiant, Team::Dire].map(|team| score_of(&players, team));
 
         let pos_of_entity = |ent_idx: u32| -> Option<(f64, f64)> {
             let ent = env.entities.get(ent_idx)?;
@@ -4707,6 +4696,12 @@ fn read_hero_learned_talents(
     Some(learned)
 }
 
+/// The kills of a team's players, as many as a score holds: a recording may be forged.
+fn score_of(players: &[PlayerView], team: Team) -> u16 {
+    let side = players.iter().filter(|player| player.team == team);
+    side.fold(0, |score, player| score.saturating_add(player.kills))
+}
+
 fn combine_shared_magic_resist(base: Fixed, owner: Fixed, percent: i32) -> Fixed {
     let one = i128::from(Fixed::ONE.raw);
     let shared_num = i128::from(owner.raw) * i128::from(percent);
@@ -4977,6 +4972,17 @@ fn ground_item_charges(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_score_holds_no_more_kills_than_it_can() {
+        let seats = [SlotId::of::<0>(), SlotId::of::<1>()];
+        let players = seats.map(|slot| PlayerView {
+            kills: u16::MAX,
+            ..crate::convert::tests::test_player_view(slot, Team::Radiant)
+        });
+        assert_eq!(score_of(&players, Team::Radiant), u16::MAX);
+        assert_eq!(score_of(&players, Team::Dire), 0);
+    }
 
     #[test]
     fn a_copy_of_a_hero_knows_what_that_hero_does_whoever_made_it() {

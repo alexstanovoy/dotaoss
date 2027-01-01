@@ -35,6 +35,7 @@ mod projectiles;
 pub mod stats;
 mod upgrade_choice;
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -145,6 +146,9 @@ pub enum ConvertError {
     NoMatchData,
     #[error("thread pool error: {0}")]
     ThreadPool(String),
+    /// Only in a batch, where a recording that trips the converter must not end the others.
+    #[error("the converter panicked on this replay, the place is in its error output")]
+    Panicked,
 }
 
 /// Converts a list of `(input, output)` pairs in parallel using a bounded `rayon` pool,
@@ -153,6 +157,17 @@ pub fn convert_batch(
     pairs: &[(PathBuf, PathBuf)],
     options: &BatchOptions,
 ) -> Result<BatchReport, ConvertError> {
+    convert_batch_with(pairs, options, convert_file)
+}
+
+fn convert_batch_with<F>(
+    pairs: &[(PathBuf, PathBuf)],
+    options: &BatchOptions,
+    convert_one: F,
+) -> Result<BatchReport, ConvertError>
+where
+    F: Fn(&Path, &Path, &ConvertOptions) -> Result<ConvertStats, ConvertError> + Sync,
+{
     let start = Instant::now();
     let mut sorted: Vec<(PathBuf, PathBuf)> = pairs.to_vec();
     sorted.sort_unstable_by(|a, b| a.0.cmp(&b.0));
@@ -178,7 +193,8 @@ pub fn convert_batch(
                 }
                 let mut opts = options.convert.clone();
                 opts.meta_path = options.write_meta.then(|| out.with_extension("meta"));
-                match convert_file(inp, out, &opts) {
+                let converted = catch_unwind(AssertUnwindSafe(|| convert_one(inp, out, &opts)));
+                match converted.unwrap_or(Err(ConvertError::Panicked)) {
                     Ok(stats) => BatchFileResult {
                         input: inp.display().to_string(),
                         output: out.display().to_string(),
@@ -727,5 +743,49 @@ mod tests {
         let map_size = dotaoss_core::rules::GRID_CELLS as i32 * dotaoss_core::rules::GRID_CELL_SIZE;
         assert_eq!(clamped_lo.x.raw, -2_048 * 65536);
         assert_eq!(clamped_hi.x.raw, (map_size + 2_048) * 65536 - 1);
+    }
+
+    #[test]
+    fn a_panicking_file_fails_alone_and_preserves_batch_report_and_siblings() {
+        let pairs: Vec<(PathBuf, PathBuf)> = ["a", "b", "c"]
+            .into_iter()
+            .map(|name| {
+                (
+                    PathBuf::from(format!("{name}.dem")),
+                    PathBuf::from(format!("{name}.drp")),
+                )
+            })
+            .collect();
+        for workers in [1, 2] {
+            let options = BatchOptions {
+                workers,
+                ..BatchOptions::default()
+            };
+            let report = convert_batch_with(&pairs, &options, |inp, _out, _opts| {
+                if inp.ends_with("b.dem") {
+                    panic!("simulated converter panic");
+                }
+                Ok(ConvertStats {
+                    input_bytes: 100,
+                    output_drp_bytes: 50,
+                    ..ConvertStats::default()
+                })
+            })
+            .expect("batch report");
+            assert_eq!(
+                (report.total_files, report.succeeded, report.failed),
+                (3, 2, 1)
+            );
+            assert_eq!(
+                (report.total_input_bytes, report.total_output_drp_bytes),
+                (200, 100)
+            );
+            assert!(report.files[0].ok && report.files[2].ok);
+            assert!(!report.files[1].ok);
+            assert_eq!(
+                report.files[1].error.as_deref(),
+                Some(ConvertError::Panicked.to_string().as_str())
+            );
+        }
     }
 }
