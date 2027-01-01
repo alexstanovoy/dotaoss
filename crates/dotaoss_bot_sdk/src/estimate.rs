@@ -6,8 +6,8 @@
 )]
 
 use crate::{AbilityEvalContext, AbilityObservation, DamageCadence, OwnerUpgrades};
-use dotaoss_core::{ITEM_DEBUFF_IMMUNITY_EFFECT, UseSpec, rules};
-use dotaoss_proto::{DamageKind, StatusFlags, UnitKind, UnitView};
+use dotaoss_core::{Pierces, UseSpec, rules};
+use dotaoss_proto::{DamageKind, StatusFlags, UnitView};
 
 use crate::memory::Snapshot;
 pub use crate::tactics::effective_hp;
@@ -82,26 +82,17 @@ fn accepts(mask: i64, kind: DamageKind) -> bool {
     mask & bit != 0
 }
 
-pub fn magic_reaches(target: &UnitView) -> bool {
-    // The status also covers Debuff Immunity whose effect is hidden. The received
-    // resistance already includes the bonus. Couriers have innate spell immunity.
-    target.statuses.bits & StatusFlags::MAGIC_IMMUNE == 0
-        || target.effects.iter().any(|effect| {
-            effect.id == ITEM_DEBUFF_IMMUNITY_EFFECT
-                || effect.id == dotaoss_proto::EffectId::MINOTAUR_HORN_IMMUNE
-        })
-        || target.kind != UnitKind::Courier
-}
-
 pub fn spell_reaches(
     definition: &dotaoss_core::AbilityDef,
     target: &UnitView,
     kind: DamageKind,
-    magic_reaches: bool,
 ) -> bool {
-    target.statuses.bits & StatusFlags::MAGIC_IMMUNE == 0
-        || (kind == DamageKind::Magical && magic_reaches)
-        || definition.pierces.reaches(Some(target.kind))
+    dotaoss_core::spell_damage_reaches(
+        definition.pierces,
+        Some(target.kind),
+        target.statuses.bits & StatusFlags::MAGIC_IMMUNE != 0,
+        kind,
+    )
 }
 
 pub fn mitigated(amount: f64, kind: DamageKind, target: &UnitView) -> f64 {
@@ -140,7 +131,6 @@ pub fn spell_damage(
     let actor = observation.actor;
     let target = observation.target;
     let mut damage = 0.0;
-    let magic_reaches = magic_reaches(target);
     let mut mana = actor.mana.max(0);
     for ability in &actor.abilities {
         let (Some(level @ 1..), Some(mana_cost)) = (ability.level, ability.mana_cost()) else {
@@ -167,7 +157,7 @@ pub fn spell_damage(
         };
         if !accepts(mask, projection.kind)
             || projection.cadence != DamageCadence::Attack
-                && !spell_reaches(definition, target, projection.kind, magic_reaches)
+                && !spell_reaches(definition, target, projection.kind)
         {
             continue;
         }
@@ -236,7 +226,12 @@ fn item_damage(
     mut mana: i32,
 ) -> f64 {
     if !accepts(mask, DamageKind::Magical)
-        || !magic_reaches(target)
+        || !dotaoss_core::spell_damage_reaches(
+            Pierces::No,
+            Some(target.kind),
+            target.statuses.bits & StatusFlags::MAGIC_IMMUNE != 0,
+            DamageKind::Magical,
+        )
         || !dotaoss_core::kind_def(target.kind).struck_by_area_spells
     {
         return 0.0;

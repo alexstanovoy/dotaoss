@@ -1284,12 +1284,15 @@ impl HitCx<'_> {
         // Physical damage passes an ethereal unit by (Dota's Ghost Form: "immune to physical
         // damage"). Non-piercing Pure spell damage is blocked by Debuff Immunity (7.33+);
         // Magical spell damage passes through reduced by BKB's multiplicative +60% MR.
+        let pierces = if blow.pierces_immunity {
+            dotaoss_core::Pierces::Yes
+        } else {
+            dotaoss_core::Pierces::No
+        };
         let blocked_pure_spell = !ignore_reflectable_blocks
-            && stat.spell_immune
             && blow.spell
-            && blow.kind == DamageKind::Pure
-            && !blow.pierces_immunity
-            && !blow.removal;
+            && !blow.removal
+            && !dotaoss_core::spell_damage_reaches(pierces, None, stat.spell_immune, blow.kind);
         let cold_embrace_phys = blow.kind == DamageKind::Physical
             && !blow.removal
             && on_it.is_some_and(|m| {

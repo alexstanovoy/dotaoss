@@ -66,6 +66,35 @@ pub enum AmpRule {
     MagicalAttack(i32),
 }
 
+/// Whether a spell's targeting or effect reaches a unit under Debuff Immunity:
+/// non-couriers remain reachable, while spell-immune couriers require `pierces`.
+#[inline]
+pub const fn spell_reaches_immunity(
+    pierces: crate::Pierces,
+    target_kind: Option<dotaoss_proto::UnitKind>,
+    spell_immune: bool,
+) -> bool {
+    !spell_immune
+        || !matches!(target_kind, Some(dotaoss_proto::UnitKind::Courier))
+        || pierces.reaches(target_kind)
+}
+
+/// Whether spell damage of `damage_kind` lands on a unit under Debuff Immunity:
+/// Physical and Magical spell damage pass through Debuff Immunity on non-couriers,
+/// while Pure spell damage and spell-immune couriers require `pierces`.
+#[inline]
+pub const fn spell_damage_reaches(
+    pierces: crate::Pierces,
+    target_kind: Option<dotaoss_proto::UnitKind>,
+    spell_immune: bool,
+    damage_kind: DamageKind,
+) -> bool {
+    spell_reaches_immunity(pierces, target_kind, spell_immune)
+        && (!spell_immune
+            || !matches!(damage_kind, DamageKind::Pure)
+            || pierces.reaches(target_kind))
+}
+
 /// Damage after an outgoing amplification.
 #[inline]
 pub fn amplify(amount: i32, bp: i32) -> i32 {
@@ -807,5 +836,68 @@ mod tests {
             let shown = Fixed::from_ratio(bp, rules::NOMINAL_BP);
             assert_eq!(magic_resist_bp(shown), bp);
         }
+    }
+
+    #[test]
+    fn spell_damage_reach_blocks_only_nonpiercing_pure_and_spell_immune_couriers() {
+        use crate::Pierces;
+        use dotaoss_proto::UnitKind;
+
+        for kind in [DamageKind::Physical, DamageKind::Magical, DamageKind::Pure] {
+            assert!(spell_damage_reaches(
+                Pierces::No,
+                Some(UnitKind::Hero),
+                false,
+                kind
+            ));
+            assert!(spell_damage_reaches(
+                Pierces::Yes,
+                Some(UnitKind::Hero),
+                true,
+                kind
+            ));
+            assert!(spell_damage_reaches(
+                Pierces::Yes,
+                Some(UnitKind::Courier),
+                true,
+                kind
+            ));
+            assert!(!spell_damage_reaches(
+                Pierces::No,
+                Some(UnitKind::Courier),
+                true,
+                kind
+            ));
+            assert!(!spell_damage_reaches(
+                Pierces::NotCouriers,
+                Some(UnitKind::Courier),
+                true,
+                kind
+            ));
+        }
+        assert!(spell_damage_reaches(
+            Pierces::No,
+            Some(UnitKind::Hero),
+            true,
+            DamageKind::Physical
+        ));
+        assert!(spell_damage_reaches(
+            Pierces::No,
+            Some(UnitKind::Hero),
+            true,
+            DamageKind::Magical
+        ));
+        assert!(!spell_damage_reaches(
+            Pierces::No,
+            Some(UnitKind::Hero),
+            true,
+            DamageKind::Pure
+        ));
+        assert!(spell_damage_reaches(
+            Pierces::NotCouriers,
+            Some(UnitKind::Hero),
+            true,
+            DamageKind::Pure
+        ));
     }
 }

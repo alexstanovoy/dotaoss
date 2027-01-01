@@ -7,7 +7,7 @@ use std::num::NonZeroU64;
 
 use dotaoss_bot_sdk::{
     AbilityEvalContext, AbilityObservation, Bot, BotError, BotRng, BotSession, Commands, Turn,
-    estimate::{magic_reaches, mitigated, spell_damage, spell_reaches},
+    estimate::{mitigated, spell_damage, spell_reaches},
     memory::Memory,
     orders::{Delivery, delivery},
     test_support::{CONTRACT_PREGAME_TICKS, open_sessions, run_match_with_bots, solo_mid_roster},
@@ -353,12 +353,7 @@ fn nonpiercing_magic_estimates_use_avatar_resistance_without_applying_it_twice()
         caster: None,
         inflictor: None,
     });
-    assert!(spell_reaches(
-        definition,
-        &target,
-        DamageKind::Magical,
-        magic_reaches(&target)
-    ));
+    assert!(spell_reaches(definition, &target, DamageKind::Magical));
     target.magic_resist = Fixed::from_ratio(6000, rules::NOMINAL_BP);
     assert!((mitigated(100.0, DamageKind::Magical, &target) - 40.0).abs() < 1e-3);
 }
@@ -371,18 +366,8 @@ fn observed_debuff_immunity_without_an_effect_still_allows_magic_damage() {
     target.statuses.bits = StatusFlags::MAGIC_IMMUNE;
     target.effects.clear();
     target.magic_resist = Fixed::from_ratio(6000, rules::NOMINAL_BP);
-    assert!(spell_reaches(
-        definition,
-        &target,
-        DamageKind::Magical,
-        magic_reaches(&target)
-    ));
-    assert!(!spell_reaches(
-        definition,
-        &target,
-        DamageKind::Pure,
-        magic_reaches(&target)
-    ));
+    assert!(spell_reaches(definition, &target, DamageKind::Magical));
+    assert!(!spell_reaches(definition, &target, DamageKind::Pure));
     assert!((mitigated(100.0, DamageKind::Magical, &target) - 40.0).abs() < 1e-3);
 }
 
@@ -407,6 +392,36 @@ fn hook_estimates_exclude_couriers() {
     assert_eq!(
         project_spell(AbilityId::MEAT_HOOK, UnitKind::Courier, false),
         0.0
+    );
+}
+
+#[test]
+fn physical_spells_reach_debuff_immune_heroes_while_nonpiercing_pure_does_not() {
+    let mut checked = 0usize;
+    for def in dotaoss_core::ABILITIES {
+        if def.damage != Some(DamageKind::Physical) {
+            continue;
+        }
+        let plain = project_spell(def.id, UnitKind::Hero, false);
+        if plain <= 0.0 {
+            continue;
+        }
+        let immune = project_spell(def.id, UnitKind::Hero, true);
+        assert!(
+            immune > 0.0,
+            "physical spell {} must estimate nonzero damage through debuff immunity (plain={plain}, immune={immune})",
+            def.key
+        );
+        assert!(
+            (immune - plain).abs() < 1e-3,
+            "physical spell {} must match plain damage against debuff-immune hero (plain={plain}, immune={immune})",
+            def.key
+        );
+        checked += 1;
+    }
+    assert!(
+        checked >= 20,
+        "expected broad sweep of physical spells, checked only {checked}"
     );
 }
 

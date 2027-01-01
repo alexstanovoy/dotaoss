@@ -119,25 +119,18 @@ impl World {
         }
     }
 
-    /// Whether an ability's effect reaches a unit under Dota 7.33+ Debuff Immunity:
+    /// Whether an ability's effect reaches a unit under Debuff Immunity:
     /// heroes and creeps can be targeted and struck through Debuff Immunity (non-piercing
     /// debuffs are suppressed dormantly and non-piercing Pure damage is blocked in `hitting`);
-    /// a spell-immune courier still requires `Pierces::All`.
+    /// a spell-immune courier still requires piercing immunity.
     pub fn spell_reaches(&self, ability: AbilityId, target: Entity) -> bool {
-        if !self
+        let spell_immune = self
             .stats
             .get(target)
-            .is_some_and(|stats| stats.spell_immune)
-        {
-            return true;
-        }
+            .is_some_and(|stats| stats.spell_immune);
         let kind = self.kind.get(target).copied();
-        if kind != Some(UnitKind::Courier) {
-            return true;
-        }
-        ability_def(ability)
-            .map_or(Pierces::No, |def| def.pierces)
-            .reaches(kind)
+        let pierces = ability_def(ability).map_or(Pierces::No, |def| def.pierces);
+        dotaoss_core::spell_reaches_immunity(pierces, kind, spell_immune)
     }
 
     /// Whether `ability` may hit `target` (neither invulnerable, nor a glyphed creep, and
