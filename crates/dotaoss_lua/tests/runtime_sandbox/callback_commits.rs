@@ -317,7 +317,7 @@ fn a_direct_move_uses_unit_pathfinding_around_a_tree_and_arrives() {
         "unit pathfinding must route around the standing tree"
     );
 }
-#[cfg(all(feature = "native", target_os = "linux"))]
+#[cfg(all(feature = "native", unix))]
 #[test]
 fn the_first_visibility_query_fits_the_production_callback_budget() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);

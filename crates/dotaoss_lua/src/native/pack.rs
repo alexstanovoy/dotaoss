@@ -88,7 +88,7 @@ impl LuaTeam {
 pub fn prepare_activity_profiles(
     banks: &mut [ModuleBank],
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         let game = match std::env::var_os("DOTAOSS_DOTA_PATH") {
             Some(path) => Some(heatel::locate::locate_game_dir(
@@ -104,7 +104,7 @@ pub fn prepare_activity_profiles(
             }
         }
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(unix))]
     let _ = banks;
     Ok(())
 }
