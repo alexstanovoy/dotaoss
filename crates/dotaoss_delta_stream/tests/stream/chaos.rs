@@ -72,6 +72,8 @@ struct Run {
     frame: u64,
     tick: u32,
     pause: u32,
+    /// Whether nothing at all changes in this pause, not even a countdown.
+    quiet: bool,
     worlds: [World; 2],
     sides: [Side; 2],
     packed: bool,
@@ -96,6 +98,8 @@ struct Found {
     restarts: u32,
     switches: u32,
     pauses: u32,
+    quiet_pauses: u32,
+    quiet_ends: u32,
     wholes: u32,
     repeats: u32,
     events: u32,
@@ -123,6 +127,7 @@ impl Run {
             frame: 0,
             tick: 0,
             pause: 0,
+            quiet: false,
             worlds: [start.clone(), start],
             sides: [Side::new(0, 1, packed), Side::new(1, 1, packed)],
             packed,
@@ -143,16 +148,21 @@ impl Run {
 
     /// Lets a tick, or a frame of a pause, go by.
     fn move_worlds(&mut self) {
-        if self.pause == 0 && self.random.chance(5) {
+        if self.pause == 0 && self.random.chance(12) {
             self.pause = 90 + self.random.below(60) as u32;
+            self.quiet = self.random.chance(5_000);
             self.found.pauses += 1;
+            self.found.quiet_pauses += u32::from(self.quiet);
         }
         self.pause = self.pause.saturating_sub(1);
         self.tick += u32::from(self.pause == 0);
         let calm = self.random.chance(200);
         for world in &mut self.worlds {
             world.events.clear();
-            world.countdown = self.pause.div_ceil(30);
+            world.countdown = match self.pause.div_ceil(30) {
+                1.. if self.quiet => 9,
+                countdown => countdown,
+            };
             world.tick = self.tick;
             if self.pause > 0 || calm {
                 continue;
@@ -402,14 +412,14 @@ impl Run {
                 self.found.switches += 1;
             }
         } else {
-            // The line is good again, and the worlds stand still: in the end both sides are the same.
+            // The line is good again, and the worlds stand still: in the end both sides are the same. In a quiet pause nothing tells
+            // the last steps again that were lost, and the time does not show it either.
             self.line.loss = 0;
             self.burst = 0;
-            self.pause = 0;
-            self.tick += 1;
+            self.tick += u32::from(!self.quiet);
             for world in &mut self.worlds {
                 world.events.clear();
-                world.countdown = 0;
+                world.countdown = u32::from(self.quiet);
                 world.tick = self.tick;
             }
             self.publish();
@@ -423,6 +433,8 @@ impl Run {
         for _ in 0..live {
             self.step(true);
         }
+        self.quiet = self.random.chance(5_000);
+        self.found.quiet_ends += u32::from(self.quiet);
         for _ in 0..90 {
             self.step(false);
         }
@@ -485,6 +497,8 @@ fn runs(part: u64) {
         all.restarts += found.restarts;
         all.switches += found.switches;
         all.pauses += found.pauses;
+        all.quiet_pauses += found.quiet_pauses;
+        all.quiet_ends += found.quiet_ends;
         all.wholes += found.wholes;
         all.repeats += found.repeats;
         all.events += found.events;
@@ -497,6 +511,8 @@ fn runs(part: u64) {
         all.restarts,
         all.switches,
         all.pauses,
+        all.quiet_pauses,
+        all.quiet_ends,
         all.wholes,
         all.repeats,
         all.events,

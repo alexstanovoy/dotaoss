@@ -659,3 +659,33 @@ fn the_same_question_is_never_asked_twice_within_half_a_second() {
     };
     assert_eq!(asked, [first, ASK(0), ASK(0)]);
 }
+
+/// In a pause without a countdown neither the state nor the tick changes, and no later step shows that one was lost.
+#[test]
+fn a_step_lost_before_a_quiet_pause_is_asked_for_while_it_lasts() {
+    let mut publisher = running(10);
+    let mut subscriber = joined(&mut publisher, at(0));
+    let paused = Arc::new(World {
+        countdown: 99,
+        events: Vec::new(),
+        ..(*world(10)).clone()
+    });
+    let lost = publisher.publish(10, Arc::clone(&paused)).unwrap();
+    assert!(lost.plain.is_some());
+    let (mut told, mut asked) = (0, Vec::new());
+    for frame in 1..=30 {
+        let now = at(frame * 33);
+        if let Some(packet) = publisher.publish(10, Arc::clone(&paused)).unwrap().plain {
+            told += 1;
+            assert_eq!(kind(packet.bytes()), ("sync", 0));
+            let came = receive(&mut subscriber, now, packet.bytes());
+            assert_eq!(came.ticks(), [], "nothing is new");
+            asked.extend(came.sent);
+        }
+    }
+    assert_eq!(told, 2, "every half second");
+    assert_eq!(asked, [ASK(11)]);
+    let repair = answer(&mut publisher, &ASK(11)).unwrap();
+    let came = receive(&mut subscriber, at(1_000), &repair);
+    assert_eq!(*came.shown[0].state, *paused);
+}

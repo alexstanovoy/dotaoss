@@ -10,7 +10,8 @@ use crate::frame::{Change, Frame, FrameLimits, Origin, Snapshot, TickSync};
 
 /// Ticks between two state hashes.
 pub const HASH_TICKS: u32 = 90;
-/// Ticks without a change after which a [`TickSync`] is due.
+/// Ticks without a change after which a [`TickSync`] is due. In a pause, where ticks stand still, as many calls without a change
+/// count as much: whoever has lost the last step learns of it by that alone.
 pub const SYNC_TICKS: u32 = 15;
 
 /// Whether `now` is `time` or more after `then`. Counted in nanoseconds: the difference of two `Duration`s can panic, as far as a
@@ -120,6 +121,8 @@ pub(crate) struct Steps<C: Codec> {
     /// The ticks of the last frame and of the last one with a hash.
     told: u32,
     hashed: u32,
+    /// How many calls made no frame since the last one.
+    quiet: u32,
     payload: Vec<u8>,
 }
 
@@ -133,6 +136,7 @@ impl<C: Codec> Steps<C> {
             newest: None,
             told: 0,
             hashed: 0,
+            quiet: 0,
             payload: Vec::new(),
         }
     }
@@ -168,9 +172,11 @@ impl<C: Codec> Steps<C> {
                 .encode_delta(chain.older(), &chain.last, &state, step, &mut self.payload)?;
         let hash_due = tick.saturating_sub(self.hashed) >= HASH_TICKS;
         if delta == Delta::Unchanged {
-            let due = hash_due || tick.saturating_sub(self.told) >= SYNC_TICKS;
-            if !due {
+            let quiet = self.quiet.saturating_add(1);
+            let still = quiet.max(tick.saturating_sub(self.told));
+            if !hash_due && still < SYNC_TICKS {
                 self.newest = Some((tick, state));
+                self.quiet = quiet;
                 return Ok(None);
             }
             let seq = chain.seq;
@@ -260,6 +266,7 @@ impl<C: Codec> Steps<C> {
     fn tell(&mut self, tick: u32, state: Arc<C::State>, hash: Option<u64>) {
         self.newest = Some((tick, state));
         self.told = tick;
+        self.quiet = 0;
         if hash.is_some() {
             self.hashed = tick;
         }
