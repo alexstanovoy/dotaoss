@@ -1133,8 +1133,8 @@ impl Memory {
             {
                 return Err(MemoryError("bot seat or match changed"));
             }
-            if previous.tick.checked_add(1) != Some(tick.index()) {
-                return Err(MemoryError("repeated or missing bot turn"));
+            if tick.index() <= previous.tick {
+                return Err(MemoryError("repeated or non-increasing bot turn"));
             }
         }
         let mut frame = Snapshot::capture_team_reusing(sessions, self.retired.take())?;

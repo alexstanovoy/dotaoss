@@ -43,7 +43,8 @@ struct Connection<T> {
     outcome: Option<Outcome>,
 }
 
-/// Play a lossless stream with one connection per controlled seat.
+/// Play a stream with one connection per controlled seat, continuing past ticks dropped by a
+/// real-time server.
 pub fn play<T: Transport>(
     connections: Vec<(T, Seated)>,
     bot: &mut dyn Bot,
@@ -52,8 +53,8 @@ pub fn play<T: Transport>(
     play_recorded(connections, bot, seed, None)
 }
 
-/// Play a lossless stream with one connection per controlled seat, optionally recording the first
-/// seat's filtered stream to `recording`.
+/// Play a stream with one connection per controlled seat, continuing past skipped ticks and
+/// optionally recording the first seat's filtered stream to `recording`.
 pub fn play_recorded<T: Transport>(
     connections: Vec<(T, Seated)>,
     bot: &mut dyn Bot,
@@ -61,17 +62,17 @@ pub fn play_recorded<T: Transport>(
     recording: Option<&mut ReplayWriter>,
 ) -> io::Result<Played> {
     let mut rng = BotRng::new(seed);
-    let mut expected: Option<Tick> = None;
+    let mut last: Option<Tick> = None;
     drive(connections, &[], recording, |sessions, commands| {
         let tick = sessions
             .first()
             .and_then(|session| session.current())
             .ok_or_else(|| io::Error::other("missing bot snapshot"))?
             .tick;
-        if expected.is_some_and(|next| next != tick) {
-            return Err(io::Error::other("repeated or missing bot turn"));
+        if last.is_some_and(|prev| tick <= prev) {
+            return Err(io::Error::other("repeated or non-increasing bot turn"));
         }
-        expected = tick.after(dotaoss_proto::Ticks::new(1));
+        last = Some(tick);
         let turn = Turn {
             tick,
             sessions,
@@ -714,5 +715,86 @@ mod recording_tests {
             err.to_string().contains("recording failed"),
             "expected recording failure, got: {err}"
         );
+    }
+
+    #[test]
+    fn play_continues_past_skipped_tick_to_match_over() {
+        use dotaoss_client_sdk::test_fixtures::{side_record, test_match_info, unit_row, view_at};
+        use dotaoss_proto::{MatchStats, PlayerId, SlotId, Team, TickMode, Ticks, UnitKind};
+        use std::collections::VecDeque;
+
+        struct QueueTransport(VecDeque<ServerMsg>);
+        impl Transport for QueueTransport {
+            fn recv(&mut self) -> io::Result<Option<ServerMsg>> {
+                Ok(self.0.pop_front())
+            }
+            fn send(&mut self, _: &ClientMsg) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        struct CountingBot {
+            seats: [SlotId; 1],
+            memory: crate::memory::Memory,
+            turns: u32,
+        }
+        impl crate::Bot for CountingBot {
+            fn seats(&self) -> &[SlotId] {
+                &self.seats
+            }
+            fn think(
+                &mut self,
+                turn: crate::Turn<'_>,
+                out: &mut crate::Commands,
+            ) -> Result<(), crate::BotError> {
+                let session = turn.validate(&self.seats, out)?;
+                let _ = self.memory.observe(session).map_err(crate::BotError::new)?;
+                self.turns += 1;
+                Ok(())
+            }
+        }
+
+        let mut info = test_match_info();
+        info.mode = TickMode::Realtime;
+        let seated = Seated {
+            player: PlayerId(1),
+            slot: SlotId::of::<0>(),
+            tick_rate: 30,
+            mode: TickMode::Realtime,
+            hero: Some(info.picks[0].hero),
+            rejoin: None,
+        };
+        let mut inbound = VecDeque::new();
+        inbound.push_back(ServerMsg::MatchStart {
+            info: Box::new(info),
+        });
+        for tick in 1..=21 {
+            if tick == 10 {
+                continue;
+            }
+            let mut hero = unit_row(1, UnitKind::Hero, 600);
+            hero.owner = Some(SlotId::of::<0>());
+            let mut view = view_at(tick, vec![hero]);
+            view.viewer = Some(Team::Radiant);
+            view.players[0].unit = Some(view.units[0].id);
+            inbound.push_back(ServerMsg::Tick(Box::new(side_record(view))));
+        }
+        inbound.push_back(ServerMsg::MatchOver {
+            winner: Team::Radiant,
+            stats: MatchStats {
+                duration: Ticks::new(21),
+                leaves: Vec::new(),
+                slots: Vec::new(),
+            },
+        });
+        let mut bot = CountingBot {
+            seats: [SlotId::of::<0>()],
+            memory: crate::memory::Memory::new(),
+            turns: 0,
+        };
+        let played = play(vec![(QueueTransport(inbound), seated)], &mut bot, 7)
+            .expect("live runner must continue after a skipped tick");
+        assert_eq!(played.outcomes.len(), 1);
+        assert_eq!(played.outcomes[0].winner, Team::Radiant);
+        assert_eq!(bot.turns, 20);
     }
 }

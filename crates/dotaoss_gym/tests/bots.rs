@@ -1133,3 +1133,74 @@ fn debug_pause_action_pauses_seated_match_and_stops_play_match() {
     assert!(lua_stopped.stats.is_none());
     assert_eq!(lua_stopped.ticks, 3);
 }
+
+#[test]
+fn lua_team_bot_trait_continues_past_skipped_tick_and_rejects_repeated_tick() {
+    use dotaoss_bot_sdk::BotRng;
+    use dotaoss_lua::{BotSeat, Keys, Limits, LuaTeam};
+
+    let mut game = Seated::<Player>::new(&match_spec()).expect("seated");
+    let seats = [SlotId::of::<0>()];
+    let mut lua = LuaTeam::new(
+        Team::Radiant,
+        &[BotSeat {
+            slot: SlotId::of::<0>(),
+            hero: HeroId::SHADOW_FIEND,
+        }],
+        Limits::DEFAULT,
+        Keys {
+            hash: [1, 2],
+            random: 3,
+        },
+    )
+    .expect("lua");
+    let mut rng = BotRng::new(1);
+    let mut commands = Commands::for_seats(&seats).expect("commands");
+
+    let s0 = game.session(SlotId::of::<0>()).expect("s0");
+    let tick1 = s0.tick().expect("tick 1");
+    Bot::think(
+        &mut lua,
+        Turn {
+            tick: tick1,
+            sessions: &[s0],
+            rng: &mut rng,
+        },
+        &mut commands,
+    )
+    .expect("tick 1");
+
+    // Advance two ticks without invoking lua (simulating a skipped tick).
+    game.step().expect("step 1");
+    game.step().expect("step 2");
+    commands.clear();
+    let s0 = game.session(SlotId::of::<0>()).expect("s0");
+    let tick3 = s0.tick().expect("tick 3");
+    assert_eq!(tick3.index(), tick1.index() + 2);
+    Bot::think(
+        &mut lua,
+        Turn {
+            tick: tick3,
+            sessions: &[s0],
+            rng: &mut rng,
+        },
+        &mut commands,
+    )
+    .expect("LuaTeam Bot::think must accept a skipped tick");
+
+    // Repeating tick 3 must still be refused.
+    commands.clear();
+    assert!(
+        Bot::think(
+            &mut lua,
+            Turn {
+                tick: tick3,
+                sessions: &[s0],
+                rng: &mut rng,
+            },
+            &mut commands,
+        )
+        .is_err(),
+        "LuaTeam Bot::think must reject a repeated tick"
+    );
+}

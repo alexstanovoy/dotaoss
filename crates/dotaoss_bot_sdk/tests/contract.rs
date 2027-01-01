@@ -286,14 +286,14 @@ fn replay_stream_reproduces_sdk_bot_commands() {
 }
 
 #[test]
-fn memory_refuses_repeated_missing_and_foreign_observations() {
+fn memory_refuses_repeated_and_foreign_observations_but_accepts_skipped_ticks() {
     let (mut game, mut sessions, _) = open_match(&solo_mid_roster(), DOTA_ID, RulePreset::SoloMid);
     let mut memory = Memory::new();
     let hero = sessions[0].own_hero().unwrap();
     let seen = (sessions[0].current().unwrap().tick.index(), hero.pos);
     memory.observe(&sessions[0]).unwrap();
     assert_eq!(memory.last_seen(hero.id), Some(seen));
-    let repeated = "repeated or missing bot turn";
+    let repeated = "repeated or non-increasing bot turn";
     assert_eq!(memory.observe(&sessions[0]).err().unwrap().0, repeated);
     assert_eq!(
         memory.observe(&sessions[1]).err().unwrap().0,
@@ -307,6 +307,8 @@ fn memory_refuses_repeated_missing_and_foreign_observations() {
             }
         }
     }
+    let after_gap = memory.observe(&sessions[0]).expect("skipped tick accepted");
+    assert_eq!(after_gap.tick, seen.0 + 2);
     assert_eq!(memory.observe(&sessions[0]).err().unwrap().0, repeated);
 }
 

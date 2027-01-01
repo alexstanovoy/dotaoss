@@ -344,12 +344,9 @@ impl dotaoss_bot_sdk::Bot for LuaTeam {
     ) -> Result<(), dotaoss_bot_sdk::BotError> {
         use dotaoss_bot_sdk::BotError;
         let _ = turn.validate(&self.slots, out)?;
-        if self
-            .last_tick
-            .is_some_and(|tick| tick.checked_add(1) != Some(turn.tick.index()))
-        {
+        if self.last_tick.is_some_and(|tick| turn.tick.index() <= tick) {
             return Err(BotError::new(dotaoss_bot_sdk::memory::MemoryError(
-                "repeated or missing bot turn",
+                "repeated or non-increasing bot turn",
             )));
         }
         self.last_turn = self.think_team(turn.sessions).map_err(BotError::new)?;
