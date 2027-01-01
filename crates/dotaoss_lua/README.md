@@ -82,9 +82,12 @@ counter, and ticks spent on one-time initialization do not extend it. The next r
 turn was accepted. The worker restores discarded host continuations such as attack-once completion before computing that
 request, while keeping Lua script globals. Cleanup leaves timed-out work to finish on its bounded fuel.
 
-Native directory preloading requires Linux `openat2` and procfs. It pins objects
+Native directory preloading uses Linux `openat2` and procfs. It pins objects
 before classification, rejects symlinks/submounts/nonregular files and reads sources
 through pinned descriptors. Tree depth, entry count and source bytes are bounded.
+On other Unix platforms, such as macOS, a path-based loader refuses the same kinds of source
+but cannot detect a directory replaced while it is being loaded, so load only packs that no
+untrusted process can modify.
 Setup I/O has no latency guarantee. Thinks load exclusively from the completed bank.
 `bots/` and bare module names address pack sources; `game/` addresses the optional
 runtime-source root. Diagnostics use logical module names.

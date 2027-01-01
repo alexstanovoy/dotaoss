@@ -11,9 +11,9 @@ mod deterministic_math;
 mod dota_conformance;
 mod dota_leniency;
 mod dota_surface;
-#[cfg(all(feature = "native", target_os = "linux"))]
+#[cfg(all(feature = "native", unix))]
 mod embedding_statistics;
-#[cfg(all(feature = "native", target_os = "linux"))]
+#[cfg(all(feature = "native", unix))]
 mod fixed_hero;
 mod fixed_script_fuel;
 #[cfg(feature = "native")]
@@ -26,14 +26,14 @@ mod handle_retention;
 mod hostile;
 #[cfg(feature = "native")]
 mod live_draft;
-#[cfg(all(feature = "native", target_os = "linux"))]
+#[cfg(all(feature = "native", unix))]
 mod local_scripts;
 mod modules;
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 mod movement_stability;
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 mod native_driver;
-#[cfg(all(feature = "native", target_os = "linux"))]
+#[cfg(all(feature = "native", unix))]
 mod native_files;
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 mod native_worker;

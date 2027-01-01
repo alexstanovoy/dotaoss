@@ -48,11 +48,14 @@ use dotaoss_bot_sdk::orders::{Delivery, delivery};
 
 #[cfg(target_os = "linux")]
 mod files;
-#[cfg(target_os = "linux")]
+#[cfg(all(unix, not(target_os = "linux")))]
+mod portable_files;
+#[cfg(unix)]
 mod timing_profiles;
 
 /// Preloads regular Lua files into an immutable-ready bank. Only setup performs filesystem I/O.
-/// Linux requires openat2 and trusted procfs; descendants may contain neither symlinks nor submounts.
+/// Linux requires openat2 and trusted procfs; descendants may contain neither symlinks nor submounts. Other Unix platforms
+/// refuse the same kinds of source, but cannot detect a directory replaced while it is being loaded.
 pub fn load_modules(
     pack: &Path,
     runtime: Option<&Path>,
@@ -65,7 +68,14 @@ pub fn load_modules(
         bank.prepare_workshop();
         Ok(bank)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(all(unix, not(target_os = "linux")))]
+    {
+        let mut bank = portable_files::load(pack, runtime, limits)?;
+        timing_profiles::populate(&mut bank, runtime)?;
+        bank.prepare_workshop();
+        Ok(bank)
+    }
+    #[cfg(not(unix))]
     {
         let _ = (pack, runtime, limits);
         Err(BindingError::Configuration(
