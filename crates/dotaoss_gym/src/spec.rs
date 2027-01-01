@@ -46,6 +46,9 @@ pub struct MatchSpec {
     pub immortal_structures: bool,
     /// Heroes take damage but never die.
     pub immortal_heroes: bool,
+    /// Whether neutral item crafting and Madstone are enabled. Defaults to the server's
+    /// default for the map and preset ([`dotaoss_world::MatchConfig::default_neutral_items`]).
+    pub neutral_items: bool,
     /// Optional custom death limit overriding the map's default death cap (`1..=1000`).
     /// When `None`, the map's default death limit applies.
     pub death_limit_override: Option<u16>,
@@ -102,6 +105,7 @@ impl MatchSpec {
             catalogue: Catalogue::FULL,
             immortal_structures: false,
             immortal_heroes: false,
+            neutral_items: dotaoss_world::MatchConfig::default_neutral_items(map, preset),
             death_limit_override: None,
             fixed_respawn_override: None,
             spawn_modifiers: Vec::new(),

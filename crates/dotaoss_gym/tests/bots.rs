@@ -514,3 +514,88 @@ fn repeated_walk_resends_after_displacement_manta_and_taunt_without_breaking_swi
         }
     }
 }
+
+#[test]
+fn match_spec_matches_lobby_seed_enables_default_neutral_items_and_hides_seed() {
+    use dotaoss_core::DOTA_ID;
+    use dotaoss_gym::{Game, LocalLobby};
+    use dotaoss_proto::{OutgoingOrder, RulePreset, ServerMsg};
+    use dotaoss_world::{LocalLobbyKits as _, MatchConfig};
+
+    const SEED: u64 = 0x0012_3456_789a_bcde;
+    const TICKS: u32 = 2_000;
+    let heroes = [
+        HeroId::SHADOW_FIEND,
+        HeroId::AXE,
+        HeroId::LINA,
+        HeroId::SVEN,
+        HeroId::MIRANA,
+        HeroId::PUDGE,
+        HeroId::URSA,
+        HeroId::JUGGERNAUT,
+        HeroId::ANTIMAGE,
+        HeroId::DROW_RANGER,
+    ];
+    let picks: Vec<Pick> = (0u8..)
+        .zip(heroes)
+        .map(|(slot, hero)| Pick {
+            slot: SlotId::new(slot).expect("slot"),
+            team: if slot < 5 { Team::Radiant } else { Team::Dire },
+            hero,
+        })
+        .collect();
+
+    let spec = MatchSpec::new(DOTA_ID, picks.clone(), SEED, 20_000);
+    let (mut game, streams) = Game::<Privileged>::new(&spec).expect("match");
+    let Some(ServerMsg::MatchStart { info }) = streams[7].first() else {
+        panic!("expected MatchStart");
+    };
+    let told = (**info).clone();
+    assert_eq!(
+        told.neutral_items,
+        MatchConfig::default_neutral_items(DOTA_ID, RulePreset::Default),
+        "standard Dota MatchSpec must default neutral_items to the server default"
+    );
+    assert_ne!(
+        told.match_id, SEED,
+        "public match_id must not expose the raw match seed"
+    );
+
+    for _ in 0..TICKS {
+        game.advance::<GymError>(&[const { None }; 10], 1, |_| Ok(()))
+            .expect("tick");
+    }
+    let spec_hash = game.truth().hash();
+
+    // A match built from the public match_id must not reproduce the original match.
+    let mut guess_spec = MatchSpec::new(told.map, told.picks.clone(), told.match_id, 20_000);
+    guess_spec.rules = told.rules;
+    let (mut guessed, _) = Game::<Privileged>::new(&guess_spec).expect("guessed match");
+    for _ in 0..TICKS {
+        guessed
+            .advance::<GymError>(&[const { None }; 10], 1, |_| Ok(()))
+            .expect("tick");
+    }
+    assert_ne!(
+        guessed.truth().hash(),
+        spec_hash,
+        "a seat must not be able to replay the match RNG from its public match_id"
+    );
+
+    // A lobby match with the same seed and picks must produce the exact same world hash.
+    let mut lobby = LocalLobby::new(DOTA_ID, RulePreset::Default, SEED, false).expect("lobby");
+    for pick in &picks {
+        assert!(lobby.pick_and_ready(pick.slot, pick.hero), "{pick:?}");
+    }
+    let (mut from_lobby, _) = lobby.start().expect("start");
+    let none: [&[OutgoingOrder]; 10] = [&[]; 10];
+    for _ in 0..TICKS {
+        let step = from_lobby.step_shared(&none, &[]).expect("step");
+        from_lobby.recycle_streams(step.streams);
+    }
+    assert_eq!(
+        spec_hash,
+        from_lobby.hash(),
+        "MatchSpec and LocalLobby with the same seed must produce identical worlds"
+    );
+}

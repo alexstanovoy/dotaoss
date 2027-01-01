@@ -62,12 +62,12 @@ fn turn() -> [Order; 5] {
 /// The match the gym builds from `duel(seed, …)`, set up by hand the way a server's network loop
 /// takes a connection's orders: each in arrival order, through the same order line.
 fn reference(seed: u64) -> (LocalMatch, Vec<Vec<ServerMsg>>) {
-    let bytes = seed.to_le_bytes();
+    let secrets = dotaoss_world::MatchSecrets::seeded(seed);
     let spec = duel(seed, 60);
     let config = MatchConfig {
-        match_id: seed,
-        master_key: core::array::from_fn(|index| bytes[index % bytes.len()]),
-        stream: seed,
+        match_id: secrets.match_id,
+        master_key: secrets.master_key,
+        stream: secrets.stream,
         picks: picks(),
         map: spec.map,
         mode: TickMode::Lockstep,
@@ -76,7 +76,7 @@ fn reference(seed: u64) -> (LocalMatch, Vec<Vec<ServerMsg>>) {
         spawn_modifiers: Vec::new(),
         immortal_structures: false,
         immortal_heroes: false,
-        neutral_items: false,
+        neutral_items: spec.neutral_items,
         death_limit_override: None,
         fixed_respawn_override: None,
         skip_fountain_linger: false,

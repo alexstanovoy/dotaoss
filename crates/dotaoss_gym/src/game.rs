@@ -999,11 +999,11 @@ fn validate(spec: &MatchSpec) -> Result<(), GymError> {
 }
 
 fn match_config(spec: &MatchSpec) -> MatchConfig {
-    let bytes = spec.seed.to_le_bytes();
+    let secrets = dotaoss_world::MatchSecrets::seeded(spec.seed);
     MatchConfig {
-        match_id: spec.seed,
-        master_key: core::array::from_fn(|index| bytes[index % bytes.len()]),
-        stream: spec.seed,
+        match_id: secrets.match_id,
+        master_key: secrets.master_key,
+        stream: secrets.stream,
         picks: spec.picks.clone(),
         map: spec.map,
         mode: TickMode::Lockstep,
@@ -1013,7 +1013,7 @@ fn match_config(spec: &MatchSpec) -> MatchConfig {
         spawn_modifiers: spec.spawn_modifiers.clone(),
         immortal_structures: spec.immortal_structures,
         immortal_heroes: spec.immortal_heroes,
-        neutral_items: false,
+        neutral_items: spec.neutral_items,
         death_limit_override: spec.death_limit_override,
         fixed_respawn_override: spec.fixed_respawn_override,
         skip_fountain_linger: false,
