@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Kani formal verification of dotaoss_proto, dotaoss_wire, dotaoss_core and dotaoss_sim: every crate is compiled once and its
-# harnesses are proved side by side under a memory cap. tools/kani.py does the work; the harnesses, their lanes and what CBMC
-# may have to work through for each stand in tools/kani_budgets.tsv.
+# Kani formal verification of dotaoss_proto, dotaoss_wire, dotaoss_core, dotaoss_sim and dotaoss_delta_stream: every crate is
+# compiled once and its harnesses are proved side by side under a memory cap. tools/kani.py does the work; the harnesses, their
+# lanes and what CBMC may have to work through for each stand in tools/kani_budgets.tsv.
 #
 # Pinned toolchain: kani-verifier 0.68.0 (CBMC 6.11.0). Any other version fails the run: what a
 # harness covers, and what it costs, is only known for this one. Install once with:
