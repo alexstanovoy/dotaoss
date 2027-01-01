@@ -124,3 +124,110 @@ fn demo_creeps_keep_their_npc_faction_and_upgrade_names_on_the_custom_team() {
     .expect("script");
     support::assert_ran_clean(&lua.think(&sessions[0]).expect("think"));
 }
+
+#[test]
+fn raised_summons_and_combat_wards_report_real_names_vision_speed_and_variance() {
+    use dotaoss_client_sdk::IssuedOrder;
+    use dotaoss_proto::{AbilitySlot, Cheat, Order, Target, Vec2};
+
+    let (mut local, mut sessions) = support::local_with_modifiers(
+        &[
+            (Team::Radiant, HeroId::LYCAN),
+            (Team::Radiant, HeroId::VENOMANCER),
+            (Team::Dire, HeroId::SHADOW_FIEND),
+        ],
+        Vec::new(),
+    );
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        0,
+        &[Cheat::StartGame, Cheat::Levels { count: 4 }, Cheat::Refresh],
+    );
+    support::apply_cheats(
+        &mut local,
+        &mut sessions,
+        1,
+        &[Cheat::Levels { count: 4 }, Cheat::Refresh],
+    );
+    // Lycan learns & casts Summon Wolves (slot 0); Venomancer learns & casts Plague Ward (slot 2).
+    support::step_issued(
+        &mut local,
+        &mut sessions,
+        0,
+        &[IssuedOrder::hero(Order::Learn {
+            slot: AbilitySlot::of::<0>(),
+        })],
+    );
+    support::step_issued(
+        &mut local,
+        &mut sessions,
+        1,
+        &[IssuedOrder::hero(Order::Learn {
+            slot: AbilitySlot::of::<2>(),
+        })],
+    );
+    support::step_issued(
+        &mut local,
+        &mut sessions,
+        0,
+        &[IssuedOrder::hero(Order::Cast {
+            slot: AbilitySlot::of::<0>(),
+            target: Target::None,
+        })],
+    );
+    let veno_pos = sessions[1].own_hero().unwrap().pos;
+    support::step_issued(
+        &mut local,
+        &mut sessions,
+        1,
+        &[IssuedOrder::hero(Order::Cast {
+            slot: AbilitySlot::of::<2>(),
+            target: Target::Pos(veno_pos + Vec2::from_ints(200, 0)),
+        })],
+    );
+    for _ in 0..15 {
+        support::step_issued(&mut local, &mut sessions, 0, &[]);
+    }
+
+    let mut bank = dotaoss_lua::ModuleBank::new(dotaoss_lua::SCRIPT_LIMITS);
+    bank.prepare_workshop();
+    bank.insert(
+        "bot_generic",
+        br#"
+        function Think()
+            local found_wolf = false
+            local found_ward = false
+            for _, unit in ipairs(GetUnitList(UNIT_LIST_ALL)) do
+                local name = unit:GetUnitName()
+                if name == "npc_dota_lycan_wolf1" then
+                    found_wolf = true
+                    assert(unit:GetDayTimeVisionRange() == 1200, "wolf day vision")
+                    assert(unit:GetNightTimeVisionRange() == 800, "wolf night vision")
+                    assert(unit:GetBaseMovementSpeed() == 400, "wolf base move speed")
+                    assert(unit:GetBaseDamageVariance() == 1, "wolf base damage variance")
+                elseif name == "npc_dota_venomancer_plague_ward" then
+                    found_ward = true
+                    assert(unit:GetDayTimeVisionRange() == 800, "ward day vision")
+                    assert(unit:GetNightTimeVisionRange() == 800, "ward night vision")
+                    assert(unit:GetBaseDamageVariance() == 1, "ward base damage variance")
+                    assert(unit:GetAttackProjectileSpeed() == 1900, "ward projectile speed")
+                end
+            end
+            assert(found_wolf, "expected summoned wolf with template unit name")
+            assert(found_ward, "expected summoned plague ward with template unit name")
+        end
+    "#,
+    )
+    .expect("insert");
+    let mut lua = support::seat_team(
+        Team::Radiant,
+        SlotId::of::<0>(),
+        HeroId::LYCAN,
+        dotaoss_lua::SCRIPT_LIMITS,
+        support::DEFAULT_KEYS,
+    );
+    lua.set_modules(bank).expect("modules");
+    lua.load_pack().expect("load");
+    support::assert_ran_clean(&lua.think(&sessions[0]).expect("think"));
+}

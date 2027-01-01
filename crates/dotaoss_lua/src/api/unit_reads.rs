@@ -77,16 +77,17 @@ pub(super) fn base_definition(state: &State, id: EntityId) -> Option<&'static Un
     if let Some(hero) = state.hero(id).and_then(dotaoss_core::hero_def) {
         return Some(hero.unit);
     }
-    dotaoss_client_sdk::unit_definition(state.snapshot.as_ref()?.map, state.unit(id)?)
+    let unit = state.unit(id)?;
+    unit.template
+        .and_then(dotaoss_core::raised_unit_definition)
+        .or_else(|| dotaoss_client_sdk::unit_definition(state.snapshot.as_ref()?.map, unit))
 }
 
 /// The `ProjectileSpeed` of a unit's script, a summon's or a ward's too; 0 for one that throws
 /// nothing, and in Workshop mode a melee hero's speed from its data.
 fn attack_projectile_speed(state: &State, id: EntityId) -> i32 {
-    let raised = || dotaoss_core::raised_unit_definition(state.unit(id)?.template?);
-    if let Some(speed) = base_definition(state, id)
-        .or_else(raised)
-        .and_then(|definition| definition.projectile_speed)
+    if let Some(speed) =
+        base_definition(state, id).and_then(|definition| definition.projectile_speed)
     {
         return speed;
     }
