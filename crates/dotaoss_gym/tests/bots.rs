@@ -1,6 +1,6 @@
 use dotaoss_bot::StockBot;
 use dotaoss_bot_sdk::{Bot, BotError, Commands, Turn};
-use dotaoss_gym::{GymError, MatchSpec, Player, Privileged, Seated, play_match};
+use dotaoss_gym::{GymError, MatchOutcome, MatchSpec, Player, Privileged, Seated, play_match};
 use dotaoss_proto::{HeroId, Pick, SlotId, Team};
 
 fn match_spec() -> MatchSpec {
@@ -102,13 +102,11 @@ fn controller_sequences_fork_with_the_match_and_remain_independent() {
 fn a_match_cap_has_no_fictitious_draw() {
     let mut left = StockBot::new(vec![SlotId::of::<0>()]).unwrap();
     let mut right = StockBot::new(vec![SlotId::of::<1>()]).unwrap();
-    assert_eq!(
-        play_match(&match_spec(), &mut [&mut left, &mut right]).unwrap_err(),
-        GymError::TickLimit {
-            tick: 12,
-            limit: 12
-        }
-    );
+    let result = play_match(&match_spec(), &mut [&mut left, &mut right]).expect("cut match");
+    assert_eq!(result.outcome, MatchOutcome::Cut);
+    assert_ne!(result.outcome, MatchOutcome::Draw);
+    assert!(result.stats.is_none());
+    assert_eq!(result.ticks, 12);
 }
 
 #[test]
@@ -998,4 +996,140 @@ fn silenced_hexed_and_muted_stock_bot_issues_zero_refused_casts_or_items() {
             refused.first()
         );
     }
+}
+
+#[test]
+fn debug_pause_action_pauses_seated_match_and_stops_play_match() {
+    use dotaoss_proto::MatchAction;
+
+    struct Pauser {
+        seat: [SlotId; 1],
+        at_tick: u32,
+        fired: bool,
+    }
+    impl Bot for Pauser {
+        fn seats(&self) -> &[SlotId] {
+            &self.seat
+        }
+        fn think(&mut self, turn: Turn<'_>, out: &mut Commands) -> Result<(), BotError> {
+            let _ = turn.validate(&self.seat, out)?;
+            if !self.fired && turn.tick.index() >= self.at_tick {
+                self.fired = true;
+                out.action(self.seat[0], MatchAction::DebugPause)
+                    .map_err(BotError::new)?;
+            }
+            Ok(())
+        }
+    }
+
+    let mut game = Seated::<Player>::new(&match_spec()).expect("seated");
+    let mut pauser = Pauser {
+        seat: [SlotId::of::<0>()],
+        at_tick: 3,
+        fired: false,
+    };
+    let mut other = Probe::single(1);
+    game.step_with(&mut [&mut pauser, &mut other])
+        .expect("t1->2");
+    game.step_with(&mut [&mut pauser, &mut other])
+        .expect("t2->3");
+    let tick_before = game.tick();
+    assert_eq!(tick_before, 3);
+    let stepped = game
+        .step_with(&mut [&mut pauser, &mut other])
+        .expect("debug pause step");
+    assert_eq!(
+        stepped.tick, tick_before,
+        "DebugPause must stop the tick from advancing"
+    );
+    assert!(stepped.paused);
+    assert!(game.is_paused());
+    assert!(
+        game.session(SlotId::of::<0>())
+            .expect("s0")
+            .pause()
+            .is_some(),
+        "DebugPause must reach the match and populate session.pause()"
+    );
+    // Repeated step while paused stays frozen, and resume_debug_pause lets it advance again.
+    let frozen = game.step().expect("frozen step");
+    assert_eq!(frozen.tick, tick_before);
+    assert!(frozen.paused);
+    game.resume_debug_pause();
+    assert!(!game.is_paused());
+    let resumed = game.step().expect("resumed step");
+    assert_eq!(resumed.tick, tick_before + 1);
+    assert!(!resumed.paused);
+    assert!(
+        game.session(SlotId::of::<0>())
+            .expect("s0")
+            .pause()
+            .is_none()
+    );
+
+    // play_match stops cleanly with MatchOutcome::Stopped when a bot emits DebugPause.
+    let mut pauser = Pauser {
+        seat: [SlotId::of::<0>()],
+        at_tick: 4,
+        fired: false,
+    };
+    let mut other = Probe::single(1);
+    let stopped = play_match(&match_spec(), &mut [&mut pauser, &mut other]).expect("stopped");
+    assert_eq!(stopped.outcome, MatchOutcome::Stopped);
+    assert!(stopped.stats.is_none());
+    assert_eq!(stopped.ticks, 4);
+
+    // play_match returns MatchOutcome::Won with stats when a side wins.
+    struct Suicider([SlotId; 1]);
+    impl Bot for Suicider {
+        fn seats(&self) -> &[SlotId] {
+            &self.0
+        }
+        fn think(&mut self, turn: Turn<'_>, out: &mut Commands) -> Result<(), BotError> {
+            let _ = turn.validate(&self.0, out)?;
+            out.push(
+                self.0[0],
+                dotaoss_client_sdk::IssuedOrder::cheat(dotaoss_proto::Cheat::Suicide),
+            )
+            .map_err(BotError::new)
+        }
+    }
+    let mut win_spec = match_spec();
+    win_spec.cheats = true;
+    win_spec.rules.death_limit = 1;
+    let mut loser = Suicider([SlotId::of::<0>()]);
+    let mut winner = Probe::single(1);
+    let won = play_match(&win_spec, &mut [&mut loser, &mut winner]).expect("won");
+    assert_eq!(won.outcome, MatchOutcome::Won(Team::Dire));
+    assert!(won.stats.is_some());
+
+    // A Workshop Lua script calling DebugPause() reaches the gym and stops play_match cleanly.
+    use dotaoss_lua::{BotSeat, Keys, LuaTeam, ModuleBank, SCRIPT_LIMITS};
+    let mut bank = ModuleBank::new(SCRIPT_LIMITS);
+    bank.prepare_workshop();
+    bank.insert(
+        "bot_generic",
+        b"local n = 0 function Think() n = n + 1 if n == 3 then DebugPause() end end",
+    )
+    .expect("insert");
+    let mut lua = LuaTeam::new(
+        Team::Radiant,
+        &[BotSeat {
+            slot: SlotId::of::<0>(),
+            hero: HeroId::SHADOW_FIEND,
+        }],
+        SCRIPT_LIMITS,
+        Keys {
+            hash: [1, 2],
+            random: 3,
+        },
+    )
+    .expect("lua");
+    lua.set_modules(bank).expect("workshop modules");
+    lua.load_pack().expect("pack");
+    let mut dire = Probe::single(1);
+    let lua_stopped = play_match(&match_spec(), &mut [&mut lua, &mut dire]).expect("lua stop");
+    assert_eq!(lua_stopped.outcome, MatchOutcome::Stopped);
+    assert!(lua_stopped.stats.is_none());
+    assert_eq!(lua_stopped.ticks, 3);
 }

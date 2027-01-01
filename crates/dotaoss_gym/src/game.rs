@@ -179,6 +179,8 @@ pub struct Game<A: Access = Player> {
     seats: usize,
     /// The ending every seat was told in `MatchOver`, once the match ended.
     result: Option<(Team, MatchStats)>,
+    /// Whether the match is currently paused (e.g. via `MatchAction::DebugPause`).
+    paused: bool,
     /// Whether the match keeps replay records, which must be drained every tick.
     recorded: bool,
     recorder: Option<Recorder>,
@@ -192,6 +194,7 @@ impl Clone for Game<Privileged> {
             local: self.local.clone(),
             seats: self.seats,
             result: self.result.clone(),
+            paused: self.paused,
             recorded: self.recorded,
             recorder: self.recorder.clone(),
             access: PhantomData,
@@ -217,6 +220,7 @@ impl<A: Access> Game<A> {
             local: local.with_tick_limit(Some(limit)),
             recorded: false,
             result: None,
+            paused: false,
             recorder: None,
             access: PhantomData,
         };
@@ -268,6 +272,7 @@ impl<A: Access> Game<A> {
             seats: spec.picks.len(),
             local: local.with_tick_limit(spec.tick_limit),
             result: None,
+            paused: false,
             recorded: spec.record_meta,
             recorder,
             access: PhantomData,
@@ -344,6 +349,38 @@ impl<A: Access> Game<A> {
             }
         }
         Ok(())
+    }
+
+    /// Whether the match is currently paused.
+    pub const fn is_paused(&self) -> bool {
+        self.paused
+    }
+
+    /// Submits a match-level action (e.g. `MatchAction::DebugPause`, `Pause`, `Unpause`) for
+    /// `seat` and returns each seat's updated pause snapshot.
+    pub fn match_action(
+        &mut self,
+        seat: SlotId,
+        action: dotaoss_proto::MatchAction,
+    ) -> Result<Vec<Vec<ServerMsg>>, GymError> {
+        if self.result.is_some() {
+            return Err(GymError::MatchOver);
+        }
+        let streams = self
+            .local
+            .match_action(seat, action)
+            .map_err(|err| GymError::Match(err.to_string()))?;
+        self.paused = streams
+            .first()
+            .and_then(|stream| stream.last())
+            .is_some_and(|msg| matches!(msg, ServerMsg::Tick(rec) if rec.view.pause.is_some()));
+        Ok(streams)
+    }
+
+    /// Resumes a match paused by `MatchAction::DebugPause`. The next step advances again.
+    pub fn resume_debug_pause(&mut self) {
+        self.local.resume_debug_pause();
+        self.paused = false;
     }
 
     /// Gives each seat at most one order and advances one tick; returns each seat's stream of

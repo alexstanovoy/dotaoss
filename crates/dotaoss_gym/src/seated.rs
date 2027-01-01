@@ -28,12 +28,26 @@ pub struct Stepped {
     pub tick: u32,
     pub outcome: Option<Team>,
     pub limited: bool,
+    pub paused: bool,
+}
+
+/// How a match ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MatchOutcome {
+    /// One side won the match.
+    Won(Team),
+    /// The match ended in a draw.
+    Draw,
+    /// The match reached its tick limit without ending.
+    Cut,
+    /// The match stopped early via a pause action.
+    Stopped,
 }
 
 #[derive(Debug)]
 pub struct MatchResult {
-    pub outcome: Team,
-    pub stats: MatchStats,
+    pub outcome: MatchOutcome,
+    pub stats: Option<MatchStats>,
     pub ticks: u32,
 }
 
@@ -117,6 +131,40 @@ impl<A: Access> Seated<A> {
         self.game.result().map(|(team, _)| team)
     }
 
+    pub const fn is_paused(&self) -> bool {
+        self.game.is_paused()
+    }
+
+    /// Submits a match-level action (e.g. `MatchAction::DebugPause`, `Pause`, `Unpause`) for
+    /// `slot` and folds the resulting pause snapshot into every seat's session.
+    pub fn match_action(
+        &mut self,
+        slot: SlotId,
+        action: dotaoss_proto::MatchAction,
+    ) -> Result<(), GymError> {
+        if self.poisoned {
+            return Err(GymError::Poisoned);
+        }
+        if self.game.is_over() {
+            return Err(GymError::MatchOver);
+        }
+        let _ = self.position(slot)?;
+        let streams = self.game.match_action(slot, action)?;
+        for (seat, (session, stream)) in self.sessions.iter_mut().zip(streams).enumerate() {
+            for message in stream {
+                session
+                    .ingest(message, &mut ())
+                    .map_err(|error| session_error(seat, error))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Resumes a match paused by `MatchAction::DebugPause`. The next step advances again.
+    pub fn resume_debug_pause(&mut self) {
+        self.game.resume_debug_pause();
+    }
+
     pub fn seat_count(&self) -> usize {
         self.sessions.len()
     }
@@ -187,11 +235,23 @@ impl<A: Access> Seated<A> {
     }
 
     pub fn step(&mut self) -> Result<Stepped, GymError> {
+        if self.game.is_paused() {
+            self.ready()?;
+            self.orders.iter_mut().for_each(Vec::clear);
+            self.lines.iter_mut().for_each(Vec::clear);
+            return Ok(Stepped {
+                tick: self.tick(),
+                outcome: None,
+                limited: false,
+                paused: true,
+            });
+        }
         let advance = self.advance(1, |_| {})?;
         Ok(Stepped {
             tick: self.tick(),
             outcome: advance.winner,
             limited: advance.limited,
+            paused: false,
         })
     }
 
@@ -245,6 +305,14 @@ impl<A: Access> Seated<A> {
     pub fn step_with(&mut self, bots: &mut [&mut dyn Bot]) -> Result<Stepped, GymError> {
         self.ready()?;
         self.validate(bots)?;
+        if self.game.is_paused() {
+            return Ok(Stepped {
+                tick: self.tick(),
+                outcome: None,
+                limited: false,
+                paused: true,
+            });
+        }
         self.decide(bots)?;
         self.step()
     }
@@ -269,9 +337,15 @@ impl<A: Access> Seated<A> {
             match self.ready() {
                 Ok(()) => {}
                 Err(GymError::TickLimit { .. }) if observe_cutoff => return decide(self),
+                Err(GymError::TickLimit { .. }) => return Ok(()),
                 Err(error) => return Err(error),
             }
             decide(self)?;
+            if self.game.is_paused() {
+                self.orders.iter_mut().for_each(Vec::clear);
+                self.lines.iter_mut().for_each(Vec::clear);
+                return Ok(());
+            }
             if self.advance(1, &mut record)?.winner.is_some() {
                 return Ok(());
             }
@@ -333,6 +407,7 @@ impl<A: Access> Seated<A> {
                 }
             }
         }
+        let mut actions = Vec::new();
         for controller in &self.controllers {
             for (slot, line) in controller.commands.lines() {
                 let seat = self.position(slot)?;
@@ -351,6 +426,21 @@ impl<A: Access> Seated<A> {
                             Ok::<_, core::convert::Infallible>(())
                         })
                         .map_err(|e| session_error(seat, e))?;
+                }
+            }
+            for (slot, action) in controller.commands.actions() {
+                let _ = self.position(slot)?;
+                actions.push((slot, *action));
+            }
+        }
+        for (slot, action) in actions {
+            if let Ok(streams) = self.game.match_action(slot, action) {
+                for (seat, (session, stream)) in self.sessions.iter_mut().zip(streams).enumerate() {
+                    for message in stream {
+                        session
+                            .ingest(message, &mut ())
+                            .map_err(|error| session_error(seat, error))?;
+                    }
                 }
             }
         }
@@ -441,16 +531,23 @@ pub fn play_match(spec: &MatchSpec, bots: &mut [&mut dyn Bot]) -> Result<MatchRe
     }
     game.run(|game| game.decide(bots), |_| {}, false)?;
     let ticks = game.tick();
-    match game.game.result() {
-        Some((outcome, stats)) => Ok(MatchResult {
-            outcome,
-            stats: stats.clone(),
-            ticks,
-        }),
-        None => Err(GymError::TickLimit {
-            tick: ticks,
-            limit: ticks,
-        }),
+    let (outcome, stats) = match game.game.result() {
+        Some((team, stats)) => (outcome_from_winner(Some(team), false), Some(stats.clone())),
+        None => (outcome_from_winner(None, game.is_paused()), None),
+    };
+    Ok(MatchResult {
+        outcome,
+        stats,
+        ticks,
+    })
+}
+
+const fn outcome_from_winner(winner: Option<Team>, paused: bool) -> MatchOutcome {
+    match winner {
+        Some(Team::Neutral) => MatchOutcome::Draw,
+        Some(team) => MatchOutcome::Won(team),
+        None if paused => MatchOutcome::Stopped,
+        None => MatchOutcome::Cut,
     }
 }
 
@@ -574,5 +671,23 @@ mod tests {
         .unwrap();
         drop(sessions);
         assert!(history.iter().all(|(_, view)| view.upgrade().is_none()));
+    }
+
+    #[test]
+    fn match_outcome_distinguishes_won_draw_cut_and_stopped() {
+        assert_eq!(
+            outcome_from_winner(Some(Team::Radiant), false),
+            MatchOutcome::Won(Team::Radiant)
+        );
+        assert_eq!(
+            outcome_from_winner(Some(Team::Dire), false),
+            MatchOutcome::Won(Team::Dire)
+        );
+        assert_eq!(
+            outcome_from_winner(Some(Team::Neutral), false),
+            MatchOutcome::Draw
+        );
+        assert_eq!(outcome_from_winner(None, false), MatchOutcome::Cut);
+        assert_eq!(outcome_from_winner(None, true), MatchOutcome::Stopped);
     }
 }

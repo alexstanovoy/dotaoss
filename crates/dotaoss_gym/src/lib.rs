@@ -94,7 +94,7 @@ pub use game::{
 pub use lockstep::Lockstep;
 pub use parallel::run_indexed;
 #[cfg(feature = "world")]
-pub use seated::{MatchResult, Seated, Stepped, TeamStats, play_match};
+pub use seated::{MatchOutcome, MatchResult, Seated, Stepped, TeamStats, play_match};
 pub use seed::{
     GameId, MAX_PLANS, MAX_SLOTS, Pairing, SplitMix64, derive_seed, paired_games, seat_seed,
 };
