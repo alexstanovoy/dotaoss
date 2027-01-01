@@ -2,7 +2,8 @@
 
 use crate::StreamError;
 
-/// How many ticks lie between the states of a step.
+/// How many ticks lie between the states of a step. A reader takes both numbers from a server or a file as they are, and nothing
+/// holds them but their type: a codec must neither loop that often nor let a product with them overflow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Step {
     /// From the previous state to the next one. Zero in a pause: the state changes and time does not.
@@ -55,7 +56,8 @@ pub trait Codec {
         bytes: &[u8],
     ) -> Result<Self::State, StreamError>;
 
-    /// The state `ticks` later, if nothing happened but that time went on.
+    /// The state `ticks` later, if nothing happened but that time went on. It cannot fail, and a server or a file may ask for any
+    /// number of ticks up to [`u32::MAX`]: what it costs must not grow with them, and the tick of a state must not overflow.
     fn advance(&self, state: &Self::State, ticks: u32) -> Self::State;
 
     /// A number that tells two states apart. It is compared across machines, so it must not depend on one.
