@@ -9,9 +9,11 @@ mod parity_support;
 use std::io::{Cursor, Read};
 
 use dotadem::Handle;
-use dotadem::kinds::combat_log;
+use dotadem::kinds::{combat_log, dota_user_messages};
 use dotaoss_core::rules;
-use dotaoss_dem_convert::{ConvertError, ConvertOptions, SUPPORTED_BUILD_NUM, convert_reader};
+use dotaoss_dem_convert::{
+    ConvertError, ConvertOptions, ConvertStats, SUPPORTED_BUILD_NUM, convert_reader,
+};
 use dotaoss_proto::limits::MAX_EFFECTS_PER_UNIT;
 use dotaoss_proto::{
     EffectId, EventKind, FrameReader, FullRecord, ReplayRecord, ServerMsg, Team, UnitView,
@@ -19,8 +21,11 @@ use dotaoss_proto::{
 use dotaoss_replay::reader::UnpackedReplay;
 use parity_support::*;
 
-/// Converts a demo and reads every record of the replay back, as any reader of it has to.
-fn converted(name: &str, dem: Vec<u8>) -> Result<Vec<FullRecord>, ConvertError> {
+/// Converts a demo, returning all emitted snapshots alongside its conversion statistics.
+fn convert_with_stats(
+    name: &str,
+    dem: Vec<u8>,
+) -> Result<(Vec<FullRecord>, ConvertStats), ConvertError> {
     let out =
         std::env::temp_dir().join(format!("dotaoss-hostile-{name}-{}.drp", std::process::id()));
     let options = ConvertOptions {
@@ -32,7 +37,7 @@ fn converted(name: &str, dem: Vec<u8>) -> Result<Vec<FullRecord>, ConvertError> 
     if written.is_ok() {
         std::fs::remove_file(&out).expect("remove the replay");
     }
-    result?;
+    let stats = result?;
     let mut unpacked = Vec::new();
     UnpackedReplay::new(Cursor::new(written.expect("a replay")))
         .read_to_end(&mut unpacked)
@@ -48,7 +53,12 @@ fn converted(name: &str, dem: Vec<u8>) -> Result<Vec<FullRecord>, ConvertError> 
         }
     }
     assert_eq!(reader.buffered_len(), 0, "no record is cut short");
-    Ok(snapshots)
+    Ok((snapshots, stats))
+}
+
+/// Converts a demo and reads every record of the replay back, as any reader of it has to.
+fn converted(name: &str, dem: Vec<u8>) -> Result<Vec<FullRecord>, ConvertError> {
+    convert_with_stats(name, dem).map(|(snapshots, _)| snapshots)
 }
 
 fn opened(name: &str, dem: Vec<u8>) -> Vec<FullRecord> {
@@ -656,4 +666,113 @@ fn forged_team_kills_saturate_scoreboard_without_panicking() {
     let snapshots = opened("forged-kills", demo.build());
     let last = snapshots.last().expect("a snapshot");
     assert_eq!(last.view.scores, [0, u16::MAX]);
+}
+
+#[test]
+fn malformed_combat_log_entry_is_counted_without_dropping_siblings() {
+    let mut demo = two_heroes();
+    let _empty = demo.add_combat_log_name("");
+    let antimage = demo.add_combat_log_name("npc_dota_hero_antimage");
+    let lina = demo.add_combat_log_name("npc_dota_hero_lina");
+    let damage_entry = |amount: i32| {
+        pb_msg(&[
+            pb_i32(1, combat_log::DAMAGE),
+            pb_varint(2, u64::from(lina)),
+            pb_varint(4, u64::from(antimage)),
+            pb_i32(13, amount),
+            pb_varint(28, TEAM_RADIANT as u64),
+            pb_varint(29, TEAM_DIRE as u64),
+        ])
+    };
+    let bulk = pb_msg(&[
+        pb_bytes(1, &damage_entry(40)),
+        pb_bytes(1, &[0x08, 0xff, 0xff]),
+        pb_bytes(1, &damage_entry(55)),
+    ]);
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3002,
+        ops: Vec::new(),
+        msgs: vec![(dota_user_messages::COMBAT_LOG_BULK_DATA, bulk)],
+    });
+    let (snapshots, stats) =
+        convert_with_stats("malformed-combat-log", demo.build()).expect("converts");
+    assert_eq!(stats.combat_log_errors, 1);
+    let amounts: Vec<i32> = snapshots
+        .iter()
+        .flat_map(|record| &record.events)
+        .filter_map(|event| match *event {
+            EventKind::Damaged { amount, .. } => Some(amount),
+            _ => None,
+        })
+        .collect();
+    assert!(amounts.contains(&40), "{amounts:?}");
+    assert!(amounts.contains(&55), "{amounts:?}");
+}
+
+#[test]
+fn empty_modifier_payload_ends_modifier_and_malformed_entry_is_counted() {
+    let mut demo = two_heroes();
+    let bkb = demo.add_modifier_name("modifier_black_king_bar_immune");
+    let hero = Handle::new(10, 1).raw();
+    demo.modifiers.push(ModSpec {
+        parent_handle: hero,
+        index: 0,
+        serial_num: 1,
+        modifier_class: bkb,
+        ability_level: 1,
+        creation_time: 99.0,
+        duration: 10.0,
+        caster_handle: Some(hero),
+        ability_handle: None,
+    });
+    let update = update_string_table(
+        ST_ACTIVE_MODIFIERS,
+        &[(0, "0", Some(&[])), (1, "1", Some(&[0x08, 0xff, 0xff]))],
+    );
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3002,
+        ops: Vec::new(),
+        msgs: vec![(SVC_UPDATE_STRING_TABLE, update)],
+    });
+    let (snapshots, stats) =
+        convert_with_stats("modifier-empty-and-malformed", demo.build()).expect("converts");
+    let has_bkb = |snapshot: &FullRecord| {
+        unit_of(snapshot, 10)
+            .effects
+            .iter()
+            .any(|worn| worn.id.key() == Some("modifier_black_king_bar_immune"))
+    };
+    assert!(has_bkb(&snapshots[0]), "active on tick 1");
+    assert!(
+        !has_bkb(&snapshots[1]),
+        "cleared by empty payload on tick 2"
+    );
+    assert_eq!(stats.modifier_errors, 1);
+}
+
+#[test]
+fn class_info_before_server_info_is_an_error() {
+    let flat = pb_msg(&[
+        pb_bytes(1, &pb_msg(&[pb_varint(1, 0), pb_i32(2, 0)])),
+        pb_text(2, "CDOTAGamerulesProxy"),
+    ]);
+    let mut inner = varint(flat.len() as u64);
+    inner.extend_from_slice(&flat);
+    let send_tables = pb_bytes(1, &inner);
+    let class_info = pb_bytes(
+        1,
+        &pb_msg(&[pb_i32(1, 0), pb_text(2, "CDOTAGamerulesProxy")]),
+    );
+    let mut dem = Vec::new();
+    dem.extend_from_slice(b"PBDEMS2 ");
+    dem.extend_from_slice(&[0u8; 8]);
+    dem.extend_from_slice(&dem_file_header(HEADER_BUILD));
+    dem.extend_from_slice(&dem_frame(DEM_SEND_TABLES, NO_TICK, &send_tables));
+    dem.extend_from_slice(&dem_frame(DEM_CLASS_INFO, NO_TICK, &class_info));
+    dem.extend_from_slice(&dem_frame(DEM_STOP, 0, &[]));
+    let err = converted("early-class-info", dem).expect_err("must reject early class info");
+    assert!(
+        matches!(err, ConvertError::Demo(ref msg) if msg.contains("the class info comes before the server info")),
+        "{err:?}"
+    );
 }

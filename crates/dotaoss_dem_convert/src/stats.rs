@@ -101,6 +101,8 @@ pub struct ConvertStats {
     pub boss_falls: u64,
     #[serde(default)]
     pub combat_log_errors: u64,
+    #[serde(default)]
+    pub modifier_errors: u64,
     pub orders: OrderCoverage,
     pub visibility: VisibilityStats,
 }

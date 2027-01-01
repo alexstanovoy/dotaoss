@@ -13,8 +13,8 @@ use dotadem::Value;
 use dotadem::combat_log::{CombatLogBuffer, CombatLogNames};
 use dotadem::message::dota::{ChatEventType, LocationPing, PingSource};
 use dotadem::{
-    Classes, CombatLogEntry, DemoMessage, DemoReader, Entities, Entity, FieldPath, FrameKind,
-    Handle, Limits, Message, Serializers, StringTables, TickClock,
+    CombatLogEntry, DemoMessage, DemoReader, Entities, Entity, FieldPath, FrameKind, Handle,
+    Limits, Message, StringTables, TickClock, World,
 };
 use dotaoss_core::vision::SightCache;
 use dotaoss_core::{PointSight, SightBlock, UnitIdentity, rules};
@@ -422,10 +422,7 @@ fn run_conversion<R: Read>(
         DemoReader::with_limits(reader, limits).map_err(|e| ConvertError::Demo(e.to_string()))?;
 
     let mut conv = Converter::new(options);
-    let mut tables = StringTables::new(limits);
-    let mut serializers: Option<Serializers> = None;
-    let mut max_classes: Option<i32> = None;
-    let mut entities: Option<Entities> = None;
+    let mut world = World::new(limits);
     let mut clock = TickClock::new();
     let mut combat_log_buf = CombatLogBuffer::new(limits);
 
@@ -462,24 +459,20 @@ fn run_conversion<R: Read>(
         // Process ended ticks before applying the new frame.
         // Source 2 entity timestamps (`GameTime_t`) track `net_Tick` (`entities.server_tick()`),
         // which leads the demo frame tick by 15–30 seconds of server startup overhead.
-        if let Some(ents) = entities.as_ref() {
+        if let Some(ents) = world.entities() {
             let srv_tick = ents.server_tick();
             for ended in tick_info.ended {
-                if ended.tick >= 0 {
-                    let tick_arg = if srv_tick > 0 {
-                        srv_tick
-                    } else {
-                        ended.tick as u32
-                    };
-                    conv.on_tick_end(
-                        ended.tick as u32,
-                        tick_arg,
-                        ents,
-                        &tables,
-                        &mut combat_log_buf,
-                        &mut writer,
-                    )?;
-                }
+                let tick = ended as u32;
+                let tick_arg = if srv_tick > 0 { srv_tick } else { tick };
+                let tables = world.tables();
+                conv.on_tick_end(
+                    tick,
+                    tick_arg,
+                    ents,
+                    tables,
+                    &mut combat_log_buf,
+                    &mut writer,
+                )?;
             }
         }
 
@@ -510,14 +503,9 @@ fn run_conversion<R: Read>(
                 conv.known_inflictors.get_mut().clear();
                 conv.resting_kits.clear();
             }
-            tables
-                .apply_frame(&msg, |table, idx| {
-                    conv.modifiers.observe(table, idx);
-                })
-                .map_err(|e| ConvertError::Demo(e.to_string()))?;
         }
 
-        match msg {
+        match &msg {
             DemoMessage::FileHeader(header) => conv.read_header(header.build_num)?,
             // Nothing is taken from a recording that has not named its build.
             _ if !conv.header_read => {
@@ -540,35 +528,12 @@ fn run_conversion<R: Read>(
                     }
                 }
             }
-            DemoMessage::SendTables(st) => {
-                let bytes = st
-                    .serializer()
-                    .map_err(|e| ConvertError::Demo(e.to_string()))?;
-                serializers = Some(
-                    Serializers::from_bytes_with_limits(bytes, &limits)
-                        .map_err(|e| ConvertError::Demo(e.to_string()))?,
-                );
-            }
-            DemoMessage::ClassInfo(ci) if entities.is_none() => {
-                if let (Some(ser), Some(mc)) = (serializers.take(), max_classes) {
-                    let cls = Classes::with_limits(&ser, &ci, mc, &limits)
-                        .map_err(|e| ConvertError::Demo(e.to_string()))?;
-                    entities = Some(Entities::with_limits(ser, cls, limits));
-                }
-            }
             DemoMessage::Packet(pkt) => {
-                conv.process_packet(
-                    &pkt,
-                    &mut tables,
-                    entities.as_mut(),
-                    &mut max_classes,
-                    &mut combat_log_buf,
-                    limits,
-                )?;
+                conv.process_packet(pkt, &mut world, &mut combat_log_buf, limits)?;
             }
-            // `DEM_FullPacket` is a seek keyframe snapshot; sequential replay decoding stays on
-            // the authoritative `DEM_Packet` delta stream.
-            _ => {}
+            _ => world
+                .apply_frame(&msg, |table, idx| _ = conv.modifiers.observe(table, idx))
+                .map_err(|e| ConvertError::Demo(e.to_string()))?,
         }
 
         if conv.tick_budget_spent() {
@@ -578,20 +543,17 @@ fn run_conversion<R: Read>(
 
     // Flush final tick if pending.
     if let Some(last) = clock.finish()
-        && last.tick >= 0
-        && let Some(ents) = entities.as_ref()
+        && let Some(ents) = world.entities()
     {
+        let tick = last as u32;
         let srv_tick = ents.server_tick();
-        let tick_arg = if srv_tick > 0 {
-            srv_tick
-        } else {
-            last.tick as u32
-        };
+        let tick_arg = if srv_tick > 0 { srv_tick } else { tick };
+        let tables = world.tables();
         conv.on_tick_end(
-            last.tick as u32,
+            tick,
             tick_arg,
             ents,
-            &tables,
+            tables,
             &mut combat_log_buf,
             &mut writer,
         )?;
@@ -599,8 +561,9 @@ fn run_conversion<R: Read>(
 
     // Finalize buffered pregame if the replay ended before the 0:00 horn, then write MatchOver /
     // MatchAborted.
-    conv.finish_match(entities.as_ref(), &tables, &mut writer)?;
+    conv.finish_match(world.entities(), world.tables(), &mut writer)?;
 
+    conv.stats.modifier_errors = conv.modifiers.errors;
     conv.stats.unit_observations_by_kind = conv
         .unit_observations
         .into_iter()
@@ -644,15 +607,6 @@ impl Drop for TempOutputGuard {
             }
         }
     }
-}
-
-fn is_combat_log_kind(kind: u32) -> bool {
-    matches!(
-        kind,
-        dotadem::kinds::dota_user_messages::COMBAT_LOG_DATA
-            | dotadem::kinds::dota_user_messages::COMBAT_LOG_BULK_DATA
-            | dotadem::kinds::dota_user_messages::COMBAT_LOG_DATA_HLTV
-    )
 }
 
 /// Cached per-class field layout for units/heroes/couriers/objectives.
@@ -748,6 +702,35 @@ enum ClassKind {
     Rune,
     TempTree,
     PlayerController,
+}
+
+/// Slots of entities, one bit for each. Kept with the events, so that a tick does not look at every entity there is.
+struct Slots([u64; dotadem::entities::MAX_ENTITIES / 64]);
+
+impl Slots {
+    const NONE: Self = Self([0; dotadem::entities::MAX_ENTITIES / 64]);
+
+    fn set(&mut self, index: u32, present: bool) {
+        let bit = 1 << (index % 64);
+        if let Some(word) = self.0.get_mut(index as usize / 64) {
+            *word = if present { *word | bit } else { *word & !bit };
+        }
+    }
+
+    #[cfg(feature = "viewer")]
+    fn has(&self, index: u32) -> bool {
+        let word = self.0.get(index as usize / 64);
+        word.is_some_and(|word| word >> (index % 64) & 1 != 0)
+    }
+
+    /// Their indices, in ascending order.
+    fn iter(&self) -> impl Iterator<Item = u32> + '_ {
+        self.0.iter().zip(0..).flat_map(|(&bits, word)| {
+            let rest = |bits: &u64| Some(bits & (bits - 1)).filter(|&rest| rest != 0);
+            std::iter::successors(Some(bits).filter(|&bits| bits != 0), rest)
+                .map(move |bits| word * 64 + bits.trailing_zeros())
+        })
+    }
 }
 
 impl UnitClassLayout {
@@ -1658,9 +1641,7 @@ impl TeamDataPaths {
 
     fn power_rune_forecast(&self, data: &Entity, entities: &Entities) -> Option<Vec2> {
         let handle = data.handle_at(self.next_power_rune_spawner.as_ref()?)?;
-        let spawner = entities
-            .by_handle(handle)
-            .filter(|entity| entity.is_active())?;
+        let spawner = entities.by_handle(handle)?;
         if entities.class_of(spawner)?.name() != "CDOTA_Item_RuneSpawner_Powerup" {
             return None;
         }
@@ -2135,6 +2116,10 @@ struct Converter {
     unit_stats: FxHashMap<u32, UnitStats>,
     kit_cache: KitFieldCache,
     resting_kits: RestingKits,
+    /// The entities that may have a part in a view.
+    in_play: Slots,
+    /// Where an entity left the recorder's sight, until the slot has another: it may come back.
+    out_of_sight: Slots,
     gamerules: GamerulesPaths,
     draft: Draft,
     // Captured base Ability Draft abilities per `(player_id, hero_ability_place)` at draft
@@ -2328,6 +2313,8 @@ impl Converter {
             unit_stats: FxHashMap::default(),
             kit_cache: KitFieldCache::default(),
             resting_kits: RestingKits::default(),
+            in_play: Slots::NONE,
+            out_of_sight: Slots::NONE,
             gamerules: GamerulesPaths::default(),
             draft: Draft::default(),
             drafted_hero_abilities: BTreeMap::new(),
@@ -2505,28 +2492,25 @@ impl Converter {
     fn process_packet(
         &mut self,
         pkt: &dotadem::message::demo::Packet<'_>,
-        tables: &mut StringTables,
-        mut entities: Option<&mut Entities>,
-        max_classes: &mut Option<i32>,
+        world: &mut World,
         combat_log_buf: &mut CombatLogBuffer,
         limits: Limits,
     ) -> Result<(), ConvertError> {
-        let mut packet_combat_msgs: Vec<(u32, Vec<u8>)> = Vec::new();
         for net_res in pkt.messages_with_limits(limits) {
             let net = net_res.map_err(|e| ConvertError::Demo(e.to_string()))?;
-            if is_combat_log_kind(net.kind) {
-                packet_combat_msgs.push((net.kind, net.payload.to_vec()));
+            if dotadem::combat_log::is_combat_log_kind(net.kind) {
+                if combat_log_buf
+                    .push_net_message(net.kind, &net.payload)
+                    .is_err()
+                {
+                    self.stats.combat_log_errors += 1;
+                }
                 continue;
             }
             let decoded = net
                 .decode()
                 .map_err(|e| ConvertError::Demo(e.to_string()))?;
-            self.handle_net_message(&decoded, tables, entities.as_deref_mut(), max_classes)?;
-        }
-        for (kind, payload) in &packet_combat_msgs {
-            if combat_log_buf.push_net_message(*kind, payload).is_err() {
-                self.stats.combat_log_errors += 1;
-            }
+            self.handle_net_message(&decoded, world)?;
         }
         Ok(())
     }
@@ -2534,47 +2518,44 @@ impl Converter {
     fn handle_net_message(
         &mut self,
         msg: &Message<'_>,
-        tables: &mut StringTables,
-        mut entities: Option<&mut Entities>,
-        max_classes: &mut Option<i32>,
+        world: &mut World,
     ) -> Result<(), ConvertError> {
+        if matches!(msg, Message::ClearAllStringTables(_)) {
+            self.modifiers.clear();
+            self.known_inflictors.get_mut().clear();
+            self.resting_kits.clear();
+        }
+        world
+            .apply_message(msg, |table, idx| {
+                let observed = self.modifiers.observe(table, idx);
+                #[cfg(feature = "viewer")]
+                if let Some((effect, modifier)) = observed {
+                    self.source_events
+                        .item_procs
+                        .observe_modifier(effect, modifier);
+                }
+                #[cfg(not(feature = "viewer"))]
+                let _ = observed;
+            })
+            .map_err(|e| ConvertError::Demo(e.to_string()))?;
+        let (tables, entities) = (world.tables(), world.entities());
         match msg {
-            Message::ServerInfo(info) => {
-                *max_classes = info.max_classes;
-            }
-            Message::CreateStringTable(_)
-            | Message::UpdateStringTable(_)
-            | Message::ClearAllStringTables(_) => {
-                if matches!(msg, Message::ClearAllStringTables(_)) {
-                    self.modifiers.clear();
-                    self.known_inflictors.get_mut().clear();
-                    self.resting_kits.clear();
-                }
-                tables
-                    .apply_message(msg, |table, idx| {
-                        let observed = self.modifiers.observe(table, idx);
-                        #[cfg(feature = "viewer")]
-                        if let Some((effect, modifier)) = observed {
-                            self.source_events
-                                .item_procs
-                                .observe_modifier(effect, modifier);
-                        }
-                        #[cfg(not(feature = "viewer"))]
-                        let _ = observed;
-                    })
-                    .map_err(|e| ConvertError::Demo(e.to_string()))?;
-            }
-            Message::Tick(_) => {
-                if let Some(ents) = entities.as_deref_mut() {
-                    ents.apply_message(msg, tables)
-                        .map_err(|e| ConvertError::Demo(e.to_string()))?;
-                }
-            }
             Message::PacketEntities(_) => {
-                if let Some(ents) = entities.as_deref_mut() {
-                    ents.apply_message(msg, tables)
-                        .map_err(|e| ConvertError::Demo(e.to_string()))?;
+                if let Some(ents) = entities {
                     for ev in ents.events() {
+                        let left = ev.kind == dotadem::EventKind::Left;
+                        self.out_of_sight.set(ev.index, left);
+                        match ev.kind {
+                            dotadem::EventKind::Created => {
+                                let layout = self
+                                    .layouts
+                                    .entry(ev.class_id)
+                                    .or_insert_with(|| UnitClassLayout::resolve(ents, ev.class_id));
+                                self.in_play.set(ev.index, layout.is_in_play());
+                            }
+                            dotadem::EventKind::Updated => {}
+                            _ => self.in_play.set(ev.index, false),
+                        }
                         self.unit_stats.remove(&ev.index);
                         self.known_inflictors.get_mut().remove(&ev.index);
                         self.resting_kits.entity_changed(ev.index);
@@ -2647,7 +2628,7 @@ impl Converter {
                 ) || (self.current_game_state == DOTA_STATE_POST_GAME
                     && self.match_started
                     && !self.post_game_emitted))
-                    && let Some(ents) = entities.as_deref()
+                    && let Some(ents) = entities
                 {
                     self.decode_order(ord, ents, tables);
                 }
@@ -2666,15 +2647,12 @@ impl Converter {
                     self.rune_pickups.push(pickup);
                 }
             }
-            Message::OverheadEvent(message) => {
-                self.source_events.miss(message, entities.as_deref())
-            }
+            Message::OverheadEvent(message) => self.source_events.miss(message, entities),
             Message::ParticleManager(message) => {
                 self.ground_effects.observe(message);
                 #[cfg(feature = "viewer")]
                 self.source_events.item_procs.observe(message, |handle| {
-                    let ((x, y), _) =
-                        projectile_body_position(entities.as_deref()?, &self.layouts, handle)?;
+                    let ((x, y), _) = projectile_body_position(entities?, &self.layouts, handle)?;
                     Some(source2_to_vec2(x, y))
                 });
             }
@@ -2682,19 +2660,13 @@ impl Converter {
                 #[cfg(feature = "viewer")]
                 self.source_events
                     .item_procs
-                    .observe_sound(message, |index| {
-                        entities
-                            .as_deref()?
-                            .get(index)
-                            .filter(|entity| entity.is_active())
-                            .map(Entity::handle)
-                    });
+                    .observe_sound(message, |index| entities?.get(index).map(Entity::handle));
                 #[cfg(not(feature = "viewer"))]
                 let _ = message;
             }
             Message::LocationPing(ping) => {
                 if self.pings.len() < MAX_EVENTS_PER_BATCH
-                    && let Some(ping) = PendingPing::from_message(ping, entities.as_deref())
+                    && let Some(ping) = PendingPing::from_message(ping, entities)
                 {
                     self.pings.push(ping);
                 }
@@ -2703,7 +2675,7 @@ impl Converter {
             Message::ChatWheel(message) => self.hear(SaidLine::picked(message)),
             Message::TrackingProjectile(tp) => {
                 self.source_events.attack(tp);
-                if let Some(ents) = entities.as_deref() {
+                if let Some(ents) = entities {
                     let unit_pos_team =
                         |handle| projectile_body_position(ents, &self.layouts, handle);
                     let resolve_inf = |raw_handle: u32| -> Option<Inflictor> {
@@ -2746,14 +2718,13 @@ impl Converter {
             } => {
                 if let Some(entity) = u32::try_from(*entindex)
                     .ok()
-                    .and_then(|idx| entities.as_deref()?.get(idx))
-                    .filter(|entity| entity.is_active())
+                    .and_then(|idx| entities?.get(idx))
                 {
                     self.projectiles.on_dodge(entity.handle(), *attacks_only);
                 }
             }
             Message::LinearProjectile(lp) => {
-                if let Some(ents) = entities.as_deref() {
+                if let Some(ents) = entities {
                     let unit_pos_team =
                         |handle| projectile_body_position(ents, &self.layouts, handle);
                     let recent_cast = projectile_launch_hint(
@@ -2767,11 +2738,7 @@ impl Converter {
                         lp,
                         ents.server_tick(),
                         now_secs,
-                        &|idx| {
-                            ents.get(idx)
-                                .filter(|entity| entity.is_active())
-                                .map(Entity::handle)
-                        },
+                        &|idx| ents.get(idx).map(Entity::handle),
                         &unit_pos_team,
                         &recent_cast,
                     );
@@ -2824,7 +2791,7 @@ impl Converter {
             .chain(target)
             .filter_map(|idx| u32::try_from(idx).ok())
         {
-            if let Some(entity) = entities.get(index).filter(|entity| entity.is_active())
+            if let Some(entity) = entities.get(index)
                 && self.slot_serial.get(index as usize).copied().flatten() != Some(entity.serial())
                 && entities.class_of(entity).is_some_and(|class| {
                     match classify_class_name(class.name()) {
@@ -2930,7 +2897,7 @@ impl Converter {
         };
         let ability_slot_of_entity =
             |slot: SlotId, actor_src: Option<u32>, ent_idx: u32| -> Option<(AbilitySlot, bool)> {
-                entities.get(ent_idx).filter(|entity| entity.is_active())?;
+                entities.get(ent_idx)?;
                 let ab_id =
                     ability_key_of_entity(ent_idx).and_then(|key| catalogue().ability_by_key(key));
                 let allow_seat_fallback =
@@ -2949,7 +2916,7 @@ impl Converter {
         let resolve_live_item_slot =
             |carrier_idx: u32, ent_idx: u32| -> Option<(ItemSlot, ItemId)> {
                 let carrier = entities.get(carrier_idx)?;
-                let item_ent = entities.get(ent_idx).filter(|entity| entity.is_active())?;
+                let item_ent = entities.get(ent_idx)?;
                 let item_handle = item_ent.handle();
                 let layout = self.layouts.get(&carrier.class_id())?;
                 let max_slots = if layout.kind == ClassKind::Courier {
@@ -2976,16 +2943,14 @@ impl Converter {
             };
         let owned_courier_for_slot = |slot: SlotId, ent_idx: u32| -> Option<u32> {
             if let Some(&courier_idx) = seat_couriers.get(&slot)
-                && entities.get(courier_idx).is_some_and(|ent| ent.is_active())
+                && entities.get(courier_idx).is_some()
             {
                 return Some(courier_idx);
             }
             let seat = seats.iter().find(|s| s.slot == slot)?;
-            let item_ent = entities.get(ent_idx).filter(|ent| ent.is_active())?;
+            let item_ent = entities.get(ent_idx)?;
             let owner_path = entities.path(item_ent.class_id(), "m_hOwnerEntity").ok()?;
-            let carrier = entities
-                .by_handle(item_ent.handle_at(&owner_path)?)
-                .filter(|ent| ent.is_active())?;
+            let carrier = entities.by_handle(item_ent.handle_at(&owner_path)?)?;
             let layout = self.layouts.get(&carrier.class_id())?;
             if layout.kind != ClassKind::Courier {
                 return None;
@@ -3110,9 +3075,6 @@ impl Converter {
         let layouts = &self.layouts;
         let entity_pos_of_index = |ent_idx: u32| -> Option<Vec2> {
             let ent = entities.get(ent_idx)?;
-            if !ent.is_active() {
-                return None;
-            }
             // The layout of a class that never becomes a view row (the shops, the neutral stash)
             // has no position paths, yet an order may name one of them.
             layouts
@@ -3122,9 +3084,6 @@ impl Converter {
         };
         let planted_tree_pos = |ent_idx: u32| -> Option<Vec2> {
             let ent = entities.get(ent_idx)?;
-            if !ent.is_active() {
-                return None;
-            }
             if let Some(layout) = layouts.get(&ent.class_id()) {
                 return (layout.kind == ClassKind::TempTree)
                     .then(|| layout.pos.read_vec2(entities, ent))
@@ -3200,7 +3159,7 @@ impl Converter {
                 if hero_of_slot(slot).is_some_and(|(h_idx, _)| h_idx == actor_idx) {
                     return false;
                 }
-                let Some(ent) = entities.get(actor_idx).filter(|entity| entity.is_active()) else {
+                let Some(ent) = entities.get(actor_idx) else {
                     return true;
                 };
                 let life_state = layouts
@@ -3214,10 +3173,7 @@ impl Converter {
                 life_state != 0
             },
             is_non_networked_cosmetic_ability: &|slot, ab_idx| {
-                if entities
-                    .get(ab_idx)
-                    .is_some_and(|entity| entity.is_active())
-                {
+                if entities.get(ab_idx).is_some() {
                     return false;
                 }
                 let Some((hero_idx, _)) = hero_of_slot(slot) else {
@@ -3259,7 +3215,7 @@ impl Converter {
                     let Some(seat) = seats.iter().find(|seat| seat.slot == slot) else {
                         return false;
                     };
-                    let Some(ent) = entities.get(actor_idx).filter(|e| e.is_active()) else {
+                    let Some(ent) = entities.get(actor_idx) else {
                         return false;
                     };
                     let Some(layout) = layouts.get(&ent.class_id()) else {
@@ -3282,7 +3238,6 @@ impl Converter {
                 is_shop_entity: &|ent_idx| {
                     entities
                         .get(ent_idx)
-                        .filter(|e| e.is_active())
                         .and_then(|ent| entities.class_of(ent))
                         .is_some_and(|class| class.name() == "CDOTA_BaseNPC_Shop")
                 },
@@ -3315,7 +3270,7 @@ impl Converter {
                     else {
                         return (dotaoss_proto::HeroUpgrades::default(), Talents::default());
                     };
-                    let Some(ent) = entities.get(actor_idx).filter(|e| e.is_active()) else {
+                    let Some(ent) = entities.get(actor_idx) else {
                         return (dotaoss_proto::HeroUpgrades::default(), Talents::default());
                     };
                     let now_secs = self
@@ -3336,9 +3291,7 @@ impl Converter {
                             else {
                                 return false;
                             };
-                            let Some(item_ent) =
-                                entities.by_handle(item_h).filter(|e| e.is_active())
-                            else {
+                            let Some(item_ent) = entities.by_handle(item_h) else {
                                 return false;
                             };
                             let id = ability_key_of_entity(item_ent.index())
@@ -3658,8 +3611,11 @@ impl Converter {
             let names = CombatLogNames::new(tables);
             let mut decoded_entries: Vec<CombatLogEntry<'_>> =
                 std::mem::take(&mut self.pause_economy);
-            for entry in combat_log_buf.entries().flatten() {
-                decoded_entries.push(entry);
+            for entry in combat_log_buf.entries() {
+                match entry {
+                    Ok(entry) => decoded_entries.push(entry),
+                    Err(_) => self.stats.combat_log_errors += 1,
+                }
             }
             #[cfg(feature = "viewer")]
             {
@@ -3927,12 +3883,17 @@ impl Converter {
         self.recaps.attach_to_players(view);
         let entity_fate = |id: EntityId| {
             let index = id.index() as usize;
-            let Some(entity) = entities.get(id.index()) else {
+            if self.slot_generation.get(index).copied() != Some(id.generation()) {
                 return combat_state::EntityFate::Deleted;
+            }
+            let Some(entity) = entities.get(id.index()) else {
+                return if self.out_of_sight.has(id.index()) {
+                    combat_state::EntityFate::Alive
+                } else {
+                    combat_state::EntityFate::Deleted
+                };
             };
-            if self.slot_serial.get(index).copied().flatten() != Some(entity.serial())
-                || self.slot_generation.get(index).copied() != Some(id.generation())
-            {
+            if self.slot_serial.get(index).copied().flatten() != Some(entity.serial()) {
                 return combat_state::EntityFate::Deleted;
             }
             let alive = self.layouts.get(&entity.class_id()).is_some_and(|layout| {
@@ -4451,9 +4412,7 @@ impl Converter {
                 .get(unit.index() as usize)
                 .copied()
                 .flatten()?;
-            let body = entities
-                .by_handle(Handle::new(unit.index(), serial))
-                .filter(|e| e.is_active())?;
+            let body = entities.by_handle(Handle::new(unit.index(), serial))?;
             let layout = self.layouts.get(&body.class_id())?;
             let kind_matches = !hero || matches!(layout.kind, ClassKind::Hero(_));
             (kind_matches
@@ -4475,11 +4434,8 @@ impl Converter {
                 .get(rosh.index() as usize)
                 .copied()
                 .flatten();
-            let gone = serial.is_none_or(|s| {
-                entities
-                    .by_handle(Handle::new(rosh.index(), s))
-                    .is_none_or(|e| !e.is_active())
-            });
+            let gone =
+                serial.is_none_or(|s| entities.by_handle(Handle::new(rosh.index(), s)).is_none());
             let was_alive = self
                 .last_written_view
                 .as_ref()
@@ -5530,8 +5486,7 @@ impl Converter {
         let mut by_body: BTreeMap<(SlotId, bool, Option<EntityId>), TeleportView> = BTreeMap::new();
         for tp in active {
             let parent_handle = Handle::from_raw(tp.parent_handle);
-            let Some(parent_ent) = entities.by_handle(parent_handle).filter(|e| e.is_active())
-            else {
+            let Some(parent_ent) = entities.by_handle(parent_handle) else {
                 continue;
             };
             let (seat, is_secondary, body_eid) =
@@ -6961,9 +6916,7 @@ fn projectile_body_position(
     layouts: &FxHashMap<u32, UnitClassLayout>,
     handle: Handle,
 ) -> Option<((f64, f64), Team)> {
-    let entity = entities
-        .by_handle(handle)
-        .filter(|entity| entity.is_active())?;
+    let entity = entities.by_handle(handle)?;
     // The layout of a class that makes no unit, as Bedlam's wisp's, holds no place.
     let layout = layouts
         .get(&entity.class_id())
@@ -7008,10 +6961,7 @@ fn holder_of(
         })
     };
     let likely = entities.by_handle(likely).filter(holds);
-    let holder = likely.or_else(|| {
-        let mut standing = entities.iter().filter(|unit| unit.is_active());
-        standing.find(holds)
-    });
+    let holder = likely.or_else(|| entities.iter().find(holds));
     holder.map(Entity::handle)
 }
 
@@ -7025,7 +6975,7 @@ fn projectile_launch_hint<'a>(
         let idx = handle.index();
         let generation = *generations.get(idx as usize)?;
         (serials.get(idx as usize).copied().flatten()? == handle.serial()
-            && entities.by_handle(handle).is_some_and(Entity::is_active))
+            && entities.by_handle(handle).is_some())
         .then_some(EntityId::new(idx, generation))
     };
     move |source, linear, target| {

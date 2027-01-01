@@ -401,10 +401,10 @@ impl RestingKits {
     ) {
         let index = unit.index();
         let is_told_of = |&ability: &Handle| {
-            entities.by_handle(ability).is_some_and(Entity::is_active)
+            entities.by_handle(ability).is_some()
                 && *self.holders.get(&ability.index()).unwrap_or(&index) == index
         };
-        if !kit.at_rest || !unit.is_active() || !abilities.iter().all(is_told_of) {
+        if !kit.at_rest || !abilities.iter().all(is_told_of) {
             return;
         }
         let held = abilities.iter().map(|ability| (ability.index(), index));

@@ -564,6 +564,8 @@ pub(crate) struct ModifierTracker {
     by_parent: FxHashMap<u32, Vec<usize>>,
     zone_by_serial: FxHashMap<u32, Vec<usize>>,
     class_cache: Vec<Option<CachedModClass>>,
+    /// Entries of the table that are no modifiers.
+    pub(crate) errors: u64,
 }
 
 impl ModifierTracker {
@@ -573,6 +575,7 @@ impl ModifierTracker {
             by_parent: FxHashMap::default(),
             zone_by_serial: FxHashMap::default(),
             class_cache: Vec::new(),
+            errors: 0,
         }
     }
 
@@ -632,11 +635,14 @@ impl ModifierTracker {
             return None;
         }
         let write = table.get(index)?;
-        let Some(bytes) = write.value else {
+        let Some(bytes) = write.value.filter(|bytes| !bytes.is_empty()) else {
             self.remove_slot(index);
             return None;
         };
-        let entry = ModifierEntry::decode(bytes).ok()?;
+        let Ok(entry) = ModifierEntry::decode(bytes) else {
+            self.errors += 1;
+            return None;
+        };
         match entry.entry_type.unwrap_or(ModifierEntryType::ACTIVE) {
             ModifierEntryType::ACTIVE => self.observe_active_modifier(index, &entry),
             ModifierEntryType::REMOVED => {

@@ -484,11 +484,7 @@ impl Converter {
         }
         let mut holders: FxHashMap<Handle, (SlotId, Team)> = FxHashMap::default();
         for seat in &self.active_seats {
-            let Some(hero) = seat
-                .hero_handle
-                .and_then(|h| entities.by_handle(h))
-                .filter(|e| e.is_active())
-            else {
+            let Some(hero) = seat.hero_handle.and_then(|h| entities.by_handle(h)) else {
                 continue;
             };
             let Some(layout) = self.layouts.get(&hero.class_id()) else {
@@ -500,7 +496,7 @@ impl Converter {
                 }
             }
         }
-        for entity in entities.iter().filter(|e| e.is_active()) {
+        for entity in entities.iter() {
             let Some(layout) = self.layouts.get(&entity.class_id()) else {
                 continue;
             };
@@ -1001,6 +997,8 @@ impl GateChannel {
 
 #[cfg(test)]
 mod tests {
+    use dotadem::{Classes, Serializers};
+
     use super::*;
 
     fn id(idx: u32) -> EntityId {

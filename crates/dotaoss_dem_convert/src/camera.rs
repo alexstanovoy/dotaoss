@@ -34,7 +34,7 @@ fn sample(
     controller: &Entity,
     slots: &FxHashMap<i32, SlotId>,
 ) -> Option<(SlotId, ReplayCamera)> {
-    if !controller.is_active() || entities.class_of(controller)?.name() != "CDOTAPlayerController" {
+    if entities.class_of(controller)?.name() != "CDOTAPlayerController" {
         return None;
     }
     let [player, pawn, zoom] = paths(
@@ -46,7 +46,7 @@ fn sample(
     let slot = *slots.get(&player)?;
     let zoom = controller.f32(zoom.as_ref()?).filter(|v| v.is_finite())?;
     let pawn = entities.by_handle(controller.handle_at(pawn.as_ref()?)?)?;
-    if !pawn.is_active() || entities.class_of(pawn)?.name() != "CDOTAPlayerPawn" {
+    if entities.class_of(pawn)?.name() != "CDOTAPlayerPawn" {
         return None;
     }
     let [pawn_player, cell_z, vec_z] = paths(

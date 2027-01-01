@@ -443,8 +443,7 @@ pub(crate) fn entity_name_in<'a>(
     if idx < 0 {
         return None;
     }
-    let entry = entity_names?.get(idx as usize)?;
-    std::str::from_utf8(entry.key).ok()
+    entity_names?.key_str(idx as usize)
 }
 
 /// Resolves a unit's NPC template name (`npc_dota_neutral_*`, `npc_dota_creep_*`, etc.) from
@@ -476,8 +475,7 @@ pub(crate) fn unit_name_in<'a>(
         && let Some(p) = unit_st_path
         && let Some(idx) = entity.i32(p)
         && idx >= 0
-        && let Some(entry) = table.get(idx as usize)
-        && let Ok(s) = std::str::from_utf8(entry.key)
+        && let Some(s) = table.key_str(idx as usize)
         && !s.is_empty()
     {
         return Some(s);

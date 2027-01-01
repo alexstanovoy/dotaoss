@@ -90,12 +90,10 @@ impl<'a> SnapshotEnv<'a> {
         }
         let ability = self.entities.by_handle(handle)?;
         let inflictor = self.named_inflictor(ability)?;
-        // One out of the recorder's sight may change without an event.
-        if ability.is_active() {
-            let known = KnownInflictor { handle, inflictor };
-            let mut all = self.known_inflictors.borrow_mut();
-            all.insert(handle.index(), known);
-        }
+        let known = KnownInflictor { handle, inflictor };
+        self.known_inflictors
+            .borrow_mut()
+            .insert(handle.index(), known);
         Some(inflictor)
     }
 
@@ -441,20 +439,9 @@ impl Converter {
     ) -> CollectedEntities<'a> {
         let now_secs = env.clock.now_secs;
 
-        // Keep the decoder's index order while excluding classes that cannot supply view rows.
-        let active_entities: Vec<&Entity> = env
-            .entities
-            .iter()
-            .filter(|e| e.is_active())
-            .filter(|entity| {
-                let class_id = entity.class_id();
-                if let Some(layout) = self.layouts.get(&class_id) {
-                    return layout.is_in_play();
-                }
-                let layout = UnitClassLayout::resolve(env.entities, class_id);
-                self.layouts.entry(class_id).or_insert(layout).is_in_play()
-            })
-            .collect();
+        // In the decoder's index order.
+        let in_play = self.in_play.iter();
+        let active_entities: Vec<&Entity> = in_play.filter_map(|at| env.entities.get(at)).collect();
 
         // First pass: map source entity index -> stable EntityId + team for all live units so
         // modifier casters, projectiles, and visibility lookups are 100% consistent.
@@ -3591,7 +3578,7 @@ impl Converter {
             };
             let sites = acorn_sites.get_or_insert_with(|| {
                 self.modifiers.acorn_sites(now_secs, env.tables, |handle| {
-                    let thinker = env.entities.by_handle(handle).filter(|e| e.is_active())?;
+                    let thinker = env.entities.by_handle(handle)?;
                     self.layouts
                         .get(&thinker.class_id())?
                         .pos
@@ -3912,11 +3899,7 @@ impl Converter {
             units_by_src_idx: &built.units_by_src_idx,
             units: &built.units,
             loot_by_src_idx: &loot_by_src_idx,
-            is_active: &|handle| {
-                env.entities
-                    .by_handle(handle)
-                    .is_some_and(Entity::is_active)
-            },
+            is_active: &|handle| env.entities.by_handle(handle).is_some(),
         };
         let projectile_seen = |pos| point_seen(pos, &sight_block);
         let projectiles = self.projectiles.step_and_project(
@@ -4057,9 +4040,6 @@ impl Converter {
 
         let pos_of_entity = |ent_idx: u32| -> Option<(f64, f64)> {
             let ent = env.entities.get(ent_idx)?;
-            if !ent.is_active() {
-                return None;
-            }
             if let Some(layout) = self.layouts.get(&ent.class_id()) {
                 return layout.pos.read_source2(env.entities, ent);
             }
@@ -4098,9 +4078,7 @@ impl Converter {
                 let Some(body) = env.entities.by_handle(handle) else {
                     return self.ground_effects.spot(thinker, ability);
                 };
-                if !body.is_active()
-                    || (on_units_too && env.entities.class_of(body)?.name() != "CDOTA_BaseNPC")
-                {
+                if on_units_too && env.entities.class_of(body)?.name() != "CDOTA_BaseNPC" {
                     return None;
                 }
                 let (x, y) = pos_of_entity(body.index())?;
