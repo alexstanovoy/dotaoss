@@ -9,10 +9,13 @@ mod parity_support;
 use std::io::{Cursor, Read};
 
 use dotadem::Handle;
+use dotadem::kinds::combat_log;
 use dotaoss_core::rules;
 use dotaoss_dem_convert::{ConvertError, ConvertOptions, SUPPORTED_BUILD_NUM, convert_reader};
 use dotaoss_proto::limits::MAX_EFFECTS_PER_UNIT;
-use dotaoss_proto::{EffectId, FrameReader, FullRecord, ReplayRecord, ServerMsg, Team, UnitView};
+use dotaoss_proto::{
+    EffectId, EventKind, FrameReader, FullRecord, ReplayRecord, ServerMsg, Team, UnitView,
+};
 use dotaoss_replay::reader::UnpackedReplay;
 use parity_support::*;
 
@@ -573,4 +576,64 @@ fn a_creep_laden_with_effects_hurries_out_with_no_more_of_them() {
     let hastened = hurried(false);
     assert!(hastened.iter().any(|worn| worn.id == EffectId::CREEP_HASTE));
     assert_eq!(hurried(true).len(), MAX_EFFECTS_PER_UNIT);
+}
+
+#[test]
+fn repeated_death_lines_in_one_packet_emit_one_fall() {
+    let mut demo = two_heroes();
+    let tower_name = demo.add_entity_name("npc_dota_badguys_tower1_mid");
+    let mut tower = NpcSpec::new(30, CLS_TOWER, TEAM_DIRE, (400.0, 0.0));
+    tower.name_idx = Some(tower_name);
+    tower.hp = 1800;
+    tower.max_hp = 1800;
+    demo.npcs.push(tower);
+    let _empty = demo.add_combat_log_name("");
+    let hero = demo.add_combat_log_name("npc_dota_hero_antimage");
+    let target = demo.add_combat_log_name("npc_dota_badguys_tower1_mid");
+    let death = pb_msg(&[
+        pb_i32(1, combat_log::DEATH),
+        pb_varint(2, u64::from(target)),
+        pb_varint(4, u64::from(hero)),
+        pb_f32(15, 100.0),
+        pb_varint(28, TEAM_RADIANT as u64),
+        pb_varint(29, TEAM_DIRE as u64),
+        pb_varint(37, 1),
+    ]);
+    let bounty = pb_msg(&[
+        pb_i32(1, combat_log::GOLD),
+        pb_varint(2, u64::from(hero)),
+        pb_varint(13, 90),
+        pb_f32(15, 100.0),
+        pb_varint(23, 11),
+    ]);
+    let mut msgs = Vec::with_capacity(501);
+    msgs.push((DOTA_UM_COMBAT_LOG_DATA_HLTV, bounty));
+    for _ in 0..500 {
+        msgs.push((DOTA_UM_COMBAT_LOG_DATA_HLTV, death.clone()));
+    }
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3002,
+        ops: vec![DeltaEnt::Update(
+            30,
+            vec![(NPC_LIFE_STATE, Val::I32(2)), (NPC_HP, Val::I32(0))],
+        )],
+        msgs,
+    });
+    let snapshots = opened("death-flood", demo.build());
+    let events: Vec<&EventKind> = snapshots.iter().flat_map(|record| &record.events).collect();
+    let deaths = events
+        .iter()
+        .filter(|event| matches!(event, EventKind::Died { unit, .. } if unit.index() == 30))
+        .count();
+    let destroyed = events
+        .iter()
+        .filter(|event| matches!(event, EventKind::StructureDestroyed { .. }))
+        .count();
+    let bounties = events
+        .iter()
+        .filter(
+            |event| matches!(event, EventKind::Paid { from: Some(from), .. } if from.index() == 30),
+        )
+        .count();
+    assert_eq!((deaths, destroyed, bounties), (1, 1, 1));
 }

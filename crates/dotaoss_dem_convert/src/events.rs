@@ -361,6 +361,7 @@ pub(crate) fn project_combat_log_batch(
     let mut deaths = Vec::new();
     let mut attack_events = Vec::new();
     let mut unit_falls = Vec::new();
+    let mut fallen = FxHashSet::default();
     let mut used_vanished_runes = vec![false; ctx.vanished_runes.len()];
     for (index, entry) in entries.iter().enumerate() {
         let len = out.len();
@@ -372,6 +373,15 @@ pub(crate) fn project_combat_log_batch(
             &mut used_vanished_runes,
             out,
         );
+        // A unit falls once in a snapshot, however often the log says so.
+        let fell = out[len..].iter().find_map(|event| match event {
+            EventKind::Died { unit, .. } => Some(*unit),
+            _ => None,
+        });
+        if fell.is_some_and(|unit| !fallen.insert(unit)) {
+            out.truncate(len);
+            continue;
+        }
         if entry
             .kind
             .is_some_and(|kind| kind.raw() == combat_log::DEATH)
@@ -415,7 +425,7 @@ pub(crate) fn project_combat_log_batch(
             });
         }
     }
-    emit_tempest_double_deaths(entries, names, ctx, &deaths, out);
+    emit_tempest_double_deaths(entries, names, ctx, &deaths, &mut fallen, out);
     if !deaths.is_empty() {
         award_kill_gold(entries, names, ctx, &deaths, out);
     }
@@ -550,134 +560,94 @@ fn kill_gold_recipient(
         .map(|(slot, _, team)| (slot, team))
 }
 
-fn find_primary_kill_gold(
-    entries: &[CombatLogEntry<'_>],
-    paid: &[bool],
+/// A line of the log that gives gold to a seat of the match.
+struct GoldLine {
     line: usize,
-    death_time: Option<u32>,
-    recipient: SlotId,
-    names: &CombatLogNames<'_>,
-    ctx: &EventContext<'_>,
-) -> Option<usize> {
-    let matches_primary = |index: usize, entry: &CombatLogEntry<'_>| {
-        !paid[index]
-            && entry
-                .kind
-                .is_some_and(|kind| kind.raw() == combat_log::GOLD)
-            && entry
-                .gold_reason
-                .is_some_and(|reason| UNIT_KILL_GOLD_REASONS.contains(&reason))
-            && combat_time(entry) == death_time
-            && names
-                .get(entry.target_name)
-                .and_then(ctx.hero_slot_by_key)
-                .is_some_and(|(slot, _, _)| slot == recipient)
-    };
-    // Real Dota combat logs write GOLD before DEATH (including Flagbearer kills: GOLD bounty,
-    // DEATH, GOLD bonus). Prefer the nearest unpaid matching GOLD line before DEATH, falling back
-    // to lines after DEATH when none precedes it.
-    entries
-        .iter()
-        .enumerate()
-        .take(line)
-        .rev()
-        .find(|&(index, entry)| matches_primary(index, entry))
-        .or_else(|| {
-            entries
-                .iter()
-                .enumerate()
-                .skip(line + 1)
-                .find(|&(index, entry)| matches_primary(index, entry))
-        })
-        .map(|(index, _)| index)
+    time: Option<u32>,
+    reason: Option<u32>,
+    slot: SlotId,
+    team: Team,
+    to_illusion: bool,
+    amount: i32,
+    /// Whether it paid for a fall: it does so once.
+    paid: bool,
 }
 
-fn find_allied_ward_gold(
+fn gold_lines(
     entries: &[CombatLogEntry<'_>],
-    paid: &[bool],
-    line: usize,
-    death_time: Option<u32>,
-    team: Team,
     names: &CombatLogNames<'_>,
     ctx: &EventContext<'_>,
-) -> Option<(usize, SlotId, Team)> {
-    let matches_allied_ward = |index: usize, entry: &CombatLogEntry<'_>| {
-        if paid[index]
-            || !entry
+) -> Vec<GoldLine> {
+    let lines = entries.iter().enumerate();
+    lines
+        .filter(|(_, entry)| {
+            entry
                 .kind
                 .is_some_and(|kind| kind.raw() == combat_log::GOLD)
-            || entry.gold_reason != Some(GOLD_REASON_WARD_KILL)
-            || combat_time(entry) != death_time
-        {
-            return None;
-        }
-        let (slot, _, gold_team) = names
-            .get(entry.target_name)
-            .and_then(ctx.hero_slot_by_key)?;
-        (gold_team == team).then_some((index, slot, gold_team))
-    };
-    entries
-        .iter()
-        .enumerate()
-        .take(line)
-        .rev()
-        .find_map(|(index, entry)| matches_allied_ward(index, entry))
-        .or_else(|| {
-            entries
-                .iter()
-                .enumerate()
-                .skip(line + 1)
-                .find_map(|(index, entry)| matches_allied_ward(index, entry))
         })
+        .filter_map(|(line, entry)| {
+            let (slot, _, team) = names
+                .get(entry.target_name)
+                .and_then(ctx.hero_slot_by_key)?;
+            Some(GoldLine {
+                line,
+                time: combat_time(entry),
+                reason: entry.gold_reason,
+                slot,
+                team,
+                to_illusion: entry.is_target_illusion == Some(true),
+                amount: entry.value.and_then(|v| i32::try_from(v).ok()).unwrap_or(0),
+                paid: false,
+            })
+        })
+        .collect()
+}
+
+/// The unpaid line that `pays` for the DEATH at `line`. Real Dota combat logs write GOLD before DEATH
+/// (including Flagbearer kills: GOLD bounty, DEATH, GOLD bonus): the nearest line before it, or
+/// else the first one after it.
+fn nearest_gold(gold: &[GoldLine], line: usize, pays: impl Fn(&GoldLine) -> bool) -> Option<usize> {
+    let split = gold.partition_point(|gold| gold.line < line);
+    let mut nearest = (0..split).rev().chain(split..gold.len());
+    nearest.find(|&at| !gold[at].paid && pays(&gold[at]))
 }
 
 fn award_flagbearer_bonus_gold(
-    entries: &[CombatLogEntry<'_>],
-    paid: &mut [bool],
+    gold: &mut [GoldLine],
     flagbearer_falls: &[(EntityId, Team, Option<u32>)],
-    names: &CombatLogNames<'_>,
-    ctx: &EventContext<'_>,
     out: &mut Vec<EventKind>,
 ) {
     for &(victim, team, death_time) in flagbearer_falls {
         let mut awarded_slots = FxHashSet::default();
-        for (index, entry) in entries.iter().enumerate() {
-            if paid[index]
-                || !entry
-                    .kind
-                    .is_some_and(|kind| kind.raw() == combat_log::GOLD)
-                || entry.gold_reason != Some(GOLD_REASON_CREEP_KILL)
-                || entry.is_target_illusion == Some(true)
-                || combat_time(entry) != death_time
+        for line in gold.iter_mut() {
+            if line.paid
+                || line.reason != Some(GOLD_REASON_CREEP_KILL)
+                || line.to_illusion
+                || line.time != death_time
+                || line.team != team
+                || !awarded_slots.insert(line.slot)
             {
                 continue;
             }
-            let Some((slot, _, gold_team)) =
-                names.get(entry.target_name).and_then(ctx.hero_slot_by_key)
-            else {
-                continue;
-            };
-            if gold_team != team || !awarded_slots.insert(slot) {
-                continue;
-            }
-            let amount = entry
-                .value
-                .and_then(|value| i32::try_from(value).ok())
-                .unwrap_or(0);
-            paid[index] = true;
-            if amount > 0 && out.len() < MAX_EVENTS_PER_BATCH {
-                out.push(EventKind::Paid {
-                    to: slot,
-                    team: gold_team,
-                    payment: Payment::Gold {
-                        amount,
-                        gross: amount,
-                        why: GoldWhy::FlagbearerBonus,
-                    },
-                    from: Some(victim),
-                });
-            }
+            line.paid = true;
+            pay_for_unit(line, victim, GoldWhy::FlagbearerBonus, out);
         }
+    }
+}
+
+fn pay_for_unit(line: &GoldLine, victim: EntityId, why: GoldWhy, out: &mut Vec<EventKind>) {
+    let amount = line.amount;
+    if amount > 0 && out.len() < MAX_EVENTS_PER_BATCH {
+        out.push(EventKind::Paid {
+            to: line.slot,
+            team: line.team,
+            payment: Payment::Gold {
+                amount,
+                gross: amount,
+                why,
+            },
+            from: Some(victim),
+        });
     }
 }
 
@@ -693,7 +663,7 @@ fn award_unit_kill_gold(
     falls: &[(usize, usize)],
     out: &mut Vec<EventKind>,
 ) {
-    let mut paid = vec![false; entries.len()];
+    let mut gold = gold_lines(entries, names, ctx);
     let mut flagbearer_falls = Vec::new();
     for &(event, line) in falls {
         let death = &entries[line];
@@ -709,41 +679,30 @@ fn award_unit_kill_gold(
             flagbearer_falls.push((victim, team, death_time));
         }
 
-        let resolved =
-            find_primary_kill_gold(entries, &paid, line, death_time, recipient, names, ctx)
-                .map(|index| (index, recipient, team))
-                .or_else(|| {
-                    target_name
-                        .filter(|name| is_dewardable_ward(name))
-                        .and_then(|_| {
-                            find_allied_ward_gold(
-                                entries, &paid, line, death_time, team, names, ctx,
-                            )
-                        })
-                });
-        let Some((index, pay_to, pay_team)) = resolved else {
-            continue;
+        let primary = |gold: &GoldLine| {
+            gold.time == death_time
+                && gold.slot == recipient
+                && gold
+                    .reason
+                    .is_some_and(|reason| UNIT_KILL_GOLD_REASONS.contains(&reason))
         };
-        paid[index] = true;
-        let amount = entries[index]
-            .value
-            .and_then(|value| i32::try_from(value).ok())
-            .unwrap_or(0);
-        if amount > 0 && out.len() < MAX_EVENTS_PER_BATCH {
-            out.push(EventKind::Paid {
-                to: pay_to,
-                team: pay_team,
-                payment: Payment::Gold {
-                    amount,
-                    gross: amount,
-                    why: GoldWhy::KillBounty,
-                },
-                from: Some(victim),
-            });
+        let allied_ward = |gold: &GoldLine| {
+            gold.time == death_time
+                && gold.team == team
+                && gold.reason == Some(GOLD_REASON_WARD_KILL)
+        };
+        let paying = nearest_gold(&gold, line, primary).or_else(|| {
+            target_name
+                .filter(|name| is_dewardable_ward(name))
+                .and_then(|_| nearest_gold(&gold, line, allied_ward))
+        });
+        if let Some(at) = paying {
+            gold[at].paid = true;
+            pay_for_unit(&gold[at], victim, GoldWhy::KillBounty, out);
         }
     }
 
-    award_flagbearer_bonus_gold(entries, &mut paid, &flagbearer_falls, names, ctx, out);
+    award_flagbearer_bonus_gold(&mut gold, &flagbearer_falls, out);
 }
 
 pub(crate) fn combat_time(entry: &CombatLogEntry<'_>) -> Option<u32> {
@@ -910,6 +869,7 @@ fn emit_tempest_double_deaths(
     names: &CombatLogNames<'_>,
     ctx: &EventContext<'_>,
     deaths: &[HeroDeath],
+    fallen: &mut FxHashSet<EntityId>,
     out: &mut Vec<EventKind>,
 ) {
     for entry in entries {
@@ -935,6 +895,9 @@ fn emit_tempest_double_deaths(
         else {
             continue;
         };
+        if !fallen.insert(double_id) {
+            continue;
+        }
         let bounty_recipients =
             tempest_double_bounty_recipients(entries, names, ctx, deaths, at, owner_team.enemy());
         let killer = out
@@ -2383,7 +2346,8 @@ mod tests {
         entries: &[CombatLogEntry<'_>],
         units: &CombatUnits,
     ) -> Vec<EventKind> {
-        let tables = test_tables_with_names(&["", "puck", "luna", "lion", "sven", "chen", "tower"]);
+        let tables =
+            test_tables_with_names(&["", "puck", "luna", "lion", "sven", "chen", "tower", "fort"]);
         let lookup = |name: &str| {
             let seat = match name {
                 "puck" => 0,
@@ -2403,7 +2367,9 @@ mod tests {
         let ctx = EventContext {
             hero_slot_by_key: &lookup,
             summon_owner_by_name: &|_, _| None,
-            structure_by_name_team: &|_, _| None,
+            structure_by_name_team: &|name, _| {
+                (name == "fort").then_some((EntityId::new(7, 1), UnitKind::Ancient, Vec2::ZERO))
+            },
             roshan_entity: None,
             tormentor_entity: None,
             vanished_runes: &[],
@@ -2564,6 +2530,24 @@ mod tests {
         assert_eq!(death.assist_players().next().unwrap().unwrap(), 1);
         let out = contract_batch(&[death, kill_gold(1, 302), kill_gold(2, 47), kill_gold(3, 47)]);
         assert_eq!(awards_by_seat(&out, &out[0]), [(0, 302), (1, 47), (2, 47)]);
+    }
+
+    #[test]
+    fn a_building_falls_once_however_often_the_log_says_so() {
+        let mut death = hero_death(1, 7, 0);
+        death.is_target_building = Some(true);
+        death.target_team = Some(3);
+        let mut gold = kill_gold(1, 90);
+        gold.gold_reason = Some(11);
+        let out = contract_batch(&[gold, death, gold, death]);
+        assert!(matches!(
+            out[..],
+            [
+                EventKind::Died { .. },
+                EventKind::StructureDestroyed { .. },
+                EventKind::Paid { .. },
+            ]
+        ));
     }
 
     #[test]
