@@ -377,18 +377,14 @@ impl Run {
         let now = self.now();
         let later = self.up.split_off(&(self.frame + 1, 0));
         for (_, frame) in std::mem::replace(&mut self.up, later) {
-            self.listener.hear(now, &frame);
-            assert!(!self.listener.is_gone(now));
-            let ControlFrame::CatchUp {
-                stream,
-                incarnation,
-                have,
-            } = frame
-            else {
-                continue;
+            let stream = match frame {
+                ControlFrame::CatchUp { stream, .. } => stream,
+                ControlFrame::LossHint { .. } => self.subscriber.stream(),
             };
             let publisher = &mut self.sides[usize::from(stream)].publisher;
-            if let Some(bytes) = publisher.catch_up(incarnation, have).expect("an answer") {
+            let answer = publisher.answer(now, &mut self.listener, &frame);
+            assert!(!self.listener.is_gone(now));
+            if let Some(bytes) = answer.expect("an answer") {
                 self.found.repairs += u32::from(kind(&bytes).0 == "bundle");
                 self.send_reliably(bytes);
             }

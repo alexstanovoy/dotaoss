@@ -18,7 +18,7 @@
 //! use std::time::Duration;
 //!
 //! use dotaoss_delta_stream::{
-//!     Action, Codec, ControlFrame, Delta, FrameLimits, Publisher, PublisherConfig, Step, StreamError, Subscriber,
+//!     Action, Codec, Delta, FrameLimits, Listener, Publisher, PublisherConfig, Step, StreamError, Subscriber,
 //! };
 //!
 //! /// Counts, one byte a step.
@@ -56,13 +56,14 @@
 //! # fn main() -> Result<(), StreamError> {
 //! let now = Duration::ZERO;
 //! let mut publisher = Publisher::new(Counter, 0, NonZeroU32::MIN, PublisherConfig::default());
+//! let mut listener = Listener::new(now);
 //! let mut subscriber = Subscriber::new(Counter, 0, FrameLimits::default());
 //! let mut actions = Vec::new();
 //!
 //! publisher.publish(1, Arc::new(10))?;
 //! subscriber.poll(now, &mut actions)?;
-//! let Some(Action::Send(ControlFrame::CatchUp { incarnation, have, .. })) = actions.pop() else { panic!("no question") };
-//! let answer = publisher.catch_up(incarnation, have)?.expect("a state is there");
+//! let Some(Action::Send(question)) = actions.pop() else { panic!("no question") };
+//! let answer = publisher.answer(now, &mut listener, &question)?.expect("a state is there");
 //! subscriber.on_bytes(now, &answer, &mut actions)?;
 //!
 //! let told = publisher.publish(2, Arc::new(42))?;

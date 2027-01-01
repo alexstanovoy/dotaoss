@@ -14,7 +14,12 @@ use crate::frame::{
     Frame, FrameLimits, MAX_BUNDLE_BYTES, MAX_BUNDLE_DELTAS, MAX_DATAGRAM_BYTES, Origin,
     SnapshotPair, write_bundle_head, write_entry,
 };
+use crate::subscriber::RETRY;
 
+/// How often a [`Listener`] is answered: as often as a subscriber asks again that gets no answer.
+const ANSWER_EVERY: Duration = RETRY;
+/// How far it may be ahead of that: three questions more than one at a time.
+const ANSWERS_AHEAD: Duration = Duration::from_millis(1_500);
 /// More than any frame that makes sense.
 const MAX_WIRE_BYTES: usize = 1 << 30;
 /// How many steps before the last one a datagram repeats for a peer that loses some.
@@ -156,20 +161,43 @@ impl<C: Codec> Publisher<C> {
         })
     }
 
+    /// Takes in what a peer says, and answers it if it asks for this stream: with what [`Self::catch_up`] gives. To ask takes a few
+    /// bytes and to answer can take a whole state, so each [`Listener`] has an allowance: four questions at once, and one more each
+    /// half second. Whoever gets no answer has to ask again after that time, as a [`Subscriber`](crate::Subscriber) does.
+    pub fn answer(
+        &mut self,
+        now: Duration,
+        listener: &mut Listener,
+        frame: &ControlFrame,
+    ) -> Result<Option<Arc<[u8]>>, StreamError> {
+        listener.hear(now, frame);
+        match *frame {
+            ControlFrame::CatchUp {
+                stream,
+                incarnation,
+                have,
+            } if stream == self.steps.origin.stream && listener.may_ask(now) => {
+                self.catch_up(incarnation, have)
+            }
+            _ => Ok(None),
+        }
+    }
+
     /// Answers a [`ControlFrame::CatchUp`] with bytes that must go over a reliable stream: the steps that are missing, if they are
-    /// all kept, and else the two last states. None if nothing is missing or there is nothing yet.
+    /// all kept, and else the two last states. None if nothing is missing or there is nothing yet. It does so as often as it is
+    /// called, and every time may take milliseconds: a peer is to be answered with [`Self::answer`].
     pub fn catch_up(
         &mut self,
         incarnation: u32,
         have: u64,
     ) -> Result<Option<Arc<[u8]>>, StreamError> {
-        // The numbers of another publisher say nothing here.
-        let have = if incarnation == self.steps.origin.incarnation {
+        let seq = self.seq();
+        // The numbers of another publisher say nothing here, and neither do those that come after the last one.
+        let have = if incarnation == self.steps.origin.incarnation && have <= seq {
             have
         } else {
             0
         };
-        let seq = self.seq();
         if seq == 0 || have == seq {
             return Ok(None);
         }
@@ -341,11 +369,14 @@ fn share(wire: Vec<u8>) -> Result<Arc<[u8]>, StreamError> {
     Ok(wire.into())
 }
 
-/// What a publisher knows of one peer. All times are the caller's, from one start that it chooses.
-#[derive(Clone, Copy, Debug)]
+/// What a publisher knows of one peer. All times are the caller's, from one start that it chooses. It is no `Copy`: what is counted
+/// in a copy is lost.
+#[derive(Clone, Debug)]
 pub struct Listener {
     heard: Duration,
     lost: Option<Duration>,
+    /// Up to when its questions are answered already, at one each [`ANSWER_EVERY`]; in nanoseconds.
+    answered: u128,
 }
 
 impl Listener {
@@ -353,6 +384,7 @@ impl Listener {
         Self {
             heard: now,
             lost: None,
+            answered: 0,
         }
     }
 
@@ -365,6 +397,17 @@ impl Listener {
         {
             self.lost = Some(now);
         }
+    }
+
+    /// Whether a question is to be answered now, which then counts.
+    fn may_ask(&mut self, now: Duration) -> bool {
+        let now = now.as_nanos();
+        let answered = self.answered.max(now);
+        let may_ask = answered.saturating_sub(now) <= ANSWERS_AHEAD.as_nanos();
+        if may_ask {
+            self.answered = answered.saturating_add(ANSWER_EVERY.as_nanos());
+        }
+        may_ask
     }
 
     /// Whether the peer gets [`Told::repeated`].

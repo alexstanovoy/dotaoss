@@ -689,3 +689,61 @@ fn a_step_lost_before_a_quiet_pause_is_asked_for_while_it_lasts() {
     let came = receive(&mut subscriber, at(1_000), &repair);
     assert_eq!(*came.shown[0].state, *paused);
 }
+
+/// Nobody has a state that was not told yet. Each such number would else be a question of its own, with an answer of its own.
+#[test]
+fn a_number_past_the_last_state_gets_the_answer_of_who_has_nothing() {
+    let mut publisher = running(300);
+    let whole = publisher.catch_up(1, 0).unwrap().unwrap();
+    let seq = publisher.seq();
+    assert_eq!(publisher.catch_up(1, seq), Ok(None));
+    for have in [seq + 1, seq + 2, u64::MAX] {
+        let again = publisher.catch_up(1, have).unwrap().unwrap();
+        assert!(Arc::ptr_eq(&again, &whole), "{have} is answered anew");
+    }
+}
+
+/// To ask takes a few bytes, and to answer may take a whole state.
+#[test]
+fn a_peer_that_floods_a_publisher_with_questions_is_answered_twice_a_second() {
+    let mut publisher = running(300);
+    let mut listener = Listener::new(at(0));
+    let mut answers = Vec::new();
+    for now in 0..3_000 {
+        // No two in a row are the same, and for none of them the steps are kept.
+        let question = ASK(1 + now % 100);
+        let answer = publisher.answer(at(now), &mut listener, &question).unwrap();
+        answers.extend(answer.map(|_| now));
+    }
+    assert_eq!(answers, [0, 1, 2, 3, 500, 1_000, 1_500, 2_000, 2_500]);
+    // Who waits for as long as a subscriber does is always answered.
+    for now in (3_000..60_000).step_by(500) {
+        let answer = publisher.answer(at(now), &mut listener, &ASK(7));
+        assert!(answer.unwrap().is_some(), "after {now} ms");
+    }
+    let mut other = Listener::new(at(60_000));
+    let answer = publisher.answer(at(60_000), &mut other, &ASK(7));
+    assert!(
+        answer.unwrap().is_some(),
+        "each has an allowance of its own"
+    );
+}
+
+#[test]
+fn a_publisher_hears_every_frame_and_answers_those_for_its_stream() {
+    let mut publisher = running(10);
+    let mut listener = Listener::new(at(0));
+    let other = ControlFrame::CatchUp {
+        stream: 1,
+        incarnation: 1,
+        have: 0,
+    };
+    for frame in [ControlFrame::LossHint { ticks: 2 }, other] {
+        let answer = publisher.answer(at(20_000), &mut listener, &frame);
+        assert_eq!(answer, Ok(None), "{frame:?}");
+    }
+    assert!(listener.wants_repeats(at(20_000)));
+    assert!(!listener.is_gone(at(49_999)));
+    let answer = publisher.answer(at(20_000), &mut listener, &ASK(0));
+    assert_eq!(kind(&answer.unwrap().unwrap()), ("pair", 0));
+}

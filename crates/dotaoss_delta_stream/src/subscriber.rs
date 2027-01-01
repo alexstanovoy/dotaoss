@@ -19,7 +19,7 @@ const MAX_PENDING_BYTES: usize = 8 * 1024 * 1024;
 /// How many packets may come while a step is missing before it is asked for: two that changed places need no question.
 const GRACE: u32 = 3;
 /// How long an answer may take.
-const RETRY: Duration = Duration::from_millis(500);
+pub(crate) const RETRY: Duration = Duration::from_millis(500);
 /// How often losses are told. A publisher lets a peer go that is silent for three times as long. It is told in time and not in
 /// ticks, which stand still in a pause.
 const HINT_EVERY: Duration = Duration::from_secs(10);

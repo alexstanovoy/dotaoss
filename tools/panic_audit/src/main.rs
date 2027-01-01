@@ -236,6 +236,15 @@ entrypoints! {
         listener.hear(now, frame);
     }
 
+    fn audit_stream_answer(
+        publisher: &mut Publisher<Number>,
+        now: Duration,
+        listener: &mut StreamListener,
+        frame: &ControlFrame
+    ) -> Result<Option<Arc<[u8]>>, StreamError> {
+        publisher.answer(now, listener, frame)
+    }
+
     fn audit_stream_catch_up(
         publisher: &mut Publisher<Number>,
         incarnation: u32,

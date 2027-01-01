@@ -30,6 +30,7 @@ entrypoints = [
     "audit_preamble_accumulator_feed",
     "audit_seat_key_from_hex",
     "audit_source_groups",
+    "audit_stream_answer",
     "audit_stream_catch_up",
     "audit_stream_control_decode",
     "audit_stream_frame_decode",
