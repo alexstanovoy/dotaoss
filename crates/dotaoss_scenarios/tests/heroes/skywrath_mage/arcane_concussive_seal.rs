@@ -2,7 +2,10 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, ItemSlot};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, item};
+use dotaoss_scenarios::helpers::{facing_a_golem, quiet, sturdy};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, item,
+};
 
 use super::fx;
 
@@ -658,4 +661,109 @@ fn concussive_shot_targets_solo_debuff_immune_enemy_hero() {
             "Solo BKB'd enemy hero takes reduced R4 Concussive Shot (~87)",
             78..=96,
         ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Concussive Shot flies past an illusion to the hero behind it (live; dotaoss strikes the illusion)"]
+fn concussive_shot_flies_past_an_illusion_to_the_hero_behind_it() {
+    // Live: an illusion 500 away is passed over for the hero 1000 away, for a creep if there is no
+    // hero, and with nobody else about no shot leaves at all.
+    let (mut s, [mage, axe]) = TestServer::arena([
+        quiet(
+            Seat::rad(HeroId::SKYWRATH_MAGE)
+                .level(20)
+                .learn(Ab::CONCUSSIVE_SHOT, 4),
+        ),
+        sturdy(HeroId::AXE, 500).item(ItemId::MANTA),
+    ])
+    .build();
+    s.hero(axe).use_item(ItemId::MANTA).until_completed();
+    s.advance(300.ms());
+    let (near, far) = (s.illusion(axe, 0), s.illusion(axe, 1));
+    s.unit(far).at(arena_east(1500)).hold();
+    s.unit(near).at(arena_east(500)).hold();
+    s.hero(axe).at(arena_east(1000)).hold();
+    s.advance(100.ms());
+    let shot = s.checkpoint();
+    s.hero(mage).cast(Ab::CONCUSSIVE_SHOT).until_cast();
+    s.advance(2.s());
+    s.observe_damage_since(shot, axe)
+        .by(Ab::CONCUSSIVE_SHOT)
+        .assert_gt(0);
+}
+
+/// Skywrath Mage with both upgrades, Axe 300 away, and Lina with Linken's Sphere 150 behind him.
+fn mage_axe_and_warded_lina() -> (TestServer, [SeatHandle; 3]) {
+    TestServer::arena([
+        quiet(
+            Seat::rad(HeroId::SKYWRATH_MAGE)
+                .level(20)
+                .skills(&[(Ab::ARCANE_BOLT, 4), (Ab::ANCIENT_SEAL, 4)])
+                .shard()
+                .scepter(),
+        ),
+        sturdy(HeroId::AXE, 300),
+        sturdy(HeroId::LINA, 450).item(ItemId::LINKENS_SPHERE),
+    ])
+    .build()
+}
+
+#[test]
+#[ignore = "pv3 RED: Linken's Sphere blocks the Shard's second Arcane Bolt (live 0; dotaoss 183)"]
+fn arcane_bolt_of_the_shard_is_blocked_by_linkens_sphere() {
+    // Live: the second bolt spends the Sphere (13.4 s of cooldown left) and does no damage.
+    let (mut s, [mage, axe, lina]) = mage_axe_and_warded_lina();
+    let cast = s.checkpoint();
+    s.hero(mage).cast_on(Ab::ARCANE_BOLT, axe).until_cast();
+    s.advance(2.s());
+    // Control: the aimed bolt lands.
+    s.observe_damage_since(cast, axe)
+        .by(Ab::ARCANE_BOLT)
+        .assert_gt(0);
+    s.observe_damage_since(cast, lina)
+        .by(Ab::ARCANE_BOLT)
+        .assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Linken's Sphere blocks the Scepter's second Ancient Seal (live no silence; dotaoss silenced)"]
+fn ancient_seal_of_the_scepter_is_blocked_by_linkens_sphere() {
+    // Live: the second seal spends the Sphere (13.9 s of cooldown left) and silences nobody.
+    let (mut s, [mage, axe, lina]) = mage_axe_and_warded_lina();
+    s.hero(mage).cast_on(Ab::ANCIENT_SEAL, axe).until_cast();
+    s.advance(100.ms());
+    s.observe(axe).silenced.assert_true();
+    s.observe(lina).silenced.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: the Scepter's second Ancient Seal goes on past a Linken's Sphere on the first target (live silenced; dotaoss nobody)"]
+fn ancient_seal_of_the_scepter_seals_beside_a_target_whose_linkens_sphere_blocked_it() {
+    // Live: Linken's Sphere on the one aimed at stops his seal alone.
+    let (mut s, [mage, axe, lina]) = mage_axe_and_warded_lina();
+    s.hero(mage).cast_on(Ab::ANCIENT_SEAL, lina).until_cast();
+    s.advance(100.ms());
+    s.observe(lina).silenced.assert_false();
+    s.observe(axe).silenced.assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Ancient Seal leaves the magic resistance of a Golem alone (live 268 from a Dagon; dotaoss 344)"]
+fn ancient_seal_leaves_the_magic_resistance_of_a_golem_alone() {
+    // Live: a Golem keeps its 33% and a Familiar its 35%, as the tooltip says of creeps. Heroes and
+    // the Spirit Bear lose theirs.
+    let mage = Seat::rad(HeroId::SKYWRATH_MAGE)
+        .learn(Ab::ANCIENT_SEAL, 4)
+        .item(ItemId::DAGON);
+    let (mut s, mage, golem) = facing_a_golem(mage);
+    s.hero(mage).cast_on(Ab::ANCIENT_SEAL, golem).until_cast();
+    s.advance(100.ms());
+    // Control: it is silenced.
+    s.observe(golem).silenced.assert_true();
+    let burst = s.checkpoint();
+    s.hero(mage).use_item_on(ItemId::DAGON, golem).until_cast();
+    s.advance(200.ms());
+    s.observe_damage_since(burst, golem)
+        .by_item(ItemId::DAGON)
+        .assert_eq(400 * 67 / 100);
 }

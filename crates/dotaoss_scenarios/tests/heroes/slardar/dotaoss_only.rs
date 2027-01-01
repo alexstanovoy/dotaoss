@@ -1,8 +1,9 @@
 //! What the client is told about Slardar: cast range and passive modifier stacks. `observe()`
 //! does not see them, so every value below was read off live Dota 7029.
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId};
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::{quiet, sturdy};
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 #[test]
@@ -50,4 +51,29 @@ fn bash_counter_starts_at_zero_and_increments_on_hits() {
             .stacks,
         Some(1)
     );
+}
+
+#[test]
+#[ignore = "pv3 RED: an illusion has the consumed Scepter of its hero (live regenerates as Slardar does; dotaoss without Seaborn Sentinel)"]
+fn illusion_of_slardar_has_the_seaborn_sentinel_of_his_consumed_scepter() {
+    // Live: `HasScepter()` holds on the illusion, and in a puddle both regenerate alike.
+    let (mut s, [slardar, _]) = TestServer::arena([
+        quiet(
+            Seat::rad(HeroId::SLARDAR)
+                .level(20)
+                .learn(Ab::SLITHEREEN_CRUSH, 4)
+                .scepter()
+                .item(ItemId::MANTA),
+        ),
+        sturdy(HeroId::AXE, 1500),
+    ])
+    .build();
+    s.hero(slardar).use_item(ItemId::MANTA).until_completed();
+    s.advance(300.ms());
+    let illusion = s.illusion(slardar, 0);
+    // Control: on dry land they regenerate alike.
+    assert_eq!(s.unit_view(illusion).hp_regen, s.view(slardar).hp_regen);
+    s.hero(slardar).cast(Ab::SLITHEREEN_CRUSH).until_cast();
+    s.advance(700.ms());
+    assert_eq!(s.unit_view(illusion).hp_regen, s.view(slardar).hp_regen);
 }

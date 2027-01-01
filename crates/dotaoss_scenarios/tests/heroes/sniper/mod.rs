@@ -4,8 +4,11 @@
 
 mod dotaoss_only;
 
+use dotaoss_proto::ItemSlot;
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
-use dotaoss_testkit::{Interval, fixed};
+use dotaoss_scenarios::helpers::{quiet, sturdy};
+use dotaoss_testkit::{Interval, SeatSpec, fixed, item};
 
 fn me() -> Seat {
     Seat::rad(Hero::SNIPER)
@@ -1315,4 +1318,173 @@ fn sniper_take_aim_ordered_mid_tp_scroll_fires_without_cancelling_teleport() {
             "Take Aim R4 16s CD - 3.2s = 12.8s",
             12.5.s()..=13.0.s(),
         ));
+}
+
+/// Level 20 Sniper, whose attack is 100..=106 without items, and Lina `east` of him, whose 3.5
+/// armor lets 1 / 1.21 of an attack through.
+fn sniper_and_lina(sniper: SeatSpec, east: i32) -> (TestServer, [SeatHandle; 2]) {
+    let lina = Seat::dire(Hero::LINA).east(east);
+    TestServer::arena([quiet(sniper.level(20)), quiet(lina.items([Item::HEART; 3]))])
+        .facing_each_other()
+        .build()
+}
+
+#[test]
+#[ignore = "pv3 RED: Keen Scope counts the distance at which the shot lands (live 393 at 200; dotaoss 459 as from 900)"]
+fn keen_scope_counts_the_distance_at_which_the_shot_lands() {
+    // Live: a shot fired from 900 away that lands on a target now 200 away has the bonus of 200,
+    // and the other way round.
+    let sniper = Seat::rad(Hero::SNIPER)
+        .learn(Ab::TAKE_AIM, 4)
+        .item(item("item_rapier"));
+    let (mut s, [sniper, lina]) = sniper_and_lina(sniper, 900);
+    let shot = s.checkpoint();
+    s.hero(sniper).attack(lina).until_launched();
+    s.hero(sniper).hold();
+    s.hero(lina).at(arena_east(200)).hold();
+    s.advance(500.ms());
+    s.observe_damage_since(shot, lina)
+        .total()
+        .assert_in(Interval::data(
+            "450..=456 raised by 2.5% for each of two hundreds, over 1.21",
+            390..=396,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Keen Scope raises the attacks of an illusion of Sniper (live 128 to 135 in four hits; dotaoss 108)"]
+fn keen_scope_raises_the_attacks_of_an_illusion_of_sniper() {
+    // Live: a Manta illusion hits for 37.0 to 38.5 before armor from 700 away and for 32.9 to 34.2
+    // from 150 away.
+    let sniper = Seat::rad(Hero::SNIPER)
+        .learn(Ab::TAKE_AIM, 4)
+        .item(Item::MANTA);
+    let (mut s, [sniper, lina]) = sniper_and_lina(sniper, 900);
+    s.hero(sniper).use_item(Item::MANTA).until_completed();
+    s.advance(300.ms());
+    let (illusion, spare) = (s.illusion(sniper, 0), s.illusion(sniper, 1));
+    s.hero(sniper).destroy(spare);
+    s.unit(illusion).at(ARENA_WEST).hold();
+    s.hero(sniper).at(arena_east(-390)).hold();
+    s.advance(100.ms());
+    let shots = s.checkpoint();
+    for _ in 0..4 {
+        s.unit(illusion).attack(lina).until_hit_on(lina);
+    }
+    s.observe_damage_since(shots, lina)
+        .total()
+        .assert_in(Interval::data(
+            "four hits of 113..=119 at 28%, raised by 22.5% at 900, over 1.21",
+            128..=135,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Assassinate strikes with the attack damage Sniper has at the impact (live 113 to 121 with his relics put away; dotaoss 242)"]
+fn assassinate_strikes_with_the_attack_damage_sniper_has_at_the_impact() {
+    // Live: four Demon Edges dropped with the bullet in the air take their damage off the strike
+    // (391.5 before armor with them, 159 without), and the distance for Keen Scope is that of the
+    // impact too.
+    let relic = item("item_relic");
+    let sniper = Seat::rad(Hero::SNIPER)
+        .learn(Ab::ASSASSINATE, 3)
+        .items([relic, relic]);
+    let (mut s, [sniper, lina]) = sniper_and_lina(sniper, 1500);
+    let shot = s.checkpoint();
+    s.hero(sniper).cast_on(Ab::ASSASSINATE, lina).until_cast();
+    s.hero(sniper)
+        .move_item_to(relic, ItemSlot::of::<6>())
+        .move_item_to(relic, ItemSlot::of::<7>());
+    s.advance(1.s());
+    s.observe_damage_since(shot, lina)
+        .kind(Dk::Physical)
+        .total()
+        .assert_in(Interval::data(
+            "100..=106 raised by 2.5% for each of fifteen hundreds, over 1.21",
+            113..=121,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Shrapnel hurts an enemy as soon as he steps in (live 52 on the next tick; dotaoss on the beat of the zone)"]
+fn shrapnel_hurts_an_enemy_as_soon_as_he_steps_in() {
+    // Live: the first damage comes on the tick after the step, wherever the zone is in its second,
+    // and the next a second later.
+    let (mut s, [sniper, axe]) = TestServer::arena([
+        quiet(Seat::rad(Hero::SNIPER).level(20).learn(Ab::SHRAPNEL, 4)),
+        sturdy(Hero::AXE, 1500),
+    ])
+    .facing_each_other()
+    .build();
+    s.hero(sniper)
+        .cast_on(Ab::SHRAPNEL, arena_east(700))
+        .until_cast();
+    // 1.2 s until it falls, and half a second into its second.
+    s.advance(1.7.s());
+    let outside = s.checkpoint();
+    s.observe_damage(axe).assert_eq(0);
+    s.hero(axe).at(arena_east(700)).hold();
+    s.advance(100.ms());
+    s.observe_damage_since(outside, axe)
+        .by(Ab::SHRAPNEL)
+        .assert_eq(52);
+}
+
+#[test]
+#[ignore = "pv3 RED: Headshot knocks a channelling enemy back without ending the channel (live 35.6 and the channel goes on; dotaoss ends it)"]
+fn headshot_knocks_a_channelling_enemy_back_without_ending_the_channel() {
+    // Live: Crystal Maiden is pushed 35.6 and goes on with Freezing Field.
+    let (mut s, [sniper, maiden]) = TestServer::arena([
+        quiet(
+            Seat::rad(Hero::SNIPER)
+                .level(20)
+                .skills(&[(Ab::HEADSHOT, 4), (Ab::TAKE_AIM, 4)]),
+        ),
+        quiet(
+            Seat::dire(Hero::CRYSTAL_MAIDEN)
+                .east(900)
+                .level(25)
+                .learn(Ab::FREEZING_FIELD, 3)
+                .items([Item::HEART; 2]),
+        ),
+    ])
+    .facing_each_other()
+    .build();
+    s.hero(maiden).cast(Ab::FREEZING_FIELD);
+    s.advance(500.ms());
+    s.observe(maiden)
+        .has_effect(Ef::FREEZING_FIELD)
+        .assert_true();
+    s.hero(sniper).cast(Ab::TAKE_AIM).until_cast();
+    s.hero(sniper).attack(maiden).until_hit_on(maiden);
+    s.hero(sniper).hold();
+    s.advance(300.ms());
+    // Control: the shot was a Headshot.
+    s.observe(maiden)
+        .pos
+        .assert_outside(arena_east(900), Fixed::from_int(10));
+    s.observe(maiden)
+        .has_effect(Ef::FREEZING_FIELD)
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Concussive Grenade throws Sniper back as he launches it (live from the next tick; dotaoss as it bursts)"]
+fn concussive_grenade_throws_sniper_back_as_he_launches_it() {
+    // Live: he flies from the tick after the cast, and who the grenade hits from its burst on, 0.17 s
+    // later for one thrown 400 away.
+    let (mut s, [sniper, _]) = TestServer::arena([
+        quiet(Seat::rad(Hero::SNIPER).level(20).shard()),
+        sturdy(Hero::AXE, 1500),
+    ])
+    .facing_each_other()
+    .build();
+    s.hero(sniper)
+        .cast_on(Ab::CONCUSSIVE_GRENADE, arena_east(600))
+        .until_cast();
+    s.advance(100.ms());
+    // 475 in 0.4 s is 39.6 a tick.
+    s.observe(sniper)
+        .pos
+        .assert_outside(arena_east(0), Fixed::from_int(39));
 }

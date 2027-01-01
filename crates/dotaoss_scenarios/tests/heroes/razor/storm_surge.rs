@@ -4,11 +4,13 @@
 //! (740u + 760u Gleipnir widening), Shard hitting all enemies inside Eye of the Storm,
 //! and 20% attack proc check.
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, Team};
+use dotaoss_proto::{AbilityId as Ab, DemoUnit, EffectId as Ef, Fixed, HeroId, ItemId, Team};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, offset};
+use dotaoss_scenarios::helpers::ab_key as ab;
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, offset};
 
 use super::{axe_l1_magic, fx, pudge_l1_magic};
+use dotaoss_core::NeutralKind;
 
 #[test]
 fn storm_surge_ranks_1_to_4_spell_target_hero_priority_l20l_break_and_gleipnir() {
@@ -407,4 +409,43 @@ fn storm_surge_damage_is_amplified_by_kaya_spell_amp() {
             "Kaya & Sange +10% amplified Storm Surge (~137)",
             135..=140,
         ));
+}
+
+/// Storm Surge strikes its trigger and two more, those of the trigger's own kind first: a creep's
+/// spell brings it down on creeps, with three heroes just as near.
+#[test]
+#[ignore = "pv3 RED: Storm Surge strikes units of its trigger's kind first (live a Harpy and two creeps; dotaoss three heroes)"]
+fn storm_surge_set_off_by_a_creep_strikes_creeps_before_heroes() {
+    let (mut s, [razor, lion, sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::RAZOR).level(20).learn(Ab::STORM_SURGE, 4),
+        Seat::dire(HeroId::LION).east(450),
+        Seat::dire(HeroId::SVEN).east(600),
+        Seat::dire(HeroId::AXE).offset(450, 180),
+    ])
+    .passive()
+    .build();
+    let harpy = DemoUnit::Neutral {
+        id: NeutralKind::HarpyStorm.id(),
+    };
+    let harpy = s.spawn_unit(lion, Team::Dire, harpy, arena_offset(300, 100));
+    let near = s.spawn_demo_melee_creep(lion, Team::Dire, arena_offset(300, 250));
+    let nearer = s.spawn_demo_melee_creep(lion, Team::Dire, arena_offset(200, 180));
+    s.advance(100.ms());
+    for creep in [harpy, near, nearer] {
+        s.unit(creep).hold();
+    }
+    let mark = s.checkpoint();
+    let lightning = ab("harpy_storm_chain_lightning");
+    s.unit(harpy).cast_on(lightning, razor).until_cast();
+    s.advance(200.ms());
+    for creep in [harpy, near, nearer] {
+        s.observe_damage_since(mark, creep)
+            .by_ability(Ab::STORM_SURGE)
+            .assert_eq(170);
+    }
+    for hero in [lion, sven, axe] {
+        s.observe_damage_since(mark, hero)
+            .by_ability(Ab::STORM_SURGE)
+            .assert_eq(0);
+    }
 }

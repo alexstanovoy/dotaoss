@@ -4,6 +4,7 @@
 mod dotaoss_only;
 
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::{against_bear, against_lion};
 use std::time::Duration;
 
 use dotaoss_proto::{
@@ -1041,4 +1042,43 @@ fn silencer_l10r_attack_speed_and_l20r_int_steal_duration() {
     s.observe(sil_tal)
         .has_effect(Ef::GLAIVES_INT_BUFF)
         .assert_true();
+}
+
+/// The intelligence a Glaive of rank two steals goes back after 16.8 of its 20 seconds from a hero
+/// with Sange and Yasha, to both of them at once.
+#[test]
+#[ignore = "pv3 RED: stolen intelligence goes back sooner from a resistant victim (live 16.8 s of 20 for both; dotaoss 20)"]
+fn glaives_of_wisdom_give_back_intelligence_sooner_under_status_resistance() {
+    let hero = Seat::rad(HeroId::SILENCER)
+        .level(20)
+        .learn(Ab::GLAIVES_OF_WISDOM, 2);
+    let (mut s, [silencer, foe]) = against_lion(hero, &["item_sange_and_yasha"]);
+    s.hero(silencer)
+        .cast_on(Ab::GLAIVES_OF_WISDOM, foe)
+        .until_hit_on(foe);
+    s.hero(silencer).stop();
+    s.advance(100.ms());
+    s.observe(foe).max_mana.assert_eq(1095 - 3 * 12);
+    s.observe(silencer).max_mana.assert_eq(1035 + 3 * 12);
+    s.advance(18.s());
+    s.observe(foe).max_mana.assert_eq(1095);
+    s.observe(silencer).max_mana.assert_eq(1035);
+}
+
+/// A Glaive of rank four takes five intelligence, and so gives Silencer 60 mana, from a Spirit
+/// Bear too.
+#[test]
+#[ignore = "pv3 RED: Glaives of Wisdom steal from a Spirit Bear (live 5 intelligence; dotaoss 0)"]
+fn glaives_of_wisdom_steal_intelligence_from_a_spirit_bear() {
+    let silencer = Seat::rad(HeroId::SILENCER)
+        .level(20)
+        .learn(Ab::GLAIVES_OF_WISDOM, 4);
+    let (mut s, silencer, bear) = against_bear(silencer);
+    s.observe(silencer).max_mana.assert_eq(1035);
+    s.hero(silencer)
+        .cast_on(Ab::GLAIVES_OF_WISDOM, bear)
+        .until_hit_on(bear);
+    s.hero(silencer).stop();
+    s.advance(200.ms());
+    s.observe(silencer).max_mana.assert_eq(1035 + 5 * 12);
 }

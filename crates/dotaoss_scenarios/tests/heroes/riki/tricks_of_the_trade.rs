@@ -453,3 +453,29 @@ fn tricks_of_the_trade_does_not_make_riki_ethereal() {
     // Live Dota 7029: Riki is NOT ethereal during Tricks of the Trade.
     s.observe(riki).ethereal.assert_false();
 }
+
+/// The strikes of Tricks of the Trade are not swings of his: Cloak and Dagger holds through them,
+/// and he comes back out of it unseen.
+#[test]
+#[ignore = "pv3 RED: Tricks of the Trade's strikes leave Cloak and Dagger be (live Riki comes out unseen; dotaoss seen)"]
+fn riki_is_still_cloaked_as_tricks_of_the_trade_ends() {
+    let (mut s, [riki, sven]) = TestServer::arena([
+        Seat::rad(HeroId::RIKI)
+            .level(18)
+            .learn(Ab::CLOAK_AND_DAGGER, 3)
+            .learn(Ab::TRICKS_OF_THE_TRADE, 1),
+        Seat::dire(HeroId::SVEN).east(300).item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.advance(6.s());
+    s.observe(riki).invisible.assert_true();
+    let mark = s.checkpoint();
+    s.hero(riki)
+        .cast_on(Ab::TRICKS_OF_THE_TRADE, arena_east(300))
+        .until_cast();
+    s.advance(2300.ms());
+    s.observe_damage_since(mark, sven).assert_gt(0);
+    s.observe(riki).invulnerable.assert_false();
+    s.observe(riki).invisible.assert_true();
+}

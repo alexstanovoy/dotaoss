@@ -2,12 +2,13 @@
 //! and Aghanim's Shard Demonic Cleanse (`shadow_demon_demonic_cleanse`) tests for Shadow Demon.
 
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::against_lion;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, TalentSlot};
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
-use super::fx;
+use super::{demon, fx};
 
 #[test]
 fn shadow_poison_ranks_exponential_5_and_6_stacks_talents_kaya_dispel_and_disrupted_hit() {
@@ -395,4 +396,62 @@ fn scepter_demonic_purge_acquired_on_cooldown_grants_one_ready_charge() {
         .ability(Ab::DEMONIC_PURGE)
         .cooldown
         .assert_eq(Duration::ZERO);
+}
+
+/// Shadow Poison runs its ten seconds whatever the status resistance of its victim.
+#[test]
+#[ignore = "pv3 RED: status resistance leaves Shadow Poison its time (live 10 s; dotaoss 8.4 at 16%)"]
+fn shadow_poison_runs_its_ten_seconds_under_status_resistance() {
+    let (mut s, [demon, foe]) =
+        against_lion(demon(Ab::SHADOW_POISON, 4), &["item_sange_and_yasha"]);
+    s.hero(demon)
+        .cast_on(Ab::SHADOW_POISON, arena_east(400))
+        .until_cast();
+    s.advance(9.s());
+    s.observe(foe)
+        .has_effect(Ef::SHADOW_DEMON_SHADOW_POISON)
+        .assert_true();
+}
+
+/// Three stacks laid at rank one burst for four times the 60 of rank four when Shadow Demon has
+/// learned it by the time he releases them.
+#[test]
+#[ignore = "pv3 RED: Shadow Poison bursts at the rank it is released at (live 155; dotaoss 62)"]
+fn shadow_poison_bursts_at_the_rank_it_is_released_at() {
+    let (mut s, [demon, foe]) = against_lion(demon(Ab::SHADOW_POISON, 1), &[]);
+    for _ in 0..3 {
+        s.hero(demon)
+            .refresh_hero(true, true)
+            .cast_on(Ab::SHADOW_POISON, arena_east(400))
+            .until_cast();
+        s.advance(600.ms());
+    }
+    s.hero(demon).learn(Ab::SHADOW_POISON, 3);
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(demon).cast(Ab::SHADOW_POISON_RELEASE).until_cast();
+    s.advance(200.ms());
+    s.observe_damage_since(mark, foe).assert_eq(155);
+}
+
+/// A Demonic Purge cast over one that runs pays out the share of its damage the first has run for:
+/// 2.3 of its five seconds here, then the whole of the second at its end.
+#[test]
+#[ignore = "pv3 RED: a Demonic Purge cast again pays for the time the first has run (live 168 of 354; dotaoss 0)"]
+fn demonic_purge_cast_again_pays_out_the_share_the_first_has_run_for() {
+    let (mut s, [demon, foe]) = against_lion(demon(Ab::DEMONIC_PURGE, 3).scepter(), &[]);
+    let mark = s.checkpoint();
+    s.hero(demon).cast_on(Ab::DEMONIC_PURGE, foe).until_cast();
+    s.advance(2.s());
+    s.hero(demon)
+        .refresh_hero(true, true)
+        .cast_on(Ab::DEMONIC_PURGE, foe)
+        .until_cast();
+    s.advance(300.ms());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::DEMONIC_PURGE)
+        .assert_in(Interval::data(
+            "354 * (2.2 to 2.5 seconds of five)",
+            155..=177,
+        ));
 }

@@ -1,7 +1,9 @@
 //! Spectre Dispersion (E) reduction, linear AoE reflection, Shard active, L25L, BKB, Break,
 //! and Basic dispel scenarios (build 7029).
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_proto::{
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, HeroId, ItemId, TalentSlot,
+};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
 
@@ -195,4 +197,63 @@ fn dispersion_shard_active_keeps_fractional_reflection_at_odd_ranks() {
         "Shard R1 13.5% reflects 135 Pure (560 -> 425 vs 430)",
         424..=427,
     ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Dispersion is raised by spell amplification (live 191 with a Kaya; dotaoss 180)"]
+fn dispersion_is_raised_by_spell_amplification() {
+    // Live: with a Kaya (6%) 18% of 1000 comes back as 191, without one as 180.
+    let (mut s, [spectre, lion]) = TestServer::arena([
+        Seat::rad(HeroId::SPECTRE)
+            .level(18)
+            .learn(Ab::DISPERSION, 4)
+            .items(["item_heart", "item_heart"]),
+        Seat::dire(HeroId::LION)
+            .east(200)
+            .level(10)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    for (kaya, back) in [(false, 179..=181), (true, 189..=192)] {
+        if kaya {
+            s.hero(spectre).item("item_kaya");
+        }
+        s.hero(spectre).refresh_hero(true, true);
+        s.hero(lion).refresh_hero(true, true);
+        s.advance(100.ms());
+        let before = s.observe(lion).hp;
+        s.hit(lion, spectre, 1000, Dk::Pure);
+        (before - s.observe(lion).hp)
+            .assert_in(Interval::data("18% of 1000, raised 6% by Kaya", back));
+    }
+}
+
+#[test]
+#[ignore = "pv3 RED: Dispersion softens damage that was itself reflected (live 697 of 850; dotaoss 850)"]
+fn dispersion_softens_the_damage_a_blade_mail_returns() {
+    // Live: a Blade Mail that returns 850 takes 697 from Spectre with 18% Dispersion, and the same
+    // 18% is off what another Spectre's Dispersion deals. None of it is reflected again.
+    let (mut s, [spectre, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SPECTRE).level(18).item("item_heart"),
+        Seat::dire(HeroId::AXE)
+            .east(200)
+            .level(18)
+            .items(["item_blade_mail", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    for (rank, taken) in [(0, 849..=851), (4, 695..=698)] {
+        s.hero(spectre)
+            .learn(Ab::DISPERSION, rank)
+            .refresh_hero(true, true);
+        s.hero(axe).refresh_hero(true, true);
+        s.hero(axe).use_item("item_blade_mail").until_cast();
+        let before = s.observe(spectre).hp;
+        s.hit(spectre, axe, 1000, Dk::Pure);
+        (before - s.observe(spectre).hp).assert_in(Interval::data(
+            "what Blade Mail returns, less 18% once Dispersion is learned",
+            taken,
+        ));
+    }
 }

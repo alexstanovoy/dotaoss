@@ -9,6 +9,9 @@ use dotaoss_proto::{
     TalentSlot, Team, Vec2,
 };
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::{
+    against_bear, against_half_dead_pudge, armor_near, assert_dealt, mark_at,
+};
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
 };
@@ -1385,3 +1388,120 @@ fn shredder_reactive_armor_sheds_oldest_stacks_at_cap() {
 
 mod dotaoss_only;
 mod legacy_non_vscript;
+
+/// Chakram's blade is 200 units in radius and strikes whoever it touches, hull and all, on its
+/// way as it does where it spins.
+#[test]
+#[ignore = "pv3 RED: a Chakram on its way strikes whose hull it touches (live at 222 aside; dotaoss to 200)"]
+fn chakram_strikes_a_hero_on_its_way_whose_hull_it_touches() {
+    let (mut s, [saw, inside, touched, touched_far, outside]) = TestServer::arena([
+        Seat::rad(Hero::SHREDDER).level(18).learn(Ab::CHAKRAM, 3),
+        mark_at((300, 195)),
+        mark_at((300, -211)),
+        mark_at((600, 218)),
+        mark_at((800, 234)),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    let aim = (Ab::CHAKRAM, Some(arena_east(1150)));
+    let each = [
+        (inside, 210),
+        (touched, 210),
+        (touched_far, 210),
+        (outside, 0),
+    ];
+    assert_dealt(&mut s, saw, aim, 1200.ms(), each);
+}
+
+/// Timber Chain strikes everyone within 225 units of Timbersaw as it pulls him, hull and all.
+#[test]
+#[ignore = "pv3 RED: Timber Chain strikes whose hull it touches (live at 247 aside; dotaoss to 225)"]
+fn timber_chain_strikes_a_hero_on_its_way_whose_hull_it_touches() {
+    let (mut s, [saw, inside, touched, touched_far, outside]) = TestServer::arena([
+        Seat::rad(Hero::SHREDDER)
+            .level(18)
+            .learn(Ab::TIMBER_CHAIN, 4),
+        mark_at((300, 220)),
+        mark_at((300, -236)),
+        mark_at((600, 243)),
+        mark_at((850, 262)),
+    ])
+    .passive()
+    .build();
+    let tree = arena_east(1100);
+    s.plant_tree(saw, tree);
+    s.advance(100.ms());
+    let each = [
+        (inside, 225),
+        (touched, 225),
+        (touched_far, 225),
+        (outside, 0),
+    ];
+    assert_dealt(&mut s, saw, (Ab::TIMBER_CHAIN, Some(tree)), 1200.ms(), each);
+}
+
+/// Flamethrower's width of 275 is how far its flames reach to either side 400 units out: a hero
+/// 300 units ahead burns 190 units to the side, and one 200 ahead does not at 200.
+#[test]
+#[ignore = "pv3 RED: Flamethrower burns to its width on either side (live 275 and the hull at 400 out; dotaoss 137)"]
+fn flamethrower_burns_to_its_width_on_either_side() {
+    let (mut s, [saw, ahead, near, far, outside]) = TestServer::arena([
+        Seat::rad(Hero::SHREDDER).level(18).shard(),
+        mark_at((120, 0)),
+        mark_at((200, 160)),
+        mark_at((300, 190)),
+        mark_at((200, -200)),
+    ])
+    .passive()
+    .build();
+    s.hero(saw).face_toward(arena_east(800));
+    s.advance(500.ms());
+    let each = [(ahead, 69), (near, 69), (far, 69), (outside, 0)];
+    assert_dealt(&mut s, saw, (Ab::FLAMETHROWER, None), 1200.ms(), each);
+}
+
+/// Whirling Death takes the 220 health of the strength it cuts off whole, and 240 damage.
+#[test]
+#[ignore = "pv3 RED: Whirling Death takes the health of the strength it cuts whole (live 920 to 460; dotaoss 573)"]
+fn whirling_death_takes_the_health_of_the_strength_it_cuts_whole() {
+    let (mut s, [saw, pudge]) = against_half_dead_pudge(Hero::SHREDDER, Ab::WHIRLING_DEATH);
+    s.hero(saw).cast(Ab::WHIRLING_DEATH).until_cast();
+    s.advance(300.ms());
+    s.observe(pudge).max_hp.assert_eq(1620);
+    s.observe(pudge)
+        .hp
+        .assert_in(Interval::data("920 - 220 - 240, regeneration", 458..=470));
+}
+
+/// The attack of a Spirit Bear is worth the four stacks of a hero's, 0.7 of armor each at rank
+/// four, on the 47.2 agility Timbersaw has at level 20.
+#[test]
+#[ignore = "pv3 RED: the attack of a Spirit Bear gives Reactive Armor four stacks (live 2.8 armor; dotaoss 0.7)"]
+fn reactive_armor_takes_four_stacks_from_the_attack_of_a_spirit_bear() {
+    let saw = Seat::rad(Hero::SHREDDER)
+        .level(20)
+        .learn(Ab::REACTIVE_ARMOR, 4);
+    let (mut s, saw, bear) = against_bear(saw);
+    s.observe(saw).armor.assert_in(armor_near(472, 0));
+    s.unit(bear).at(arena_offset(130, 0));
+    s.unit(bear).attack(saw).until_hit_on(saw);
+    s.unit(bear).stop();
+    s.observe(saw).armor.assert_in(armor_near(472, 28));
+}
+
+/// The blast that ends the barrier of Reactive Armor strikes a Spirit Bear as it does a hero.
+#[test]
+#[ignore = "pv3 RED: the blast of Reactive Armor strikes a Spirit Bear (live; dotaoss 0)"]
+fn reactive_armor_blast_strikes_a_spirit_bear() {
+    let saw = Seat::rad(Hero::SHREDDER)
+        .level(20)
+        .scepter()
+        .learn(Ab::REACTIVE_ARMOR, 4);
+    let (mut s, saw, bear) = against_bear(saw);
+    s.hero(saw).cast(Ab::REACTIVE_ARMOR).until_cast();
+    s.advance(8500.ms());
+    s.observe_damage(bear)
+        .by_ability(Ab::REACTIVE_ARMOR)
+        .assert_gt(0);
+}

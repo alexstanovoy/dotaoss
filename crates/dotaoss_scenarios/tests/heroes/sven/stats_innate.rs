@@ -137,3 +137,25 @@ fn sven_wrath_of_god_manta_illusion_excludes_wrath_damage() {
             40..=50,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Break takes the damage of Wrath of God (patch 7.41, 163; live 219, a Dota bug; dotaoss 219)"]
+fn wrath_of_god_gives_no_damage_under_break() {
+    // Both are wrong: the data says `IsBreakable` 1, and live, like dotaoss, keeps the damage.
+    // 38 and 125 of strength are left of 219 at level 30.
+    let (mut s, [sven, _pudge]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).level(30),
+        Seat::dire(HeroId::PUDGE).east(1000),
+    ])
+    .passive()
+    .build();
+    s.observe(sven)
+        .attack_damage
+        .assert_in(Interval::data("whole", 218..=220));
+    s.break_passives(sven, 3.s());
+    s.advance(100.ms());
+    s.observe(sven).broken.assert_true();
+    s.observe(sven)
+        .attack_damage
+        .assert_in(Interval::data("without Wrath of God", 162..=164));
+}

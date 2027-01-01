@@ -1,12 +1,13 @@
 //! Section B: Q — Dark Pact (`slark_dark_pact`).
 
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::{quiet, sturdy};
 use std::time::Duration;
 
 use dotaoss_proto::{
-    AbilityId as Ab, ControlKind, DamageKind, EffectId as Ef, HeroId, ItemId, TalentSlot,
+    AbilityId as Ab, ControlKind, DamageKind, EffectId as Ef, HeroId, ItemId, TalentSlot, Team,
 };
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::slark_passive_vs;
 
@@ -234,4 +235,60 @@ fn dark_pact_rank_one_two_and_three_exact_damage_on_zero_mr_creep() {
             "R3 Dark Pact 10 * floor(22.5) = 220 on 0% MR creep",
             219..=226,
         ));
+}
+
+#[test]
+#[ignore = "pv3 RED: a second Dark Pact runs beside the first (live 20 pulses, 420; dotaoss 210)"]
+fn dark_pact_cast_again_within_its_delay_runs_beside_the_first() {
+    // Live: a Refresher cast half a second after the first; 20 pulses of 21 on level 20 Axe.
+    let (mut s, [slark, axe]) = TestServer::arena([
+        quiet(
+            Seat::rad(HeroId::SLARK)
+                .level(20)
+                .learn(Ab::DARK_PACT, 4)
+                .item(ItemId::HEART),
+        ),
+        sturdy(HeroId::AXE, 200),
+    ])
+    .build();
+    // Control: one cast is ten pulses.
+    let single = s.checkpoint();
+    s.hero(slark).cast(Ab::DARK_PACT).until_cast();
+    s.advance(3.s());
+    s.observe_damage_since(single, axe).total().assert_eq(210);
+
+    s.hero(slark).refresh_hero(true, true);
+    let double = s.checkpoint();
+    s.hero(slark).cast(Ab::DARK_PACT).until_cast();
+    s.advance(500.ms());
+    s.hero(slark).refresh_hero(true, true);
+    s.hero(slark).cast(Ab::DARK_PACT).until_cast();
+    s.advance(3.s());
+    s.observe_damage_since(double, axe).total().assert_eq(420);
+}
+
+#[test]
+#[ignore = "pv3 RED: Dark Pact deals all the damage its rank lists (75 and 225; live 70 and 220, a Dota bug; dotaoss 70 and 220)"]
+fn dark_pact_deals_all_of_the_damage_its_rank_lists() {
+    // Live Dota is wrong here as well: it cuts a pulse of 7.5 to 7, and rank 1 does 70 of the 75
+    // that the script and the tooltip give it. Rank 3 does 220 of its 225.
+    for (rank, listed) in [(1, 75), (3, 225)] {
+        let (mut s, [slark, _]) = TestServer::arena([
+            quiet(
+                Seat::rad(HeroId::SLARK)
+                    .level(20)
+                    .learn(Ab::DARK_PACT, rank),
+            ),
+            sturdy(HeroId::AXE, 1500),
+        ])
+        .build();
+        // A lane creep has no magic resistance.
+        let creep = s.spawn_demo_melee_creep(slark, Team::Dire, arena_east(200));
+        let cast = s.checkpoint();
+        s.hero(slark).cast(Ab::DARK_PACT).until_cast();
+        s.advance(3.s());
+        s.observe_damage_since(cast, creep)
+            .by(Ab::DARK_PACT)
+            .assert_eq(listed);
+    }
 }

@@ -3,8 +3,10 @@
 use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, StatusFlags, TalentSlot};
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_proto::{
+    AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, StatusFlags, TalentSlot,
+};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::fx;
 
@@ -539,4 +541,76 @@ fn rot_widens_radius_immediately_when_scepter_is_equipped_mid_toggle() {
             "Equipping Scepter widens active Rot immediately to 450u (live 7029 keeps cached 250u until re-toggle)",
         )
         .assert_in(Interval::data("Scepter Rot damages foe_out at 380u", 100..=250));
+}
+
+/// The first bite comes with the hold and the sixth as the 2.75 s end, so one each 0.55 s: at 0,
+/// 0.55, 1.1, 1.65, 2.2 and 2.75. A sixth of the channel apart the last would come at 2.29.
+#[test]
+#[ignore = "pv3 RED: Dismember's bites fill the whole channel (live at 0, 17, 33, 49, 65 and 81 ticks; dotaoss the sixth at 69)"]
+fn dismember_spreads_its_bites_over_the_whole_channel() {
+    let (mut s, [pudge, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE)
+            .level(18)
+            .learn(Ab::DISMEMBER, 3)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .level(18)
+            .east(150)
+            .items([ItemId::HEART, ItemId::HEART])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(pudge)
+        .cast_on(Ab::DISMEMBER, foe)
+        .until_effect(foe, Ef::DISMEMBERED);
+    s.advance(2400.ms());
+    // Control: the hold is not over.
+    s.observe(foe).has_effect(Ef::DISMEMBERED).assert_true();
+    let mark = s.checkpoint();
+    s.advance(600.ms());
+    s.observe(foe).has_effect(Ef::DISMEMBERED).assert_false();
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::DISMEMBER)
+        .assert_gt(0);
+}
+
+/// What is held is let go by a dispel, a death or the end of the channel. A friend who swaps
+/// places with it 1350 units away does not end the hold.
+#[test]
+#[ignore = "pv3 RED: Dismember keeps hold of a target carried far away (live held from 3500; dotaoss lets go past 1050)"]
+fn dismember_keeps_hold_of_a_target_swapped_far_away() {
+    let (mut s, [pudge, foe, friend]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE)
+            .level(18)
+            .learn(Ab::DISMEMBER, 3)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .level(18)
+            .east(150)
+            .items([ItemId::HEART, ItemId::HEART])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::VENGEFUL_SPIRIT)
+            .level(18)
+            .east(1350)
+            .facing(ARENA_WEST)
+            .learn(Ab::NETHER_SWAP, 3)
+            .item("item_aether_lens")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(pudge)
+        .cast_on(Ab::DISMEMBER, foe)
+        .until_effect(foe, Ef::DISMEMBERED);
+    s.hero(friend).cast_on(Ab::NETHER_SWAP, foe).until_cast();
+    s.advance(500.ms());
+    // Control: the swap took him away.
+    s.observe(foe)
+        .pos
+        .assert_outside(ARENA_WEST, Fixed::from_int(1200));
+    s.observe(foe).has_effect(Ef::DISMEMBERED).assert_true();
 }

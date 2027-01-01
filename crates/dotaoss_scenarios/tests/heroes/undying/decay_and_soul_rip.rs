@@ -2,6 +2,7 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::against_half_dead_pudge;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{und_passive_vs_axe, use_bkb};
@@ -356,4 +357,19 @@ fn undying_soul_rip_blocked_by_linkens_still_draws_health_from_the_units_around(
         .assert_in(Interval::data("14 s, just spent", 13.7.s()..=14.s()));
     // `damage_per_unit` 50, less a frame or two of his own regeneration.
     (before - s.observe(und).hp).assert_in(Interval::data("50 drawn from himself", 49..=50));
+}
+
+/// Decay takes the 80 health of the strength it steals off whole, and 95 damage.
+#[test]
+#[ignore = "pv3 RED: Decay takes the health of the strength it steals whole (live 920 to 745; dotaoss 789)"]
+fn decay_takes_the_health_of_the_strength_it_steals_whole() {
+    let (mut s, [undying, pudge]) = against_half_dead_pudge(HeroId::UNDYING, Ab::DECAY);
+    s.hero(undying)
+        .cast_on(Ab::DECAY, arena_east(200))
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(pudge).max_hp.assert_eq(1760);
+    s.observe(pudge)
+        .hp
+        .assert_in(Interval::data("920 - 80 - 95, regeneration", 743..=758));
 }

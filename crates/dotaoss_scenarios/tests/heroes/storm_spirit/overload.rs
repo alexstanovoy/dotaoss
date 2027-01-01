@@ -335,3 +335,46 @@ fn overload_l25r_second_bounce_returns_to_primary() {
             150..=185,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Overload bursts from a ward it strikes (live 71 to who stands by; dotaoss 0)"]
+fn overload_bursts_from_a_ward_it_strikes() {
+    // Live: the charge goes on a Plague, Serpent, Observer and Sentry Ward alike, and the burst
+    // strikes the enemies round it. A denied creep and a building leave the charge alone.
+    let (mut s, [storm, venomancer]) = TestServer::arena([
+        Seat::rad(HeroId::STORM_SPIRIT)
+            .level(18)
+            .learn(Ab::OVERLOAD, 4)
+            .learn(Ab::STATIC_REMNANT, 1),
+        Seat::dire(HeroId::VENOMANCER)
+            .east(450)
+            .level(10)
+            .learn(Ab::PLAGUE_WARD, 4)
+            .item("item_heart"),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.hero(venomancer)
+        .cast_on(Ab::PLAGUE_WARD, arena_east(300))
+        .until_cast();
+    s.advance(200.ms());
+    let ward = s.summoned(
+        venomancer,
+        Ab::PLAGUE_WARD,
+        "npc_dota_venomancer_plague_ward",
+        0,
+    );
+    s.hero(storm)
+        .cast_on(Ab::STATIC_REMNANT, arena_offset(0, 700))
+        .until_cast();
+    s.observe(storm).has_effect(Ef::OVERLOAD).assert_true();
+    let charged = s.checkpoint();
+    s.hero(storm).attack(ward);
+    s.advance(1200.ms());
+    s.hero(storm).stop();
+    s.observe_damage_since(charged, venomancer)
+        .by_ability(Ab::OVERLOAD)
+        .assert_in(Interval::data("100 through 29% resistance", 70..=72));
+    s.observe(storm).has_effect(Ef::OVERLOAD).assert_false();
+}

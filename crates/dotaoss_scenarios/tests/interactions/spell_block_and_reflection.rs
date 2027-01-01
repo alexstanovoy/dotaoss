@@ -5,6 +5,7 @@ use dotaoss_proto::AbilityId;
 use dotaoss_proto::EffectId;
 use dotaoss_proto::Fixed;
 use dotaoss_proto::HeroId;
+use dotaoss_proto::ItemId;
 use dotaoss_proto::RejectReason;
 use dotaoss_proto::StatusFlags;
 use dotaoss_proto::TalentSlot;
@@ -17,6 +18,7 @@ use dotaoss_testkit::ARENA_WEST as ARENA;
 use dotaoss_testkit::ARENA_WEST;
 use dotaoss_testkit::DurationExt;
 use dotaoss_testkit::Seat;
+use dotaoss_testkit::SeatHandle;
 use dotaoss_testkit::TestServer;
 use dotaoss_testkit::arena_east as east;
 use dotaoss_testkit::arena_east;
@@ -810,4 +812,71 @@ fn skills_extra_counterspell_blocks_spell_steal_without_reflecting_it() {
         .ability(Ab::SPELL_STEAL)
         .cooldown
         .assert_gt(0.ms());
+}
+
+/// Casts `ability` at an Axe under an Echo Shell beside the caster.
+fn cast_into_a_lotus(hero: HeroId, ability: Ab) -> (TestServer, [SeatHandle; 2]) {
+    let (mut s, [caster, axe]) = TestServer::arena([
+        Seat::rad(hero)
+            .level(18)
+            .learn(ability, 3)
+            .items([ItemId::HEART, ItemId::HEART])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .level(18)
+            .east(120)
+            .items([ItemId::LOTUS_ORB, ItemId::HEART, ItemId::HEART])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(axe).use_item_on(ItemId::LOTUS_ORB, axe).until_cast();
+    s.hero(caster).cast_on(ability, axe).until_cast();
+    (s, [caster, axe])
+}
+
+/// Each grabs the other, neither can channel in the other's grip, and both are let go unharmed.
+#[test]
+#[ignore = "pv3 RED: a Pulverize sent back lets both go before a slam (live both free and unhurt after 4 ticks; dotaoss 174 to one)"]
+fn pulverize_sent_back_lets_both_go_before_a_slam() {
+    let (mut s, [beast, axe]) = cast_into_a_lotus(HeroId::PRIMAL_BEAST, Ab::PULVERIZE);
+    s.advance(1.s());
+    // Control: his own channel is over as well.
+    s.observe(beast)
+        .has_effect(EffectId::PULVERIZE_SELF)
+        .assert_false();
+    s.observe_damage(axe).assert_eq(0);
+    s.observe_damage(beast).assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: a Life Drain sent back ends as its wearer attacks (live 0 more; dotaoss 440 in 2 s)"]
+fn life_drain_sent_back_ends_when_its_wearer_attacks() {
+    let (mut s, [pugna, axe]) = cast_into_a_lotus(HeroId::PUGNA, Ab::LIFE_DRAIN);
+    s.advance(600.ms());
+    // Control: the copy drains until then.
+    s.observe_damage(pugna)
+        .by_ability(Ab::LIFE_DRAIN)
+        .assert_gt(50);
+    let _ = s.hero(axe).attack(pugna);
+    s.advance(100.ms());
+    let m = s.checkpoint();
+    s.advance(2.s());
+    s.observe_damage_since(m, pugna).by_attack().assert_gt(0);
+    s.observe_damage_since(m, pugna)
+        .by_ability(Ab::LIFE_DRAIN)
+        .assert_eq(0);
+}
+
+/// So it is for the copies of Shackles, Fiend's Grip and Mana Drain, here too.
+#[test]
+#[ignore = "pv3 RED: a Life Drain sent back disarms its wearer while it runs (live disarmed; dotaoss not)"]
+fn life_drain_sent_back_disarms_its_wearer_while_it_runs() {
+    let (mut s, [pugna, axe]) = cast_into_a_lotus(HeroId::PUGNA, Ab::LIFE_DRAIN);
+    s.advance(600.ms());
+    s.observe_damage(pugna)
+        .by_ability(Ab::LIFE_DRAIN)
+        .assert_gt(50);
+    s.observe(axe).disarmed.assert_true();
 }

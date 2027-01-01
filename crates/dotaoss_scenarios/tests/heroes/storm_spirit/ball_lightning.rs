@@ -6,6 +6,7 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::fx;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 #[test]
@@ -262,5 +263,55 @@ fn ball_lightning_projects_hidden_body_during_zip() {
     assert!(
         view.has_status(StatusFlags::HIDDEN_BODY),
         "Ball Lightning must project StatusFlags::HIDDEN_BODY while zipping"
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Ball Lightning takes the whole of its percentage of mana (live 294 over 1500 units; dotaoss 285)"]
+fn ball_lightning_takes_the_whole_of_its_percentage_of_mana() {
+    // 10 + 0.65% of 1479 = 19.61 for every 100 units: 294 over 1500 units, not 285. The zip gives
+    // back at most ten by regeneration.
+    let (mut s, [storm, _lion]) = TestServer::arena([
+        Seat::rad(HeroId::STORM_SPIRIT)
+            .level(18)
+            .learn(Ab::BALL_LIGHTNING, 3)
+            .items(["item_kaya", "item_ultimate_orb"]),
+        Seat::dire(HeroId::LION).offset(1500, 600).level(10),
+    ])
+    .passive()
+    .build();
+    s.observe(storm).max_mana.assert_eq(1479);
+    s.hero(storm)
+        .cast_on(Ab::BALL_LIGHTNING, arena_east(1550))
+        .until_cast();
+    s.advance(1.s());
+    s.observe(storm).mana.assert_in(Interval::data(
+        "what is left of 1345 after 294, with the regeneration of a second",
+        1056..=1063,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Ball Lightning flies at its full speed (live 5600 in 4 s; dotaoss 5520)"]
+fn ball_lightning_flies_at_its_full_speed() {
+    // Live: 1400 a second is 46.67 a tick, 5600 units in 4 s. A step of 46 leaves 80 of them out.
+    let (mut s, [storm, _lion]) = TestServer::arena([
+        Seat::rad(HeroId::STORM_SPIRIT)
+            .level(20)
+            .learn(Ab::BALL_LIGHTNING, 1)
+            .items(["item_kaya", "item_kaya"]),
+        Seat::dire(HeroId::LION).offset(900, 500).level(10),
+    ])
+    .passive()
+    .build();
+    s.hero(storm).face_toward(arena_east(-900));
+    s.advance(500.ms());
+    s.hero(storm)
+        .cast_on(Ab::BALL_LIGHTNING, arena_east(-6000))
+        .until_cast();
+    s.advance(4.s());
+    s.observe(storm).pos.assert_within(
+        arena_east(-5600),
+        Interval::data("a tick of flight", fx(0)..=fx(50)),
     );
 }

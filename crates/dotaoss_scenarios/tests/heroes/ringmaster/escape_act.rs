@@ -161,3 +161,33 @@ fn escape_act_scepter_grants_two_immediate_charges() {
         .has_effect(Ef::RINGMASTER_ESCAPE_ACT)
         .assert_true();
 }
+
+/// With Aghanim's Scepter the box bursts as it opens, and the death of whom it hides opens it.
+#[test]
+#[ignore = "pv3 RED: a Scepter's Escape Act bursts as the boxed ally dies (live 219 and the daggers; dotaoss 0)"]
+fn escape_act_scepter_bursts_when_the_boxed_ally_dies() {
+    let (mut s, [ringmaster, sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::RINGMASTER)
+            .level(20)
+            .learn(Ab::ESCAPE_ACT, 4)
+            .learn(Ab::IMPALEMENT_ARTS, 4)
+            .scepter(),
+        Seat::rad(HeroId::SVEN).east(200),
+        Seat::dire(HeroId::AXE).offset(330, 60).item("item_heart"),
+    ])
+    .passive()
+    .build();
+    let mark = s.checkpoint();
+    s.hero(ringmaster)
+        .cast_on(Ab::ESCAPE_ACT, sven)
+        .until_cast();
+    s.advance(500.ms());
+    s.observe(sven)
+        .has_effect(Ef::RINGMASTER_ESCAPE_ACT)
+        .assert_true();
+    s.hero(sven).suicide();
+    s.advance(500.ms());
+    s.observe_damage_since(mark, axe)
+        .by_ability(Ab::ESCAPE_ACT)
+        .assert_gt(200);
+}

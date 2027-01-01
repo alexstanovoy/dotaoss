@@ -1,10 +1,11 @@
 //! Section D: E — Saltwater Shiv (`slark_saltwater_shiv`).
 
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::quiet;
 use std::time::Duration;
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId};
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId};
+use dotaoss_testkit::{DurationExt, Interval, Seat, SeatHandle, SeatSpec, TestServer, item};
 
 use super::{fx, slark_passive_vs};
 
@@ -155,4 +156,50 @@ fn saltwater_shiv_steals_hp_regen_and_health_restoration() {
         "1x R4 Saltwater Shiv cuts Axe 3 s regen (-16 flat, -16% amp -> ~85)",
         75..=105,
     ));
+}
+
+fn shivved(victim: SeatSpec) -> (TestServer, [SeatHandle; 2]) {
+    let slark = Seat::rad(HeroId::SLARK)
+        .level(10)
+        .learn(Ab::SALTWATER_SHIV, 4);
+    let (mut s, [slark, victim]) = TestServer::arena([quiet(slark), quiet(victim)]).build();
+    s.hero(slark)
+        .toggle_auto(Ab::SALTWATER_SHIV)
+        .attack(victim)
+        .until_hit_on(victim);
+    s.hero(slark).hold();
+    (s, [slark, victim])
+}
+
+#[test]
+#[ignore = "pv3 RED: an enemy dispel takes Saltwater Shiv's speed off Slark (live 300; dotaoss 316)"]
+fn enemy_basic_dispel_takes_the_stolen_speed_of_saltwater_shiv_off_slark() {
+    // Live: `Purge(true, false, false, ..)` on Slark removes modifier_slark_saltwater_shiv_effect,
+    // and leaves his Essence Shift. The ability is SPELL_DISPELLABLE_YES.
+    let (mut s, [slark, _]) = shivved(Seat::dire(HeroId::AXE).east(120));
+    s.observe(slark)
+        .move_speed
+        .assert_eq(Fixed::from_int(300 + 16));
+    s.hero(slark).dispel(false, true);
+    s.advance(100.ms());
+    s.observe(slark).move_speed.assert_eq(Fixed::from_int(300));
+}
+
+#[test]
+#[ignore = "pv3 RED: status resistance leaves Saltwater Shiv its time (live 12 s; dotaoss 10.1 at 16%)"]
+fn saltwater_shiv_lasts_its_twelve_seconds_through_status_resistance() {
+    // Live: 12.00 s on an Axe with 16% status resistance, who wears the Essence Shift of the same
+    // blow for 84% of its time.
+    let resistant = Seat::dire(HeroId::AXE)
+        .east(120)
+        .item(item("item_sange_and_yasha"));
+    let (mut s, [_, axe]) = shivved(resistant);
+    s.advance(9.s());
+    s.observe(axe)
+        .has_effect(Ef::SALTWATER_SHIV_DEBUFF)
+        .assert_true();
+    s.advance(2.s());
+    s.observe(axe)
+        .has_effect(Ef::SALTWATER_SHIV_DEBUFF)
+        .assert_true();
 }

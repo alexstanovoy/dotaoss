@@ -529,3 +529,43 @@ fn shadow_strike_scepter_backpack_before_dispel_cancels_scream_pop() {
         .by(Ab::SCREAM_OF_PAIN)
         .assert_eq(0);
 }
+
+/// "When Shadow Strike ends or is re-applied to an enemy Hero, the target emits a Scream of Pain".
+/// The split of a Manta Style sheds the strike and hides its owner for a tenth of a second.
+#[test]
+#[ignore = "pv3 RED: a Shadow Strike shed by Manta Style screams at its owner too (live 242 as the split ends; dotaoss 0)"]
+fn shadow_strike_by_scepter_screams_when_manta_style_sheds_it() {
+    let (mut s, [queen, sven]) = TestServer::arena([
+        Seat::rad(HeroId::QUEEN_OF_PAIN)
+            .level(18)
+            .learn(Ab::SHADOW_STRIKE, 4)
+            .learn(Ab::SCREAM_OF_PAIN, 4)
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .level(10)
+            .east(250)
+            .items(["item_manta", "item_heart", "item_heart"])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(queen)
+        .cast_on(Ab::SHADOW_STRIKE, arena_east(250))
+        .until_cast();
+    s.advance(1.s());
+    s.observe(sven)
+        .has_effect(Ef::QOP_SHADOW_STRIKE)
+        .assert_true();
+    let mark = s.checkpoint();
+    s.hero(sven).use_item("item_manta").until_cast();
+    s.advance(1.s());
+    // Control: the split shed the strike.
+    s.observe(sven)
+        .has_effect(Ef::QOP_SHADOW_STRIKE)
+        .assert_false();
+    s.observe_damage_since(mark, sven)
+        .by_ability(Ab::SCREAM_OF_PAIN)
+        .assert_gt(0);
+}

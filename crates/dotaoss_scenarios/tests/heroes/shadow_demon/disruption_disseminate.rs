@@ -2,6 +2,7 @@
 //! for Shadow Demon (`npc_dota_hero_shadow_demon`).
 
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::against_lion;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
@@ -9,7 +10,7 @@ use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
 };
 
-use super::fx;
+use super::{demon, fx};
 
 #[test]
 fn disruption_ranks_banish_flags_tp_cancel_linkens_lotus_and_l25l_charges() {
@@ -474,4 +475,17 @@ fn disruption_illusion_flat_bonus_damage_increases_actual_attack_damage() {
             "R4 self-Disruption illusion (114+60)*0.50/1.21 = 72 dotaoss vs 76 live (1st-hit Menace gap pinned by menace_first_attack_amplifies_its_own_hit)",
             71..=79,
         ));
+}
+
+/// Sange and Yasha's 16% of status resistance take the banishment of an enemy from 2.75 seconds to
+/// 2.31; an ally's status resistance leaves his alone.
+#[test]
+#[ignore = "pv3 RED: status resistance shortens the Disruption of an enemy (live 2.31 s of 2.75 at 16%; dotaoss 2.75)"]
+fn disruption_of_an_enemy_is_shortened_by_status_resistance() {
+    let (mut s, [demon, foe]) = against_lion(demon(Ab::DISRUPTION, 4), &["item_sange_and_yasha"]);
+    s.hero(demon).cast_on(Ab::DISRUPTION, foe).until_cast();
+    s.advance(1900.ms());
+    s.observe(foe).invulnerable.assert_true();
+    s.advance(500.ms());
+    s.observe(foe).invulnerable.assert_false();
 }

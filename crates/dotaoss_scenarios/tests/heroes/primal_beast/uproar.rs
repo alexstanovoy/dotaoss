@@ -4,7 +4,9 @@ use dotaoss_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, StatusFlags, TalentSlot, Vec2,
 };
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{
+    DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+};
 
 use super::fx;
 
@@ -239,4 +241,103 @@ fn primal_beast_uproar_and_trample_do_not_cancel_tp_scroll() {
     s.hero(pb).cast(Ab::TRAMPLE).until_cast();
     s.advance(3.s());
     s.observe(pb).pos.assert_outside(start_pos, fx(2000));
+}
+
+/// Attack damage at level 18; each stack a roar consumed adds 40.
+const CALM: i32 = 141;
+
+const PER_STACK: i32 = 40;
+
+fn beast() -> Seat {
+    Seat::rad(HeroId::PRIMAL_BEAST)
+        .level(18)
+        .learn(Ab::UPROAR, 4)
+        .held()
+        .no_auto_attack()
+}
+
+fn beast_and_lion() -> (TestServer, [SeatHandle; 2]) {
+    TestServer::arena([
+        beast(),
+        Seat::dire(HeroId::LION)
+            .offset(0, 100)
+            .items([ItemId::HEART, ItemId::HEART])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build()
+}
+
+#[test]
+#[ignore = "pv3 RED: Uproar gathers no stacks while it roars (live 0 as the roar ends; dotaoss 3, enough to roar again)"]
+fn uproar_gathers_no_stacks_while_it_roars() {
+    let (mut s, [pb, foe]) = beast_and_lion();
+    s.hero(foe).hit(pb, 120, DamageKind::Pure);
+    s.advance(200.ms());
+    s.hero(pb).cast(Ab::UPROAR).until_cast();
+    // Control: the one stack of the blow before the roar.
+    s.observe(pb).attack_damage.assert_eq(CALM + PER_STACK);
+    for _ in 0..3 {
+        s.hero(foe).hit(pb, 120, DamageKind::Pure);
+        s.advance(1.s());
+    }
+    s.advance(4500.ms());
+    s.observe(pb).has_effect(Ef::UPROAR_ROAR).assert_false();
+    s.hero(pb).try_cast(Ab::UPROAR).allow_rejected();
+    s.advance(200.ms());
+    s.observe(pb).attack_damage.assert_eq(CALM);
+}
+
+#[test]
+#[ignore = "pv3 RED: Uproar counts the blows of any unit a player owns (live a Warlock Golem's fists give stacks; dotaoss none)"]
+fn uproar_gathers_stacks_from_a_warlock_golem() {
+    let (mut s, [pb, warlock]) = TestServer::arena([
+        beast(),
+        Seat::dire(HeroId::WARLOCK)
+            .level(18)
+            .east(700)
+            .learn(Ab::CHAOTIC_OFFERING, 3)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(500))
+        .until_cast();
+    s.advance(1500.ms());
+    let golem = s.summoned(warlock, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
+    let m = s.checkpoint();
+    let _ = s.unit(golem).attack(pb);
+    s.advance(1500.ms());
+    // Control: the golem's fists came down, for over 50 after armor.
+    s.observe_damage_since(m, pb).by_attack().assert_gt(100);
+    s.hero(pb).try_cast(Ab::UPROAR).allow_rejected();
+    s.advance(200.ms());
+    s.observe(pb).has_effect(Ef::UPROAR_ROAR).assert_true();
+}
+
+/// Two stacks throw four splinters a wave, a quarter turn apart, the first where he faces.
+#[test]
+#[ignore = "pv3 RED: the splinters of a Scepter's Uproar start where Primal Beast faces (live; dotaoss due east)"]
+fn uproar_by_scepter_throws_its_first_splinter_where_he_faces() {
+    let foe = |dx, dy| {
+        Seat::dire(HeroId::SVEN)
+            .level(10)
+            .offset(dx, dy)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack()
+    };
+    let (mut s, [pb, ahead, aside]) =
+        TestServer::arena([beast().scepter(), foe(318, 318), foe(450, 0)]).build();
+    s.hero(pb).face_toward(arena_offset(1000, 1000));
+    for _ in 0..2 {
+        s.hero(ahead).hit(pb, 100, DamageKind::Pure);
+        s.advance(300.ms());
+    }
+    s.hero(pb).cast(Ab::UPROAR).until_cast();
+    // Each wave flies 500 units in this second, and none has split yet.
+    s.advance(1.s());
+    s.observe_damage(ahead).by_ability(Ab::UPROAR).assert_gt(0);
+    s.observe_damage(aside).by_ability(Ab::UPROAR).assert_eq(0);
 }

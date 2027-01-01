@@ -8,7 +8,7 @@ use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, Tale
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
-use dotaoss_scenarios::helpers::fx;
+use dotaoss_scenarios::helpers::{against_bear, fx};
 
 #[test]
 fn shadow_fiend_base_stats_every_level_1_to_30() {
@@ -291,4 +291,22 @@ fn necromastery_aegis_death_preserves_souls_and_releases_requiem() {
         "Aegis death preserves all 6 souls",
         dmg_before - 1..=dmg_before + 1,
     ));
+}
+
+/// A hero's fall is worth four souls, and the fall of a Spirit Bear as much: 20 damage at level 30,
+/// where no experience can raise Shadow Fiend's own.
+#[test]
+#[ignore = "pv3 RED: the fall of a Spirit Bear is worth four souls (live 4; dotaoss 1)"]
+fn necromastery_takes_four_souls_from_a_spirit_bear() {
+    let fiend = Seat::rad(HeroId::SHADOW_FIEND)
+        .level(30)
+        .item(ItemId::DAGON_5);
+    let (mut s, fiend, bear) = against_bear(fiend);
+    s.observe(fiend).attack_damage.assert_eq(158);
+    s.set_hp(bear, 5);
+    s.hero(fiend)
+        .use_item_on(ItemId::DAGON_5, bear)
+        .until_cast();
+    s.advance(300.ms());
+    s.observe(fiend).attack_damage.assert_eq(158 + 4 * 5);
 }

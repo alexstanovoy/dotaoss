@@ -256,3 +256,31 @@ fn desolate_keeps_fractional_damage_at_even_hero_level() {
         .by_ability(Ab::DESOLATE)
         .assert_eq(108);
 }
+
+#[test]
+#[ignore = "pv3 RED: an invulnerable neighbour does not stop Desolate (live 37; dotaoss 0)"]
+fn desolate_strikes_a_target_whose_neighbour_is_invulnerable() {
+    // Live: 37 of Desolate on Lion with Lina in her Eul's Scepter 200 units from him, none once
+    // she is back.
+    let (mut s, [spectre, lion, lina]) = TestServer::arena([
+        Seat::rad(HeroId::SPECTRE).level(9),
+        Seat::dire(HeroId::LION)
+            .east(130)
+            .level(10)
+            .item("item_heart"),
+        Seat::dire(HeroId::LINA)
+            .east(330)
+            .level(10)
+            .item("item_cyclone"),
+    ])
+    .passive()
+    .build();
+    s.hero(lina).use_item_on("item_cyclone", lina).until_cast();
+    let whirled = s.checkpoint();
+    s.hero(spectre).attack(lion).until_hit_on(lion);
+    s.hero(spectre).stop();
+    s.observe(lina).invulnerable.assert_true();
+    s.observe_damage_since(whirled, lion)
+        .by_ability(Ab::DESOLATE)
+        .assert_eq(37);
+}

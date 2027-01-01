@@ -3,7 +3,9 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+};
 
 use super::fx;
 
@@ -217,4 +219,61 @@ fn spectre_spectral_dagger_unit_target_is_undisjointable_by_blink() {
         .has_effect(Ef::SPECTRAL_DAGGER_TRACK)
         .assert_true();
     let _ = ARENA_WEST;
+}
+
+#[test]
+#[ignore = "pv3 RED: a shadow path slows an enemy for 4 s after they leave it (live 232 for 4 s; dotaoss 0.5)"]
+fn shadow_path_slows_an_enemy_for_4s_after_they_leave_it() {
+    // Live: the slow is laid anew for its `buff_persistence` of 4 s for as long as Lion stands on
+    // the path, and runs out where he goes afterwards.
+    let (mut s, [spectre, lion]) = TestServer::arena([
+        Seat::rad(HeroId::SPECTRE)
+            .level(18)
+            .learn(Ab::SPECTRAL_DAGGER, 4),
+        Seat::dire(HeroId::LION).offset(600, 500).level(10),
+    ])
+    .passive()
+    .build();
+    s.hero(spectre)
+        .cast_on(Ab::SPECTRAL_DAGGER, arena_east(1500))
+        .until_cast();
+    s.advance(1200.ms());
+    s.hero(lion).at(arena_east(600)).stop();
+    s.advance(300.ms());
+    s.observe(lion).move_speed.assert_eq(fx(232));
+    s.hero(lion).at(arena_offset(600, 500)).stop();
+    s.advance(3.s());
+    s.observe(lion).move_speed.assert_eq(fx(232));
+}
+
+#[test]
+#[ignore = "pv3 RED: the shadow path behind a marked hero lasts 7 s (live; dotaoss 12)"]
+fn shadow_path_behind_a_marked_hero_lasts_7s() {
+    // Live: Lion, marked, walks east and is past Lina's spot within 3 s. The path he left there
+    // slows her 5 s after the mark and is gone, `hero_path_duration` after he passed, at 11 s.
+    let (mut s, [spectre, lion, lina]) = TestServer::arena([
+        Seat::rad(HeroId::SPECTRE)
+            .level(18)
+            .learn(Ab::SPECTRAL_DAGGER, 4),
+        Seat::dire(HeroId::LION)
+            .east(600)
+            .level(10)
+            .item("item_heart"),
+        Seat::dire(HeroId::LINA).offset(1000, -500).level(10),
+    ])
+    .passive()
+    .build();
+    s.hero(spectre)
+        .cast_on(Ab::SPECTRAL_DAGGER, lion)
+        .until_effect(lion, Ef::SPECTRAL_DAGGER_TRACK);
+    s.hero(lion).move_to(arena_east(1600));
+    s.advance(5.s());
+    s.hero(lina).at(arena_east(1000)).stop();
+    s.advance(300.ms());
+    s.observe(lina).move_speed.assert_eq(fx(232));
+    s.hero(lina).at(arena_offset(1000, -500)).stop();
+    s.advance(5500.ms());
+    s.hero(lina).at(arena_east(1000)).stop();
+    s.advance(300.ms());
+    s.observe(lina).move_speed.assert_eq(fx(290));
 }

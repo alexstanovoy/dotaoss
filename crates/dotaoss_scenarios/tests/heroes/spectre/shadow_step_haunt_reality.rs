@@ -276,3 +276,103 @@ fn reality_has_the_level_of_shadow_step() {
         .assert_eq(4);
     s.observe(spectre).ability(Ab::REALITY).level.assert_eq(4);
 }
+
+#[test]
+#[ignore = "pv3 RED: a Haunt illusion follows a target that turns invisible (live 451 in 2 s; dotaoss stands)"]
+fn haunt_illusion_follows_a_target_that_turns_invisible() {
+    // Live: the illusion runs after an invisible Lion without striking him.
+    let (mut s, [spectre, lion]) = TestServer::arena([
+        Seat::rad(HeroId::SPECTRE).level(18).learn(Ab::HAUNT, 3),
+        Seat::dire(HeroId::LION)
+            .east(600)
+            .level(10)
+            .items(["item_invis_sword", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    s.hero(spectre).cast(Ab::HAUNT).until_cast();
+    s.hero(lion).use_item("item_invis_sword").until_cast();
+    s.advance(500.ms());
+    let illusion = s.illusion(spectre, 0);
+    s.observe(lion).invisible.assert_true();
+    s.hero(lion).move_to(arena_east(1500));
+    s.advance(2.s());
+    s.observe(illusion)
+        .pos
+        .assert_outside(arena_east(600), fx(200));
+}
+
+#[test]
+#[ignore = "pv3 RED: the fear of Haunt's Scepter leaves a debuff immune hero standing (live 290 and no step; dotaoss flees)"]
+fn haunt_scepter_fear_leaves_a_debuff_immune_hero_standing() {
+    // Live: the fear lies on Lina and does nothing while her Black King Bar runs.
+    let (mut s, [spectre, lion, lina]) = TestServer::arena([
+        Seat::rad(HeroId::SPECTRE)
+            .level(18)
+            .learn(Ab::HAUNT, 3)
+            .scepter(),
+        Seat::dire(HeroId::LION).east(600).level(10),
+        Seat::dire(HeroId::LINA)
+            .offset(600, 200)
+            .level(10)
+            .item("item_black_king_bar"),
+    ])
+    .passive()
+    .build();
+    let stand = arena_offset(600, 200);
+    s.hero(spectre).cast(Ab::HAUNT).until_cast();
+    s.hero(lina).use_item("item_black_king_bar").until_cast();
+    s.advance(200.ms());
+    s.hero(spectre)
+        .cast_on(Ab::REALITY, arena_east(600))
+        .until_cast();
+    s.advance(1.s());
+    s.observe(lion).has_effect(Ef::HAUNT_FEAR).assert_true();
+    s.observe(lina).move_speed.assert_eq(fx(290));
+    s.observe(lina).pos.assert_eq(stand);
+}
+
+#[test]
+#[ignore = "pv3 RED: a Haunt illusion appears on Spectre's side of its target (live 100 before him; dotaoss 72 behind)"]
+fn haunt_illusion_appears_on_spectres_side_of_its_target() {
+    // Live: 100 units from the target towards Spectre, whichever way the target looks.
+    let (mut s, [spectre, _lion]) = TestServer::arena([
+        Seat::rad(HeroId::SPECTRE).level(18).learn(Ab::HAUNT, 3),
+        Seat::dire(HeroId::LION).east(900).level(10),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.hero(spectre).cast(Ab::HAUNT).until_cast();
+    let illusion = s.illusion(spectre, 0);
+    s.observe(illusion).pos.assert_within(
+        arena_east(800),
+        Interval::data("100 units before the target", fx(0)..=fx(20)),
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Reality waits until Spectre has turned to its illusion (live 4 ticks; dotaoss at once)"]
+fn reality_waits_until_spectre_has_turned_to_its_illusion() {
+    // Live: the illusion is behind her back, and she sets out four ticks after the order. The data
+    // gives Reality no `IMMEDIATE`.
+    let (mut s, [spectre, lion]) = TestServer::arena([
+        Seat::rad(HeroId::SPECTRE)
+            .level(18)
+            .learn(Ab::SHADOW_STEP, 4),
+        Seat::dire(HeroId::LION)
+            .east(800)
+            .level(10)
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.hero(spectre).cast_on(Ab::SHADOW_STEP, lion).until_cast();
+    s.hero(spectre).move_to(arena_east(-100));
+    s.advance(900.ms());
+    s.hero(spectre).cast_on(Ab::REALITY, arena_east(800));
+    s.advance(67.ms());
+    s.observe(spectre).invulnerable.assert_false();
+    s.advance(133.ms());
+    s.observe(spectre).invulnerable.assert_true();
+}

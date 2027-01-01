@@ -8,9 +8,10 @@ use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, Tale
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    effect,
 };
 
-use dotaoss_scenarios::helpers::fx;
+use dotaoss_scenarios::helpers::{assert_dealt, fx, mark_at};
 
 #[test]
 fn requiem_ranks_1_to_3_phased_windup_zero_souls_fear_slow_l20l_bkb_dispel_and_kaya_drop() {
@@ -309,4 +310,73 @@ fn requiem_scepter_return_heal_uses_raw_line_damage() {
         "400 HP + 160 raw-damage return heal + regen (live 593)",
         591..=595,
     ));
+}
+
+/// A level 18 Shadow Fiend with Requiem of Souls, who gathers `souls` souls with a Dagon on lane
+/// creeps beside him.
+fn fiend_with_souls<const N: usize>(
+    souls: usize,
+    marks: [(i32, i32); N],
+) -> (TestServer, SeatHandle, Vec<SeatHandle>) {
+    let fiend = Seat::rad(HeroId::SHADOW_FIEND)
+        .east(0)
+        .level(18)
+        .learn(Ab::REQUIEM, 3)
+        .item(ItemId::DAGON_5);
+    let seats = std::iter::once(fiend).chain(marks.map(mark_at)).collect();
+    let (mut s, seats) = TestServer::builder()
+        .arena_defaults()
+        .passive()
+        .seats_vec(seats)
+        .build();
+    s.advance(100.ms());
+    for _ in 0..souls {
+        let creep = s.spawn_demo_melee_creep(seats[0], Team::Dire, arena_offset(-200, 0));
+        s.advance(100.ms());
+        s.hero(seats[0])
+            .refresh_hero(true, true)
+            .use_item_on(ItemId::DAGON_5, creep)
+            .until_cast();
+        s.advance(100.ms());
+    }
+    s.hero(seats[0]).at(arena_east(0)).refresh_hero(true, true);
+    s.advance(100.ms());
+    (s, seats[0], seats[1..].to_vec())
+}
+
+/// A line of Requiem is 125 units wide to each side as it sets out and 300 at the end, and Dota
+/// asks where the middle of a unit stands, not its hull: 300 units out it catches up to 182 to
+/// the side, 700 out fewer than 256, 900 out fewer than 294.
+#[test]
+#[ignore = "pv3 RED: a line of Requiem asks for the middle of a unit (live none at 200 aside; dotaoss adds the hull)"]
+fn requiem_line_leaves_a_hero_alone_who_only_reaches_into_it_with_his_hull() {
+    let (mut s, fiend, marks) =
+        fiend_with_souls(1, [(300, 170), (300, -200), (700, 262), (900, 300)]);
+    let each = [(marks[0], 103), (marks[1], 0), (marks[2], 0), (marks[3], 0)];
+    assert_dealt(&mut s, fiend, (Ab::REQUIEM, None), 2.s(), each);
+}
+
+/// Of the twenty lines of a full Requiem five cross a hero who stands 200 units from Shadow Fiend.
+#[test]
+#[ignore = "pv3 RED: five lines of a full Requiem cross a hero 200 away (live 515; dotaoss 618)"]
+fn requiem_of_twenty_souls_strikes_a_hero_two_hundred_units_off_with_five_lines() {
+    let (mut s, fiend, marks) = fiend_with_souls(20, [(0, 200)]);
+    let each = [(marks[0], 515)];
+    assert_dealt(&mut s, fiend, (Ab::REQUIEM, None), 2.s(), each);
+}
+
+/// Nine lines of Requiem frighten for 1.8 seconds and eight times a tenth, and 16% of status
+/// resistance leaves 2.184 of these 2.6 seconds: no line loses the rest of a tick on its own.
+#[test]
+#[ignore = "pv3 RED: the fear of nine lines of Requiem is resisted as a whole (live 2.184 s at 16%; dotaoss cuts each line to whole ticks)"]
+fn requiem_fear_of_nine_lines_is_resisted_as_a_whole() {
+    let fear = effect("modifier_nevermore_requiem_fear");
+    let (mut s, fiend, marks) = fiend_with_souls(20, [(120, 0)]);
+    s.hero(marks[0]).item("item_sange_and_yasha");
+    s.advance(100.ms());
+    s.hero(fiend).cast(Ab::REQUIEM).until_effect(marks[0], fear);
+    s.advance(2100.ms());
+    s.observe(marks[0]).has_effect(fear).assert_true();
+    s.advance(200.ms());
+    s.observe(marks[0]).has_effect(fear).assert_false();
 }

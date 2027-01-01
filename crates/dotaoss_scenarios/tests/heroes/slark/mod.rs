@@ -27,7 +27,8 @@ use dotaoss_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot,
 };
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east};
+use dotaoss_scenarios::helpers::quiet;
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, item};
 
 pub(super) const fn fx(n: i32) -> Fixed {
     Fixed::from_int(n)
@@ -162,4 +163,30 @@ fn essence_shift_steals_through_bkb_undispellable_break_talents_and_permanent_ag
         .assert_true();
     s2.observe(slark2).attack_damage.assert_eq(60);
     let _ = (ARENA_WEST, arena_east);
+}
+
+#[test]
+#[ignore = "pv3 RED: Essence Shift leaves Slark as soon as it leaves a resistant victim (live both 84%; dotaoss Slark the whole time)"]
+fn essence_shift_leaves_slark_as_soon_as_it_leaves_a_status_resistant_victim() {
+    // Live: with 16% status resistance on the victim both halves last 84%, 50.4 s of 60 at level
+    // 20. At level 1 that is 10.5 s of 12.5.
+    let (mut s, [slark, axe]) = TestServer::arena([
+        quiet(Seat::rad(HeroId::SLARK).level(1)),
+        quiet(
+            Seat::dire(HeroId::AXE)
+                .east(120)
+                .item(item("item_sange_and_yasha")),
+        ),
+    ])
+    .build();
+    s.observe(slark).attack_damage.assert_eq(59);
+    s.hero(slark).attack(axe).until_hit_on(axe);
+    s.hero(slark).hold();
+    s.observe(slark).attack_damage.assert_eq(62);
+    s.advance(11.5.s());
+    // Control: the victim has his attributes back.
+    s.observe(axe)
+        .has_effect(Ef::ESSENCE_SHIFT_DEBUFF)
+        .assert_false();
+    s.observe(slark).attack_damage.assert_eq(59);
 }

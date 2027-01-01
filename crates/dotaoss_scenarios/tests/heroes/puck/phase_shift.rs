@@ -209,3 +209,33 @@ fn puck_phase_shift_shard_attack_counts_as_phase_shift() {
         ));
     s.observe_damage_since(mark, foe).by_attack().assert_eq(0);
 }
+
+/// The 550 of his attack range go to the edge of his target, 24 units nearer than its middle: live
+/// strikes one at 573 and none at 576.
+#[test]
+#[ignore = "pv3 RED: Phase Shift's volley reaches the edge of its target (live 573 from 550 of range; dotaoss 550)"]
+fn phase_shift_by_shard_strikes_a_hero_whose_edge_is_in_attack_range() {
+    let (mut s, [puck, near, far]) = TestServer::arena([
+        Seat::rad(HeroId::PUCK)
+            .level(10)
+            .learn(Ab::PHASE_SHIFT, 4)
+            .shard()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .east(565)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(700)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(puck).cast(Ab::PHASE_SHIFT).until_cast();
+    s.advance(1.s());
+    s.observe_damage(far).assert_eq(0);
+    s.observe_damage(near).assert_gt(0);
+}

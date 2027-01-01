@@ -12,6 +12,7 @@ mod dotaoss_only;
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, HeroId as Hero};
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::mark_at;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
     fixed,
@@ -1114,4 +1115,95 @@ fn shard_urnaconda_with_unlearned_mass_serpent_ward_spawns_no_wards() {
         "Shard Urnaconda with unlearned Mass Serpent Ward must spawn 0 Serpent Wards (got {extra_units})"
     );
     s.observe_damage_since(m_after, foe).total().assert_eq(0);
+}
+
+fn shaman_with_ether_shock() -> Seat {
+    Seat::rad(Hero::SHADOW_SHAMAN)
+        .level(18)
+        .learn(Ab::ETHER_SHOCK, 4)
+}
+
+/// "Can hit secondary targets up to 1000 distance away."
+#[test]
+#[ignore = "pv3 RED: Ether Shock reaches a second hero 1000 away (live 206; dotaoss 0 past 600)"]
+fn ether_shock_strikes_a_second_hero_a_thousand_units_away() {
+    let (mut s, [shaman, primary, second, third, aside]) = TestServer::arena([
+        shaman_with_ether_shock(),
+        mark_at((350, 0)),
+        mark_at((800, 250)),
+        mark_at((1000, -60)),
+        mark_at((700, 340)),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(shaman)
+        .cast_on(Ab::ETHER_SHOCK, primary)
+        .until_cast();
+    s.advance(300.ms());
+    for (unit, damage) in [(primary, 206), (aside, 0), (second, 206), (third, 206)] {
+        s.observe_damage_since(mark, unit).assert_eq(damage);
+    }
+}
+
+/// The cone opens from a circle 200 units in radius whose middle is 200 units ahead of Shadow
+/// Shaman, so that a hero right at his side is left out.
+#[test]
+#[ignore = "pv3 RED: Ether Shock leaves a hero beside Shadow Shaman alone (live 0; dotaoss 206)"]
+fn ether_shock_leaves_a_hero_beside_shadow_shaman_alone() {
+    let (mut s, [shaman, primary, inside, beside, beside_ahead]) = TestServer::arena([
+        shaman_with_ether_shock(),
+        mark_at((350, 0)),
+        mark_at((100, 200)),
+        mark_at((20, -190)),
+        mark_at((110, -240)),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(shaman)
+        .cast_on(Ab::ETHER_SHOCK, primary)
+        .until_cast();
+    s.advance(300.ms());
+    for (unit, damage) in [
+        (primary, 206),
+        (inside, 206),
+        (beside, 0),
+        (beside_ahead, 0),
+    ] {
+        s.observe_damage_since(mark, unit).assert_eq(damage);
+    }
+}
+
+/// At rank one Ether Shock strikes two more than its target: the two nearest to the target, not
+/// to Shadow Shaman.
+#[test]
+#[ignore = "pv3 RED: Ether Shock goes on to the enemies nearest to its target (live; dotaoss nearest to Shadow Shaman)"]
+fn ether_shock_takes_the_enemies_nearest_to_its_target_first() {
+    let (mut s, [shaman, target, beside, near, near_too, beside_too]) = TestServer::arena([
+        Seat::rad(Hero::SHADOW_SHAMAN)
+            .level(18)
+            .learn(Ab::ETHER_SHOCK, 1),
+        mark_at((450, 0)),
+        mark_at((200, 100)),
+        mark_at((300, -80)),
+        mark_at((550, 80)),
+        mark_at((100, -100)),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(shaman).cast_on(Ab::ETHER_SHOCK, target).until_cast();
+    s.advance(300.ms());
+    for (unit, damage) in [
+        (target, 81),
+        (near, 81),
+        (near_too, 81),
+        (beside, 0),
+        (beside_too, 0),
+    ] {
+        s.observe_damage(unit).assert_eq(damage);
+    }
 }

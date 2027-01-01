@@ -11,6 +11,7 @@ mod legacy_non_vscript;
 
 use dotaoss_proto::{HeroId, ItemId};
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::mark_at;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_offset, effect, item};
 
 #[test]
@@ -246,4 +247,23 @@ fn vile_phial_heal_reduction_is_suppressed_during_black_king_bar() {
         "Under BKB, Vile Phial heal reduction is suppressed: full 85 HP",
         83..=88,
     ));
+}
+
+/// The hits Vile Phial counts are forgotten after 8.4 of its ten seconds.
+#[test]
+#[ignore = "pv3 RED: status resistance shortens how long Vile Phial counts a hit (live 8.4 s of 10 at 16%; dotaoss 10)"]
+fn vile_phial_forgets_its_hits_sooner_under_status_resistance() {
+    let counter = effect("modifier_item_vile_phial_counter");
+    let shaker = Seat::rad(HeroId::EARTHSHAKER)
+        .level(20)
+        .neutral(3, "item_vile_phial", None);
+    let (mut s, [shaker, foe]) =
+        TestServer::arena([shaker, mark_at((120, 0)).item("item_sange_and_yasha")])
+            .passive()
+            .build();
+    s.hero(shaker).attack(foe).until_hit();
+    s.hero(shaker).hold();
+    s.observe(foe).has_effect(counter).assert_true();
+    s.advance(9200.ms());
+    s.observe(foe).has_effect(counter).assert_false();
 }

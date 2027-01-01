@@ -4,7 +4,9 @@ use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, TalentSlot};
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
+use dotaoss_testkit::{
+    DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset, fixed,
+};
 
 use super::fx;
 
@@ -634,4 +636,69 @@ fn rubick_fade_bolt_reduces_enemy_kaya_spell_amp_additively() {
             "Fade Bolt -24% + Kaya +6% = -18% Earth Spike (180)",
             177..=183,
         ));
+}
+
+/// Rank 4 Telekinesis lifts Sven; Axe stands 142 from him, within the landing's 375.
+fn sven_in_the_air_beside_axe() -> (TestServer, [SeatHandle; 3]) {
+    let (mut s, seats) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK)
+            .level(20)
+            .learn(Ab::TELEKINESIS, 4),
+        Seat::dire(HeroId::SVEN).east(400),
+        Seat::dire(HeroId::AXE).offset(500, 100),
+    ])
+    .passive()
+    .build();
+    let [rubick, sven, axe] = seats;
+    s.hero(rubick).cast_on(Ab::TELEKINESIS, sven).until_cast();
+    s.advance(500.ms());
+    s.observe(sven).stunned.assert_true();
+    s.observe(axe).stunned.assert_false();
+    (s, seats)
+}
+
+/// A strong dispel brings the lifted enemy down at once, and the ground shakes all the same.
+#[test]
+#[ignore = "pv3 RED: Telekinesis stuns around a victim dispelled in the air (live the full landing stun; dotaoss none)"]
+fn telekinesis_stuns_around_a_victim_dispelled_in_the_air() {
+    let (mut s, [_, sven, axe]) = sven_in_the_air_beside_axe();
+    s.dispel(sven, true, false);
+    s.advance(200.ms());
+    s.observe(sven).stunned.assert_false();
+    s.observe(axe).stunned.assert_true();
+}
+
+/// So does the body of one slain in the air.
+#[test]
+#[ignore = "pv3 RED: Telekinesis stuns around a victim slain in the air (live the full landing stun; dotaoss none)"]
+fn telekinesis_stuns_around_a_victim_slain_in_the_air() {
+    let (mut s, [_, sven, axe]) = sven_in_the_air_beside_axe();
+    s.hero(sven).suicide();
+    s.advance(200.ms());
+    s.observe(sven).alive.assert_false();
+    s.observe(axe).stunned.assert_true();
+}
+
+/// The ground shakes wide, but only what stands where the victim lands is felled.
+#[test]
+#[ignore = "pv3 RED: the landing of Telekinesis fells only what stands where it lands (live a tree at 39, none at 72; dotaoss all within 375)"]
+fn telekinesis_leaves_a_tree_standing_200_from_its_landing() {
+    let (mut s, [rubick, sven]) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK)
+            .level(20)
+            .learn(Ab::TELEKINESIS, 4),
+        Seat::dire(HeroId::SVEN).east(400),
+    ])
+    .passive()
+    .build();
+    let tree = arena_east(600);
+    s.plant_tree(rubick, tree);
+    s.advance(100.ms());
+    s.hero(rubick).cast_on(Ab::TELEKINESIS, sven).until_cast();
+    s.advance(2.5.s());
+    s.observe(sven).stunned.assert_false();
+    s.hero(sven).at(arena_east(1200));
+    s.hero(rubick).at(arena_east(400)).move_to(tree);
+    s.advance(2.s());
+    s.observe(rubick).pos.assert_outside(tree, fixed!(40));
 }

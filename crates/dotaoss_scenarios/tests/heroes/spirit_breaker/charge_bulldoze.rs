@@ -601,3 +601,66 @@ fn charge_of_darkness_continues_through_shadow_blade_and_planar_pocket() {
         .assert_true();
     s.hero(sb).stop();
 }
+
+#[test]
+#[ignore = "pv3 RED: the bash of a charge holds a debuff immune target for the charge's stun (live 2.2 s; dotaoss 1.5)"]
+fn charge_of_darkness_bash_stuns_a_debuff_immune_target_for_the_charges_stun() {
+    // Live: one `spiritbreaker_greater_bash_knockback` of 2.2 s, Black King Bar or not.
+    let (mut s, [breaker, lion]) = TestServer::arena([
+        Seat::rad(HeroId::SPIRIT_BREAKER)
+            .level(18)
+            .learn(Ab::CHARGE_OF_DARKNESS, 4)
+            .learn(Ab::GREATER_BASH, 4),
+        Seat::dire(HeroId::LION)
+            .east(1500)
+            .level(10)
+            .items(["item_black_king_bar", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    s.hero(breaker)
+        .cast_on(Ab::CHARGE_OF_DARKNESS, lion)
+        .until_effect(breaker, Ef::CHARGE_OF_DARKNESS);
+    s.advance(500.ms());
+    s.hero(lion).use_item("item_black_king_bar").until_cast();
+    s.wait_effect_end(breaker, Ef::CHARGE_OF_DARKNESS);
+    s.hero(breaker).stop();
+    s.advance(1300.ms());
+    s.observe(lion).stunned.assert_true();
+    s.advance(600.ms());
+    s.observe(lion).stunned.assert_true();
+    s.advance(500.ms());
+    s.observe(lion).stunned.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: an enemy's Force Staff ends a Charge of Darkness (live on the same tick; dotaoss charges on)"]
+fn charge_of_darkness_ends_as_an_enemy_force_staff_pushes_the_charger() {
+    // Live: the charge is over on the tick of the push.
+    let (mut s, [breaker, lion, lina]) = TestServer::arena([
+        Seat::rad(HeroId::SPIRIT_BREAKER)
+            .level(18)
+            .learn(Ab::CHARGE_OF_DARKNESS, 4),
+        Seat::dire(HeroId::LION)
+            .offset(900, 500)
+            .level(18)
+            .item("item_force_staff"),
+        Seat::dire(HeroId::LINA).east(2400).level(10),
+    ])
+    .passive()
+    .build();
+    s.hero(breaker)
+        .cast_on(Ab::CHARGE_OF_DARKNESS, lina)
+        .until_effect(breaker, Ef::CHARGE_OF_DARKNESS);
+    s.advance(700.ms());
+    s.observe(breaker)
+        .has_effect(Ef::CHARGE_OF_DARKNESS)
+        .assert_true();
+    s.hero(lion)
+        .use_item_on("item_force_staff", breaker)
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(breaker)
+        .has_effect(Ef::CHARGE_OF_DARKNESS)
+        .assert_false();
+}

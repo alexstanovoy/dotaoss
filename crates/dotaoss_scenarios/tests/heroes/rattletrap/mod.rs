@@ -4,11 +4,14 @@
 
 mod dotaoss_only;
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId as Hero, StatusFlags as Sf};
+use dotaoss_core::NeutralKind;
+use dotaoss_proto::{
+    AbilityId as Ab, DemoUnit, EffectId as Ef, Fixed, HeroId as Hero, StatusFlags as Sf, Team,
+};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    fixed,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+    arena_offset, fixed,
 };
 
 fn duel(a: Seat, b: Seat) -> (TestServer, [SeatHandle; 2]) {
@@ -1179,4 +1182,188 @@ fn rattletrap_manta_illusion_does_not_gain_consumed_chainmail_armor() {
         "Manta illusion gets +0 armor from eaten Chainmails (14.0167)",
         fixed!(13.99)..=fixed!(14.05),
     ));
+}
+
+/// The hook has him: where his quarry falls on the way, there he still goes, and strikes who is
+/// near.
+#[test]
+#[ignore = "pv3 RED: Hookshot carries Clockwerk on to where his quarry died (live 59 from the body; dotaoss stops on the way)"]
+fn hookshot_carries_clockwerk_on_to_where_his_quarry_died() {
+    let (mut s, [clockwerk, sven, lion]) = TestServer::arena([
+        Seat::rad(Hero::RATTLETRAP).level(18).learn(Ab::HOOKSHOT, 1),
+        Seat::dire(Hero::SVEN).east(1500),
+        Seat::dire(Hero::LION).offset(1450, 120),
+    ])
+    .passive()
+    .build();
+    let mark = s.checkpoint();
+    s.hero(clockwerk)
+        .cast_on(Ab::HOOKSHOT, arena_east(1500))
+        .until_cast();
+    s.wait_status(sven, Sf::STUNNED);
+    s.hero(sven).suicide();
+    s.advance(700.ms());
+    s.observe(sven).alive.assert_false();
+    s.observe(clockwerk)
+        .pos
+        .assert_outside(arena_east(0), fixed!(1300));
+    s.observe_damage_since(mark, lion)
+        .by_ability(Ab::HOOKSHOT)
+        .assert_gt(40);
+}
+
+/// Rank 4 Power Cogs rise with `creep` 145 to the east of the nearest, within its reach.
+fn cogs_beside(
+    creep: impl FnOnce(&mut TestServer, SeatHandle) -> UnitHandle,
+) -> (TestServer, UnitHandle) {
+    let (mut s, [clockwerk, sven]) = TestServer::arena([
+        Seat::rad(Hero::RATTLETRAP)
+            .level(10)
+            .learn(Ab::POWER_COGS, 4),
+        Seat::dire(Hero::SVEN).east(1400),
+    ])
+    .passive()
+    .build();
+    let creep = creep(&mut s, sven);
+    s.advance(100.ms());
+    s.unit(creep).hold();
+    s.hero(clockwerk).disarm_self(5.s());
+    s.hero(clockwerk).cast(Ab::POWER_COGS).until_cast();
+    s.advance(1200.ms());
+    (s, creep)
+}
+
+/// A cog lives off mana: a hero without any is shocked all the same, a creep is not.
+#[test]
+#[ignore = "pv3 RED: Power Cogs pass over a creep without mana (live 0; dotaoss 229)"]
+fn power_cogs_pass_over_a_creep_without_mana() {
+    let (s, ogre) = cogs_beside(|s, sven| {
+        let ogre = DemoUnit::Neutral {
+            id: NeutralKind::OgreMagi.id(),
+        };
+        s.spawn_unit(sven, Team::Dire, ogre, arena_east(360))
+    });
+    s.observe_damage(ogre)
+        .by_ability(Ab::POWER_COGS)
+        .assert_gt(100);
+    let (s, melee) =
+        cogs_beside(|s, sven| s.spawn_demo_melee_creep(sven, Team::Dire, arena_east(360)));
+    s.observe_damage(melee)
+        .by_ability(Ab::POWER_COGS)
+        .assert_eq(0);
+    s.observe(melee).pos.assert_eq(arena_east(360));
+}
+
+/// An ancient creep, mana or none, is no prey of the cogs.
+#[test]
+#[ignore = "pv3 RED: Power Cogs pass over an ancient creep (live 0; dotaoss 212)"]
+fn power_cogs_pass_over_an_ancient_creep() {
+    for kind in [NeutralKind::BlackDragon, NeutralKind::GraniteGolem] {
+        let (s, ancient) = cogs_beside(|s, sven| {
+            let ancient = DemoUnit::Neutral { id: kind.id() };
+            s.spawn_unit(sven, Team::Dire, ancient, arena_east(360))
+        });
+        s.observe_damage(ancient)
+            .by_ability(Ab::POWER_COGS)
+            .assert_eq(0);
+        s.observe(ancient).pos.assert_eq(arena_east(360));
+    }
+}
+
+/// A cog throws its victim the whole way, over ground that bars a walk.
+#[test]
+#[ignore = "pv3 RED: a cog pushes its victim over ground that bars a walk (live the full 300; dotaoss 71)"]
+fn a_cog_pushes_its_victim_over_ground_that_cannot_be_walked() {
+    let (mut s, [clockwerk, sven]) = TestServer::arena([
+        Seat::rad(Hero::RATTLETRAP)
+            .level(10)
+            .learn(Ab::POWER_COGS, 4),
+        Seat::dire(Hero::SVEN).offset(0, 360),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(clockwerk).cast(Ab::POWER_COGS).until_cast();
+    s.advance(1500.ms());
+    s.observe(sven).pos.assert_within(
+        arena_offset(0, 660),
+        Interval::data("300 from where it stood", fixed!(0)..=fixed!(10)),
+    );
+}
+
+/// The first cog he meets throws him back out, as it does one who leaps or charges in.
+#[test]
+#[ignore = "pv3 RED: a cog throws back a hero who comes by Force Staff (live one shock and 300 back; dotaoss slides through)"]
+fn a_cog_throws_back_a_hero_who_comes_by_force_staff() {
+    let (mut s, [clockwerk, sven]) = TestServer::arena([
+        Seat::rad(Hero::RATTLETRAP)
+            .level(10)
+            .learn(Ab::POWER_COGS, 4),
+        Seat::dire(Hero::SVEN)
+            .east(700)
+            .facing(arena_east(0))
+            .level(12)
+            .item("item_force_staff"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(clockwerk).cast(Ab::POWER_COGS).until_cast();
+    s.advance(200.ms());
+    s.hero(sven).use_item_on("item_force_staff", sven);
+    s.advance(2.s());
+    s.observe(sven)
+        .pos
+        .assert_outside(arena_east(0), fixed!(500));
+    s.observe_damage(sven)
+        .by_ability(Ab::POWER_COGS)
+        .assert_lt(250);
+}
+
+/// A walk out of the ring ends at the cog that bars it, and is not resumed as the ring falls.
+#[test]
+#[ignore = "pv3 RED: a walk out of the cogs ends at the cog that bars it (live stands there; dotaoss walks on as they fall)"]
+fn a_walk_out_of_the_cogs_ends_at_the_cog_that_bars_it() {
+    let (mut s, [clockwerk, axe]) = TestServer::arena([
+        Seat::rad(Hero::RATTLETRAP)
+            .level(25)
+            .learn(Ab::POWER_COGS, 4),
+        Seat::dire(Hero::AXE)
+            .east(120)
+            .facing(arena_east(2000))
+            .level(20)
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(clockwerk).cast(Ab::POWER_COGS).until_cast();
+    s.hero(axe).move_to(arena_east(1500));
+    s.advance(16.s());
+    s.observe(axe)
+        .pos
+        .assert_outside(arena_east(1500), fixed!(900));
+}
+
+/// The cogs fell the trees they rise among.
+#[test]
+#[ignore = "pv3 RED: Power Cogs fell the trees inside the ring (live all to about its radius; dotaoss none)"]
+fn power_cogs_fell_the_trees_inside_the_ring() {
+    let (mut s, [clockwerk]) = TestServer::arena([Seat::rad(Hero::RATTLETRAP)
+        .level(10)
+        .learn(Ab::POWER_COGS, 1)])
+    .passive()
+    .build();
+    let tree = arena_east(150);
+    s.plant_tree(clockwerk, tree);
+    s.advance(100.ms());
+    s.hero(clockwerk).cast(Ab::POWER_COGS).until_cast();
+    // Rank 1 cogs stand for 5 s.
+    s.advance(5500.ms());
+    s.hero(clockwerk).move_to(tree);
+    s.advance(1500.ms());
+    s.observe(clockwerk).pos.assert_within(
+        tree,
+        Interval::data("where the tree stood", fixed!(0)..=fixed!(5)),
+    );
 }

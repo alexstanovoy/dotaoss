@@ -5,6 +5,7 @@ use dotaoss_core::rules;
 use dotaoss_proto::AbilityId;
 use dotaoss_proto::AbilitySlot;
 use dotaoss_proto::DamageKind;
+use dotaoss_proto::Fixed;
 use dotaoss_proto::HeroId;
 use dotaoss_proto::ItemId;
 use dotaoss_proto::MapId;
@@ -16,9 +17,10 @@ use dotaoss_proto::UnitKind;
 use dotaoss_proto::Vec2;
 use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::ServerKits as _;
-use dotaoss_scenarios::helpers::pt;
+use dotaoss_scenarios::helpers::{pt, quiet, sturdy};
 use dotaoss_testkit::ARENA_WEST;
 use dotaoss_testkit::DurationExt;
+use dotaoss_testkit::Interval;
 use dotaoss_testkit::Seat;
 use dotaoss_testkit::SeatHandle;
 use dotaoss_testkit::TestServer;
@@ -445,4 +447,55 @@ fn replace_queued_non_channeling_states_and_full_queue_override() {
         target: dotaoss_proto::NavTarget::None,
     });
     assert!(s.view(sf).queue().is_empty());
+}
+
+#[test]
+#[ignore = "pv3 RED: an attack order on a healthy allied creep ends in attack range (live 582 off; dotaoss beside it)"]
+fn attack_order_on_a_healthy_allied_creep_ends_in_attack_range() {
+    // Live: Sniper sent at a creep 1000 away stops 582 from it, his 550 of range and the two hulls,
+    // and a melee hero stops at his own range the same way.
+    let (mut s, [sniper, _]) = TestServer::arena([
+        quiet(Seat::rad(HeroId::SNIPER).level(10)),
+        sturdy(HeroId::AXE, 1600),
+    ])
+    .build();
+    let creep = s.spawn_demo_melee_creep(sniper, Team::Radiant, arena_east(1000));
+    s.unit(creep).hold();
+    s.hero(sniper).attack(creep);
+    s.advance(4.s());
+    // Control: he has walked up to it.
+    s.observe(sniper).pos.assert_within(
+        arena_east(1000),
+        Interval::data(
+            "attack range 550 and hulls of 24 and 8, and one step of walking",
+            Fixed::ZERO..=Fixed::from_int(592),
+        ),
+    );
+    s.observe(sniper)
+        .pos
+        .assert_outside(arena_east(1000), Fixed::from_int(570));
+}
+
+#[test]
+#[ignore = "pv3 RED: an attack order on a healthy allied creep does not become a deny (live 0; dotaoss 128)"]
+fn attack_order_on_a_healthy_allied_creep_does_not_become_a_deny() {
+    // Live: the creep falls to 36% of its health two seconds after the order and is left alone;
+    // the same order given again denies it.
+    let (mut s, [sniper, _]) = TestServer::arena([
+        quiet(Seat::rad(HeroId::SNIPER).level(10)),
+        sturdy(HeroId::AXE, 1600),
+    ])
+    .build();
+    let creep = s.spawn_demo_melee_creep(sniper, Team::Radiant, arena_east(400));
+    s.unit(creep).hold();
+    s.hero(sniper).attack(creep);
+    s.advance(2.s());
+    s.unit(creep).set_vitals(Some(200), None);
+    let low = s.checkpoint();
+    s.advance(2.s());
+    s.observe_damage_since(low, creep).by_attack().assert_eq(0);
+    // Control: a fresh order does.
+    s.hero(sniper).attack(creep);
+    s.advance(2.s());
+    s.observe_damage_since(low, creep).by_attack().assert_gt(0);
 }

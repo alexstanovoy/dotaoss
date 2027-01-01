@@ -1363,3 +1363,54 @@ fn bounty_hunter_track_pays_bonus_gold_on_aegis_and_reincarnation() {
         s.player(axe).gold() - axe_g0
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: a hero credited from afar takes no experience when a creep finishes (live 0; dotaoss half)"]
+fn hero_credited_from_afar_takes_no_experience_when_a_creep_finishes() {
+    // Live: Slardar, 5000 units off, had hurt Lina last; a Radiant creep finished her. He got the
+    // kill and its gold, and Lion, who stood near, the whole of the experience.
+    let (mut s, [near, far, victim]) = TestServer::arena([
+        Seat::rad(HeroId::LION).offset(0, 300),
+        Seat::rad(HeroId::SLARDAR).east(60),
+        Seat::dire(HeroId::LINA).east(200),
+    ])
+    .build();
+    let fell = s.view(victim).pos;
+    s.hero(far).attack(victim).until_hit().stop();
+    s.hero(far).at(Vec2::from_ints(2500, 2500));
+    let before = [near, far].map(|seat| s.player(seat).xp());
+    s.spawn_wave_creeps_at(near, false, fell + Vec2::from_ints(70, 0));
+    s.hero(victim).set_pools(1, 100);
+    s.wait_death(victim);
+    assert_eq!((s.player(near).kills, s.player(far).kills), (0, 1));
+    let gained = [(near, before[0]), (far, before[1])].map(|(seat, xp)| s.player(seat).xp() - xp);
+    assert_eq!(gained, [100, 0], "experience of Lion and of Slardar");
+}
+
+#[test]
+#[ignore = "pv3 RED: a neutral killed from afar pays experience only to those near it (live 45, 0, 45; dotaoss 30 each)"]
+fn neutral_killed_from_afar_pays_experience_only_to_those_near_it() {
+    // Live: a Centaur Conqueror killed from 5000 units off paid 45 to the hero of either side near
+    // it, none to its killer.
+    let (mut s, [near, far, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION),
+        Seat::rad(HeroId::SLARDAR),
+        Seat::dire(HeroId::LINA),
+    ])
+    .passive()
+    .with_spectator()
+    .build();
+    let (_, camp) = s.spawn_camp_neutral(near, NeutralKind::CentaurKhan);
+    s.hero(near).at(camp + Vec2::from_ints(-200, 0));
+    s.hero(foe).at(camp + Vec2::from_ints(200, 0));
+    s.hero(far).at(camp + Vec2::from_ints(0, 5000));
+    let before = [near, far, foe].map(|seat| s.player(seat).xp());
+    let centaur = s.require_unit(near, |unit| {
+        unit.neutral_creep == Some(NeutralKind::CentaurKhan.id())
+    });
+    s.hero(far).destroy(centaur);
+    s.wait_gone(centaur);
+    let gained = [(near, before[0]), (far, before[1]), (foe, before[2])]
+        .map(|(seat, xp)| s.player(seat).xp() - xp);
+    assert_eq!(gained, [45, 0, 45], "experience of Lion, Slardar and Lina");
+}

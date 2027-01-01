@@ -13,9 +13,9 @@ mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, DamageKind, EffectId as Ef, HeroId, ItemId, ItemSlot};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, item};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_offset, effect, item};
 
-use dotaoss_scenarios::helpers::fx;
+use dotaoss_scenarios::helpers::{fx, mark_at};
 
 #[test]
 fn crellas_crozier_passive_stats_and_30pct_heal_reduction_aura_radius() {
@@ -370,4 +370,25 @@ fn crellas_crozier_steal_clocks_keep_one_length_over_every_pulse() {
     assert!(pulses.iter().all(|pulse| *pulse == pulses[0]), "{pulses:?}");
     let [buff, slow, resisted] = pulses[0].map(|clock| clock.total);
     assert!(resisted < slow && slow < buff, "{pulses:?}");
+}
+
+/// The steal of Crella's Crozier slows a foe for two seconds past its last pulse on him.
+#[test]
+#[ignore = "pv3 RED: status resistance leaves the slow of Crella's Crozier its time (live 2 s; dotaoss 1.7 at 16%)"]
+fn crellas_crozier_slows_for_its_two_seconds_under_status_resistance() {
+    let slow = effect("modifier_item_crellas_crozier_movespeed_debuff");
+    let lina = Seat::rad(HeroId::LINA)
+        .level(20)
+        .item("item_crellas_crozier");
+    let (mut s, [lina, foe]) =
+        TestServer::arena([lina, mark_at((400, 0)).item("item_sange_and_yasha")])
+            .passive()
+            .build();
+    s.advance(100.ms());
+    s.hero(lina).use_item("item_crellas_crozier").until_cast();
+    s.advance(200.ms());
+    s.observe(foe).has_effect(slow).assert_true();
+    s.hero(foe).at(arena_offset(-300, 1000));
+    s.advance(1650.ms());
+    s.observe(foe).has_effect(slow).assert_true();
 }

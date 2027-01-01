@@ -5,7 +5,7 @@ mod legacy_non_vscript;
 use dotaoss_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, Fixed, HeroId, ItemSlot};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
 };
 
 /// Phylactery (`item_phylactery`, 2600g = Perseverance 1400 + Diadem 1000 + Recipe 200):
@@ -368,4 +368,113 @@ fn phylactery_procs_on_bkb_piercing_single_target_spell() {
             "Phylactery 8s CD on BKB-piercing Primal Roar",
             7.5.s()..=8.0.s(),
         ));
+}
+
+/// The 130 of Phylactery on a level 10 hero in nothing but health.
+const STRIKE: i32 = 93;
+
+fn holder_and_axe(hero: HeroId, ability: Ab, ranks: u8) -> (TestServer, [SeatHandle; 2]) {
+    TestServer::arena([
+        Seat::rad(hero)
+            .level(18)
+            .learn(ability, ranks)
+            .item("item_phylactery")
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .level(10)
+            .east(300)
+            .items(["item_heart", "item_heart", "item_heart"])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build()
+}
+
+/// A spell that Linken's Sphere would stop as it lands sets Phylactery off as it lands.
+fn strikes_as_it_lands(hero: HeroId, ability: Ab, ranks: u8) {
+    let (mut s, [holder, axe]) = holder_and_axe(hero, ability, ranks);
+    s.hero(holder).cast_on(ability, axe).until_cast();
+    s.advance(1200.ms());
+    // Control: the spell reached him.
+    s.observe_damage(axe).assert_gt(0);
+    s.observe_damage(axe)
+        .by_item("item_phylactery")
+        .assert_eq(STRIKE);
+}
+
+#[test]
+#[ignore = "pv3 RED: Shadow Strike sets off Phylactery as it lands (live 93 beside the spell; dotaoss 0)"]
+fn phylactery_strikes_with_shadow_strike() {
+    strikes_as_it_lands(HeroId::QUEEN_OF_PAIN, Ab::SHADOW_STRIKE, 4);
+}
+
+#[test]
+#[ignore = "pv3 RED: Storm Hammer sets off Phylactery as it lands (live 93 beside the spell; dotaoss 0)"]
+fn phylactery_strikes_with_storm_hammer() {
+    strikes_as_it_lands(HeroId::SVEN, Ab::STORM_BOLT, 4);
+}
+
+#[test]
+#[ignore = "pv3 RED: Chain Frost sets off Phylactery as it lands (live 93 beside the spell; dotaoss 0)"]
+fn phylactery_strikes_with_chain_frost() {
+    strikes_as_it_lands(HeroId::LICH, Ab::CHAIN_FROST, 3);
+}
+
+#[test]
+#[ignore = "pv3 RED: Paralyzing Cask sets off Phylactery as it lands (live 93 beside the spell; dotaoss 0)"]
+fn phylactery_strikes_with_paralyzing_cask() {
+    strikes_as_it_lands(HeroId::WITCH_DOCTOR, Ab::PARALYZING_CASK, 4);
+}
+
+#[test]
+#[ignore = "pv3 RED: Mystic Snake sets off Phylactery as it lands (live 93 beside the spell; dotaoss 0)"]
+fn phylactery_strikes_with_mystic_snake() {
+    strikes_as_it_lands(HeroId::MEDUSA, Ab::MYSTIC_SNAKE, 4);
+}
+
+#[test]
+#[ignore = "pv3 RED: Acorn Shot sets off Phylactery as it lands (live 93 beside the spell; dotaoss 0)"]
+fn phylactery_strikes_with_acorn_shot() {
+    strikes_as_it_lands(HeroId::HOODWINK, Ab::HOODWINK_ACORN_SHOT, 4);
+}
+
+#[test]
+#[ignore = "pv3 RED: Grappling Claw sets off Phylactery as it lands (live 93 beside the spell; dotaoss 0)"]
+fn phylactery_strikes_with_grappling_claw() {
+    strikes_as_it_lands(HeroId::KEZ, Ab::GRAPPLING_CLAW, 4);
+}
+
+#[test]
+#[ignore = "pv3 RED: Dragon Tail sets off Phylactery as it lands (live 93 beside the spell; dotaoss 0)"]
+fn phylactery_strikes_with_dragon_tail() {
+    strikes_as_it_lands(HeroId::DRAGON_KNIGHT, Ab::DRAGON_TAIL, 4);
+}
+
+/// Shackleshot alone does no damage, so the strike is all Axe feels.
+#[test]
+#[ignore = "pv3 RED: Shackleshot sets off Phylactery as it lands (live 93 beside the spell; dotaoss 0)"]
+fn phylactery_strikes_with_shackleshot() {
+    let (mut s, [holder, axe]) = holder_and_axe(HeroId::WINDRUNNER, Ab::SHACKLESHOT, 4);
+    s.hero(holder).cast_on(Ab::SHACKLESHOT, axe).until_cast();
+    s.advance(700.ms());
+    // Control: with nothing behind him to be bound to he is stunned for 0.75 s.
+    s.observe(axe).stunned.assert_true();
+    s.observe_damage(axe)
+        .by_item("item_phylactery")
+        .assert_eq(STRIKE);
+}
+
+/// Live strikes first and lays Decrepify after, so its 40% more magic damage is not for the strike.
+#[test]
+#[ignore = "pv3 RED: Phylactery strikes before the spell it answers does its work (live 93 beside Decrepify; dotaoss 130)"]
+fn phylactery_strikes_before_decrepify_weakens_its_target() {
+    let (mut s, [pugna, axe]) = holder_and_axe(HeroId::PUGNA, Ab::DECREPIFY, 4);
+    s.hero(pugna).cast_on(Ab::DECREPIFY, axe).until_cast();
+    s.advance(200.ms());
+    // Control: Decrepify took hold.
+    s.observe(axe).ethereal.assert_true();
+    s.observe_damage(axe)
+        .by_item("item_phylactery")
+        .assert_eq(STRIKE);
 }

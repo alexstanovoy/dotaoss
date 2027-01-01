@@ -17,8 +17,10 @@ use dotaoss_proto::{
     AbilityId as Ab, EffectId as Ef, Fixed, HeroId as Hero, ItemId as Item, TalentSlot, Team,
 };
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::{facing_a_golem, quiet, sturdy};
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    ARENA_WEST, Checkpoint, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east,
+    arena_offset, item,
 };
 
 fn me() -> Seat {
@@ -1576,3 +1578,182 @@ fn snapfire_firesnap_cookie_hops_rooted_ally() {
 
 mod dotaoss_only;
 mod legacy_non_vscript;
+
+/// A Shard Firesnap Cookie of Snapfire on herself that has landed beside Axe, with Mortimer Kisses
+/// at rank `kisses`, and the moment before it. She waits out of the reach of Boomstick, which
+/// raises the fire's damage in live Dota, until the fire has burnt out.
+fn shard_cookie_burnt_out(kisses: u8) -> (TestServer, SeatHandle, Checkpoint) {
+    let snapfire = Seat::rad(Hero::SNAPFIRE)
+        .level(20)
+        .skills(&[(Ab::FIRESNAP_COOKIE, 4), (Ab::MORTIMER_KISSES, kisses)])
+        .shard();
+    let (mut s, [snapfire, axe]) = TestServer::arena([quiet(snapfire), sturdy(Hero::AXE, 500)])
+        .facing_each_other()
+        .build();
+    let cast = s.checkpoint();
+    s.hero(snapfire)
+        .cast_on(Ab::FIRESNAP_COOKIE, snapfire)
+        .until_cast();
+    s.advance(600.ms());
+    s.hero(snapfire).at(arena_east(-300)).hold();
+    s.advance(7.s());
+    // Control: the landing hurts.
+    s.observe_damage_since(cast, axe)
+        .by(Ab::FIRESNAP_COOKIE)
+        .assert_gt(0);
+    (s, axe, cast)
+}
+
+#[test]
+#[ignore = "pv3 RED: the Shard Cookie hits with 40% of a Mortimer Kiss (128 of 320 by its tooltip and data; live 0, a Dota bug; dotaoss 0)"]
+fn firesnap_cookie_of_the_shard_hits_with_forty_percent_of_a_mortimer_kiss() {
+    // Live Dota is wrong here as well: its glob only burns, at every rank of Mortimer Kisses. The
+    // tooltip has the cookie launch "a Mortimer Kiss that does 40% impact damage to the landing
+    // destination", and the script lists that 40.
+    let (s, axe, cast) = shard_cookie_burnt_out(3);
+    let impact = 320 * 40 / 100 * 7 / 10;
+    s.observe_damage_since(cast, axe)
+        .by(Ab::MORTIMER_KISSES)
+        .assert_in(Interval::data(
+            "40% of 320 and eight or nine pulses of 50, past the 30% resistance of Axe",
+            impact + 8 * 35..=impact + 1 + 9 * 35,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: the Shard Cookie throws no glob before Mortimer Kisses is learned (live 0; dotaoss 280)"]
+fn firesnap_cookie_of_the_shard_launches_no_glob_before_mortimer_kisses_is_learned() {
+    // Live: with Mortimer Kisses unlearned only the landing hurts.
+    let (s, axe, cast) = shard_cookie_burnt_out(0);
+    s.observe_damage_since(cast, axe)
+        .by(Ab::MORTIMER_KISSES)
+        .assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: the Shard Cookie's glob burns at the rank of Mortimer Kisses (live 30 a pulse at rank 1; dotaoss 50)"]
+fn firesnap_cookie_of_the_shard_burns_at_the_rank_of_mortimer_kisses() {
+    // Live: 60 a second at rank 1 and 100 at rank 3. The fire lives for 4.5 s, and its ninth pulse
+    // meets the end of it.
+    let (s, axe, cast) = shard_cookie_burnt_out(1);
+    s.observe_damage_since(cast, axe)
+        .by(Ab::MORTIMER_KISSES)
+        .assert_in(Interval::data(
+            "eight or nine pulses of 21, and the 45 of an impact that live leaves out",
+            8 * 21..=9 * 21 + 45,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Boomstick raises the fire of Mortimer Kisses beside Snapfire (live 47; dotaoss 35)"]
+fn boomstick_raises_the_fire_of_mortimer_kisses_beside_snapfire() {
+    // Live: a pulse of 50 is 67.5 before resistance with Snapfire 120 from the burning (47 for 35).
+    let (mut s, [snapfire, axe]) = TestServer::arena([
+        quiet(
+            Seat::rad(Hero::SNAPFIRE)
+                .level(20)
+                .learn(Ab::MORTIMER_KISSES, 3),
+        ),
+        sturdy(Hero::AXE, 700).item(Item::HEART),
+    ])
+    .facing_each_other()
+    .build();
+    s.hero(snapfire)
+        .cast_on(Ab::MORTIMER_KISSES, arena_east(700))
+        .until_launched();
+    s.hero(snapfire).hold();
+    // The glob has landed, and its fire has two seconds left.
+    s.advance(2600.ms());
+    let afar = s.checkpoint();
+    s.advance(500.ms());
+    s.observe_damage_since(afar, axe).total().assert_eq(35);
+    s.hero(snapfire).at(arena_east(580)).hold();
+    let beside = s.checkpoint();
+    s.advance(500.ms());
+    s.observe_damage_since(beside, axe).total().assert_eq(47);
+}
+
+#[test]
+#[ignore = "pv3 RED: Stop ends Mortimer Kisses (live, and its tooltip; dotaoss fires on)"]
+fn stop_ends_mortimer_kisses() {
+    // Live: Stop and Hold Position both end the barrage, as its own tooltip says. The glob in the
+    // air still lands, and burns for 4.5 s at the most.
+    let (mut s, [snapfire, axe]) = TestServer::arena([
+        quiet(
+            Seat::rad(Hero::SNAPFIRE)
+                .level(20)
+                .learn(Ab::MORTIMER_KISSES, 3),
+        ),
+        sturdy(Hero::AXE, 700).item(Item::HEART),
+    ])
+    .facing_each_other()
+    .build();
+    s.hero(snapfire)
+        .cast_on(Ab::MORTIMER_KISSES, arena_east(700))
+        .until_launched();
+    let launched = s.checkpoint();
+    s.hero(snapfire).stop();
+    s.advance(1.2.s());
+    // Control: the first glob has landed.
+    s.observe_damage_since(launched, axe).total().assert_gt(0);
+    let landed = s.checkpoint();
+    s.advance(4.s());
+    s.observe_damage_since(landed, axe)
+        .by(Ab::MORTIMER_KISSES)
+        .assert_le(8 * 35);
+}
+
+#[test]
+#[ignore = "pv3 RED: Gobble Up refuses an enemy Golem (live refused; dotaoss swallows it)"]
+fn gobble_up_refuses_an_enemy_golem() {
+    // Live: an enemy Golem, Spirit Bear or Familiar cannot be swallowed, one of an ally can.
+    let snapfire = Seat::rad(Hero::SNAPFIRE).scepter();
+    let (mut s, snapfire, golem) = facing_a_golem(snapfire);
+    s.unit(golem).at(arena_east(120)).hold();
+    s.advance(100.ms());
+    s.hero(snapfire)
+        .try_cast_on(Ab::GOBBLE_UP, golem)
+        .allow_rejected();
+    s.advance(700.ms());
+    s.observe(snapfire)
+        .has_effect(Ef::SNAPFIRE_GOBBLE_UP_BELLY)
+        .assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: damage block leaves Lil' Shredder's shots alone (live 474 through Crimson Guard; dotaoss 12)"]
+fn lil_shredder_shots_are_not_blocked_by_crimson_guard() {
+    // Live: the shots carry the flag that passes damage block, and 25 of 25 went whole through the
+    // melee block of Axe, which stops half of all ordinary attacks.
+    let (mut s, [snapfire, lina, guard]) = TestServer::arena([
+        quiet(
+            Seat::rad(Hero::SNAPFIRE)
+                .level(20)
+                .learn(Ab::LIL_SHREDDER, 4),
+        ),
+        quiet(Seat::dire(Hero::LINA).east(650).items([Item::HEART; 3])),
+        sturdy(Hero::SVEN, 1000).item(item("item_crimson_guard")),
+    ])
+    .facing_each_other()
+    .build();
+    let volley = |s: &mut TestServer| {
+        s.hero(snapfire).refresh_hero(true, true);
+        let first = s.checkpoint();
+        s.hero(snapfire).cast(Ab::LIL_SHREDDER).until_cast();
+        s.hero(snapfire).attack(lina);
+        s.advance(1600.ms());
+        s.hero(snapfire).hold();
+        s.advance(500.ms());
+        first
+    };
+    // Control: five shots of 107 and up, through 3.0 to 1.0 armor.
+    let bare = volley(&mut s);
+    s.observe_damage_since(bare, lina).total().assert_ge(400);
+    // The armor comes back.
+    s.advance(6.s());
+    s.hero(guard)
+        .use_item(item("item_crimson_guard"))
+        .until_cast();
+    let guarded = volley(&mut s);
+    s.observe_damage_since(guarded, lina).total().assert_ge(400);
+}

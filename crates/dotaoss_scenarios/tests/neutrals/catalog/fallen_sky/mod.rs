@@ -4,10 +4,13 @@ mod dotaoss_only;
 mod legacy_non_vscript;
 
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::mark_at;
 use std::time::Duration;
 
 use dotaoss_proto::{ControlKind, DamageKind, Fixed, HeroId, Target};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, item};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, effect, item,
+};
 
 const fn fx(n: i32) -> Fixed {
     Fixed::from_int(n)
@@ -447,4 +450,24 @@ fn fallen_sky_descent_is_not_ethereal() {
     s.advance(200.ms());
     s.observe(sven).invulnerable.assert_true();
     s.observe(sven).ethereal.assert_false();
+}
+
+/// The ground Fallen Sky strikes burns a foe for six seconds, whatever shortens its stun.
+#[test]
+#[ignore = "pv3 RED: status resistance leaves the burn of Fallen Sky its time (live 6 s; dotaoss 5 at 16%)"]
+fn fallen_sky_burns_for_its_six_seconds_under_status_resistance() {
+    let burn = effect("modifier_item_fallen_sky_burn");
+    let faller = Seat::rad(HeroId::LION)
+        .level(20)
+        .neutral(4, "item_fallen_sky", None);
+    let (mut s, [faller, foe]) =
+        TestServer::arena([faller, mark_at((250, 0)).item("item_sange_and_yasha")])
+            .passive()
+            .build();
+    s.advance(3500.ms());
+    s.hero(faller).use_neutral_on(arena_east(400)).until_cast();
+    s.advance(1200.ms());
+    s.observe(foe).has_effect(burn).assert_true();
+    s.advance(5400.ms());
+    s.observe(foe).has_effect(burn).assert_true();
 }

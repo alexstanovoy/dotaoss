@@ -5,7 +5,7 @@ use dotaoss_proto::{
 };
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
 };
 
 #[test]
@@ -881,4 +881,92 @@ fn pugna_ally_decrepify_does_not_amplify_hp_regeneration() {
         "Control: R4 Purification (300) amplified +25% -> 375 + regen during cast point (388..408)",
         388..=408,
     ));
+}
+
+/// The patch that let several Life Drains run at once says "Pugna can't target the same unit with
+/// multiple Life Drains".
+#[test]
+#[ignore = "pv3 RED: Life Drain is not cast on a target it already drains (live no mana spent; dotaoss 200)"]
+fn life_drain_is_not_cast_on_a_target_it_already_drains() {
+    let (mut s, [pugna, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUGNA)
+            .level(18)
+            .learn(Ab::LIFE_DRAIN, 3)
+            .scepter()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(400)
+            .items([ItemId::HEART, ItemId::HEART])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(pugna).cast_on(Ab::LIFE_DRAIN, foe).until_cast();
+    s.advance(500.ms());
+    let m = s.checkpoint();
+    s.hero(pugna)
+        .try_cast_on(Ab::LIFE_DRAIN, foe)
+        .allow_rejected();
+    s.advance(1.s());
+    // Control: the first drain goes on.
+    s.observe_damage_since(m, foe)
+        .by_ability(Ab::LIFE_DRAIN)
+        .assert_gt(200);
+    // Of 1335 the first cast took 200; a second would leave him under 1000.
+    s.observe(pugna).mana.assert_gt(1100);
+}
+
+fn ward_and_foe(hero: HeroId, ability: Ab, ranks: u8) -> (TestServer, [SeatHandle; 2]) {
+    let (mut s, [pugna, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUGNA)
+            .level(18)
+            .learn(Ab::NETHER_WARD, 4)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(hero)
+            .level(18)
+            .east(500)
+            .learn(ability, ranks)
+            .item(ItemId::HEART)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(pugna)
+        .cast_on(Ab::NETHER_WARD, arena_offset(0, 150))
+        .until_cast();
+    s.advance(300.ms());
+    (s, [pugna, foe])
+}
+
+#[test]
+#[ignore = "pv3 RED: Nether Ward does not answer a spell switched on (live 0 on Pulse Nova; dotaoss 144)"]
+fn nether_ward_does_not_answer_a_spell_switched_on() {
+    let (mut s, [_, leshrac]) = ward_and_foe(HeroId::LESHRAC, Ab::PULSE_NOVA, 3);
+    // 1047 mana, of which switching it on takes 70.
+    s.observe(leshrac).mana.assert_gt(1040);
+    let _ = s.hero(leshrac).cast(Ab::PULSE_NOVA);
+    s.advance(900.ms());
+    // Control: it was switched on and paid for.
+    s.observe(leshrac).mana.assert_lt(1000);
+    s.observe_damage(leshrac)
+        .by_ability(Ab::NETHER_WARD)
+        .assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Nether Ward does not answer an attack made with an orb (live 0 on Arcane Orb; dotaoss 325)"]
+fn nether_ward_does_not_answer_an_attack_with_an_orb() {
+    let (mut s, [pugna, destroyer]) = ward_and_foe(HeroId::OBSIDIAN_DESTROYER, Ab::ARCANE_ORB, 4);
+    let _ = s.hero(destroyer).cast_on(Ab::ARCANE_ORB, pugna);
+    s.advance(1400.ms());
+    // Control: the orb struck.
+    s.observe_damage(pugna)
+        .by_ability(Ab::ARCANE_ORB)
+        .assert_gt(0);
+    s.observe_damage(destroyer)
+        .by_ability(Ab::NETHER_WARD)
+        .assert_eq(0);
 }

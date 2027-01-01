@@ -1,9 +1,12 @@
 //! Section C: W — Pounce (`slark_pounce`).
 
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::{quiet, sturdy};
 use std::time::Duration;
 
-use dotaoss_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_proto::{
+    AbilityId as Ab, ControlKind, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot,
+};
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{fx, slark_passive_vs};
@@ -439,4 +442,25 @@ fn pounce_scepter_rank_one_charge_restores_in_twelve_seconds() {
     s.observe(slark).ability(Ab::POUNCE).charges.assert_eq(1);
     s.advance(2.5.s()); // 13.0 s > 12.0 s Scepter restore (< 24 s base R1 CD)
     s.observe(slark).ability(Ab::POUNCE).charges.assert_eq(2);
+}
+
+#[test]
+#[ignore = "pv3 RED: Pounce stops where it catches a hero (live 121 from him; dotaoss 90)"]
+fn pounce_stops_where_it_catches_a_hero() {
+    // Live: Slark leaps by 31.1 a tick, catches Axe 650 away once 121.1 from him, and stands
+    // there: 528.9 from the start. The same with Scepter steps of 40 (680.0 of 800).
+    let (mut s, [slark, axe]) = TestServer::arena([
+        quiet(Seat::rad(HeroId::SLARK).level(20).learn(Ab::POUNCE, 4)),
+        sturdy(HeroId::AXE, 650),
+    ])
+    .facing_each_other()
+    .build();
+    s.hero(slark).cast(Ab::POUNCE).until_cast();
+    s.advance(1.s());
+    // Control: he has him.
+    s.observe(axe).has_effect(Ef::POUNCE_LEASH).assert_true();
+    // The first step within 120 and the 24 of Axe's hull cannot end nearer than a step less.
+    s.observe(slark)
+        .pos
+        .assert_outside(arena_east(650), Fixed::from_int(112));
 }

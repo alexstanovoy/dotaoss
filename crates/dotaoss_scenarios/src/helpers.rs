@@ -17,8 +17,8 @@ use dotaoss_testkit::draft_match::{
 };
 use dotaoss_testkit::vscript::catalog;
 use dotaoss_testkit::{
-    ARENA_WEST, Checkpoint, DurationExt, IntoActor, IntoTarget, Seat, SeatHandle, SeatSpec,
-    TestServer, TryOrder, UnitHandle, arena_offset, item, offset,
+    ARENA_WEST, Checkpoint, DurationExt, Interval, IntoActor, IntoTarget, Seat, SeatHandle,
+    SeatSpec, TestServer, TryOrder, UnitHandle, arena_east, arena_offset, item, offset,
 };
 
 pub const HOME: Vec2 = arena_offset(0, 200);
@@ -783,6 +783,118 @@ pub fn warlock_golem_at(s: &mut TestServer, warlock: SeatHandle, spot: Vec2) -> 
     let golem = s.summoned(warlock, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
     s.unit(golem).at(spot).hold();
     golem
+}
+
+/// A level 20 Lion with two Hearts at `(x, y)` from the caster: a tanky mark that stands still.
+#[must_use]
+pub fn mark_at((x, y): (i32, i32)) -> Seat {
+    Seat::dire(HeroId::LION)
+        .offset(x, y)
+        .level(20)
+        .items([ItemId::HEART; 2])
+}
+
+/// Casts `ability` at `aim`, and `wait` later asks that it has dealt `each` mark its damage.
+pub fn assert_dealt<const N: usize>(
+    s: &mut TestServer,
+    caster: SeatHandle,
+    (ability, aim): (Ab, Option<Vec2>),
+    wait: Duration,
+    each: [(SeatHandle, i32); N],
+) {
+    let mark = s.checkpoint();
+    match aim {
+        Some(aim) => s.hero(caster).cast_on(ability, aim).until_cast(),
+        None => s.hero(caster).cast(ability).until_cast(),
+    };
+    s.advance(wait);
+    for (unit, damage) in each {
+        s.observe_damage_since(mark, unit)
+            .by_ability(ability)
+            .assert_eq(damage);
+    }
+}
+
+/// A duel between `hero` and a level 20 Lion 400 units away who holds `items` besides his Hearts.
+#[must_use]
+pub fn against_lion(hero: Seat, items: &[&str]) -> (TestServer, [SeatHandle; 2]) {
+    let lion = items
+        .iter()
+        .fold(mark_at((400, 0)), |lion, item| lion.item(*item));
+    let (mut s, seats) = TestServer::arena([hero, lion]).passive().build();
+    s.advance(100.ms());
+    (s, seats)
+}
+
+/// The armor of so many tenths of agility and so many tenths of armor more, to a hundredth.
+pub fn armor_near(agility: i32, tenths: i32) -> Interval<Fixed> {
+    let armor = Fixed::from_ratio(agility, 60) + Fixed::from_ratio(tenths, 10);
+    let hundredth = Fixed::from_ratio(1, 100);
+    Interval::data(
+        "agility / 6 and what is added",
+        armor - hundredth..=armor + hundredth,
+    )
+}
+
+/// `thief` of level 20 and a Pudge of 1840 maximum health, half of it left.
+#[must_use]
+pub fn against_half_dead_pudge(thief: HeroId, ability: Ab) -> (TestServer, [SeatHandle; 2]) {
+    let (mut s, seats) = TestServer::arena([
+        Seat::rad(thief).level(20).learn(ability, 4),
+        Seat::dire(HeroId::PUDGE).offset(200, 0).level(20),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.observe(seats[1]).max_hp.assert_eq(1840);
+    s.set_hp(seats[1], 920);
+    (s, seats)
+}
+
+/// `hero` with a Spirit Bear of the other side 200 units ahead of him, its druid far away.
+#[must_use]
+pub fn against_bear(hero: Seat) -> (TestServer, SeatHandle, UnitHandle) {
+    let druid = Seat::dire(HeroId::LONE_DRUID).offset(0, 1000).level(20);
+    let (mut s, [hero, druid]) = TestServer::arena([hero, druid]).passive().build();
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_offset(200, 0)).hold();
+    s.advance(200.ms());
+    (s, hero, bear)
+}
+
+#[must_use]
+pub fn quiet(seat: SeatSpec) -> SeatSpec {
+    seat.held().no_auto_attack()
+}
+
+/// An enemy who stands `east` units away, with a Heart to live through what is measured.
+#[must_use]
+pub fn sturdy(hero: HeroId, east: i32) -> SeatSpec {
+    quiet(Seat::dire(hero).east(east).level(20).item(ItemId::HEART))
+}
+
+/// `caster` and an enemy Warlock's Golem that stands 500 east of them.
+#[must_use]
+pub fn facing_a_golem(caster: SeatSpec) -> (TestServer, SeatHandle, UnitHandle) {
+    let (mut s, [caster, warlock]) = TestServer::arena([
+        quiet(caster.level(20)),
+        quiet(
+            Seat::dire(HeroId::WARLOCK)
+                .east(1500)
+                .level(20)
+                .learn(Ab::CHAOTIC_OFFERING, 1),
+        ),
+    ])
+    .build();
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(1100))
+        .until_cast();
+    s.advance(1500.ms());
+    let golem = s.summoned(warlock, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
+    s.unit(golem).at(arena_east(500)).hold();
+    s.advance(100.ms());
+    (s, caster, golem)
 }
 
 /// Concise seat-first arena prelude used by hero suites migrated from `heroes_s_z`.

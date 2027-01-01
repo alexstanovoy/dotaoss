@@ -449,3 +449,52 @@ fn static_remnant_walks_immediately_while_arming() {
             190..=205,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: a Static Remnant that runs out harms nobody (live 0; dotaoss 193)"]
+fn static_remnant_that_runs_out_harms_nobody() {
+    // Live: Lion stands 285 units off, past the 235 that set it off and inside the 300 of its
+    // blast, and is not hurt as its 12 s end.
+    let (mut s, [storm, lion]) = TestServer::arena([
+        Seat::rad(HeroId::STORM_SPIRIT)
+            .level(18)
+            .learn(Ab::STATIC_REMNANT, 4),
+        Seat::dire(HeroId::LION).east(290).level(10),
+    ])
+    .passive()
+    .build();
+    let cast = s.checkpoint();
+    s.hero(storm)
+        .cast_on(Ab::STATIC_REMNANT, arena_east(5))
+        .until_cast();
+    s.advance(13.s());
+    s.observe_damage_since(cast, lion)
+        .by_ability(Ab::STATIC_REMNANT)
+        .assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: a Scepter's Electric Vortex passes an invisible hero by (live not pulled; dotaoss pulled)"]
+fn electric_vortex_of_a_scepter_passes_an_invisible_hero_by() {
+    // Live: of two heroes in reach, Lina is pulled and Lion under his Shadow Blade is not.
+    let (mut s, [storm, lion, lina]) = TestServer::arena([
+        Seat::rad(HeroId::STORM_SPIRIT)
+            .level(18)
+            .learn(Ab::ELECTRIC_VORTEX, 4)
+            .scepter(),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .level(10)
+            .item("item_invis_sword"),
+        Seat::dire(HeroId::LINA).offset(0, 350).level(10),
+    ])
+    .passive()
+    .build();
+    s.hero(lion).use_item("item_invis_sword").until_cast();
+    s.advance(500.ms());
+    s.observe(lion).invisible.assert_true();
+    s.hero(storm).cast(Ab::ELECTRIC_VORTEX).until_cast();
+    s.advance(100.ms());
+    s.observe(lina).stunned.assert_true();
+    s.observe(lion).stunned.assert_false();
+}

@@ -4,10 +4,10 @@
 use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
-use dotaoss_proto::{ControlKind, Fixed, HeroId, ItemId, Vec2};
+use dotaoss_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, Fixed, HeroId, ItemId, Vec2};
 use dotaoss_scenarios::helpers::ab_key as ab;
 use dotaoss_testkit::{
-    DurationExt, Interval, Seat, SeatHandle, SeatSpec, TestServer, arena_east, arena_offset,
+    DurationExt, Interval, Seat, SeatHandle, SeatSpec, TestServer, arena_east, arena_offset, fixed,
 };
 
 const EAST: Vec2 = arena_east(900);
@@ -480,4 +480,204 @@ fn an_order_given_to_a_held_hero_is_carried_out_when_it_is_free() {
             ),
         }
     }
+}
+
+/// An Axe 250 to the east of `caster`, looking on to the east.
+fn axe_before(caster: SeatSpec) -> (TestServer, [SeatHandle; 2]) {
+    TestServer::arena([
+        caster.east(0).facing(arena_east(900)).level(25),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .facing(arena_east(1500))
+            .level(20),
+    ])
+    .passive()
+    .build()
+}
+
+/// A move told to a feared hero is lost: it stands where the fear lets it go.
+#[test]
+#[ignore = "pv3 RED: a move told to a feared hero is lost (live stands where the fear ends; dotaoss walks it afterwards)"]
+fn a_move_ordered_under_savage_roar_is_not_taken_up_afterwards() {
+    let roar = ab("lone_druid_savage_roar");
+    let (mut s, [druid, axe]) = axe_before(Seat::rad(HeroId::LONE_DRUID).learn(roar, 4));
+    s.advance(100.ms());
+    s.hero(druid).cast(roar).until_cast();
+    s.advance(300.ms());
+    s.observe(axe)
+        .has_effect(Ef::LONE_DRUID_SAVAGE_ROAR_FEAR)
+        .assert_true();
+    s.hero(axe).move_to(arena_east(1500));
+    s.advance(10.s());
+    s.observe(axe)
+        .has_effect(Ef::LONE_DRUID_SAVAGE_ROAR_FEAR)
+        .assert_false();
+    s.observe(axe)
+        .pos
+        .assert_outside(arena_east(1500), fixed!(300));
+}
+
+/// Axe is on his way 1500 to the east as `act` takes hold of him.
+fn axe_caught_walking(
+    caster: SeatSpec,
+    act: impl FnOnce(&mut TestServer, SeatHandle, SeatHandle),
+) -> (TestServer, SeatHandle) {
+    let (mut s, [foe, axe]) = axe_before(caster);
+    s.hero(axe).move_to(arena_east(1500));
+    s.advance(300.ms());
+    act(&mut s, foe, axe);
+    (s, axe)
+}
+
+/// Terrorize drives its victims home with an order of its own, so they forget their walk.
+#[test]
+#[ignore = "pv3 RED: Terrorize takes away the walk its victim was on (live stands; dotaoss walks on)"]
+fn a_terrorized_hero_forgets_where_it_was_going() {
+    let terrorize = ab("dark_willow_terrorize");
+    let (mut s, axe) = axe_caught_walking(
+        Seat::rad(HeroId::DARK_WILLOW).learn(terrorize, 1),
+        |s, willow, axe| {
+            s.hero(willow)
+                .cast_on(terrorize, arena_east(350))
+                .until_effect(axe, Ef::DARK_WILLOW_FEAR);
+        },
+    );
+    s.advance(9.s());
+    s.observe(axe)
+        .pos
+        .assert_outside(arena_east(1500), fixed!(400));
+}
+
+/// Savage Roar takes the walk away as Terrorize does.
+#[test]
+#[ignore = "pv3 RED: Savage Roar takes away the walk its victim was on (live stands; dotaoss walks on)"]
+fn a_hero_scared_by_savage_roar_forgets_where_it_was_going() {
+    let roar = ab("lone_druid_savage_roar");
+    let (mut s, [druid, axe]) = axe_before(Seat::rad(HeroId::LONE_DRUID).learn(roar, 4));
+    s.advance(100.ms());
+    s.hero(axe).move_to(arena_east(1500));
+    s.hero(druid)
+        .cast(roar)
+        .until_effect(axe, Ef::LONE_DRUID_SAVAGE_ROAR_FEAR);
+    s.advance(10.s());
+    s.observe(axe)
+        .has_effect(Ef::LONE_DRUID_SAVAGE_ROAR_FEAR)
+        .assert_false();
+    s.observe(axe)
+        .pos
+        .assert_outside(arena_east(1500), fixed!(300));
+}
+
+/// Drawn to the Wheel of Wonder, a hero stays by it once the wheel has burst.
+#[test]
+#[ignore = "pv3 RED: the Wheel of Wonder takes away the walk its victim was on (live stays by the wheel; dotaoss walks on)"]
+fn a_mesmerized_hero_forgets_where_it_was_going() {
+    let (mut s, axe) = axe_caught_walking(
+        Seat::rad(HeroId::RINGMASTER).learn(Ab::WHEEL_OF_WONDER, 1),
+        |s, ringmaster, axe| {
+            s.hero(ringmaster)
+                .cast_on(Ab::WHEEL_OF_WONDER, arena_east(900))
+                .until_effect(axe, Ef::RINGMASTER_WHEEL_MESMERIZE_PULL);
+        },
+    );
+    s.advance(9.s());
+    s.observe(axe)
+        .has_effect(Ef::RINGMASTER_WHEEL_MESMERIZE_PULL)
+        .assert_false();
+    s.observe(axe)
+        .pos
+        .assert_outside(arena_east(1500), fixed!(400));
+}
+
+/// The taunt of a Scepter's Life Break takes the place of the walk, as Berserker's Call does.
+#[test]
+#[ignore = "pv3 RED: a Scepter's Life Break takes away the walk its victim was on (live stands; dotaoss walks on)"]
+fn a_hero_taunted_by_life_break_forgets_where_it_was_going() {
+    let life_break = ab("huskar_life_break");
+    let (mut s, axe) = axe_caught_walking(
+        Seat::rad(HeroId::HUSKAR).learn(life_break, 1).scepter(),
+        |s, huskar, axe| {
+            s.hero(huskar)
+                .cast_on(life_break, axe)
+                .until_effect(axe, Ef::HUSKAR_LIFE_BREAK_TAUNT);
+        },
+    );
+    s.advance(9.s());
+    s.observe(axe)
+        .pos
+        .assert_outside(arena_east(1500), fixed!(400));
+}
+
+/// Savage Roar takes an attack away as it does a walk.
+#[test]
+#[ignore = "pv3 RED: Savage Roar takes away the attack its victim was making (live 0 afterwards; dotaoss 341)"]
+fn an_attack_under_way_is_not_taken_up_after_savage_roar() {
+    let roar = ab("lone_druid_savage_roar");
+    let (mut s, [druid, lina]) = TestServer::arena([
+        Seat::rad(HeroId::LONE_DRUID)
+            .level(25)
+            .learn(roar, 4)
+            .item("item_heart"),
+        Seat::dire(HeroId::LINA).east(250).level(20),
+    ])
+    .passive()
+    .build();
+    s.hero(lina).attack(druid).until_hit();
+    s.hero(druid).cast(roar).until_cast();
+    s.advance(4.s());
+    s.observe(lina)
+        .has_effect(Ef::LONE_DRUID_SAVAGE_ROAR_FEAR)
+        .assert_false();
+    let mark = s.checkpoint();
+    s.advance(5.s());
+    s.observe_damage_since(mark, druid).assert_eq(0);
+}
+
+/// Sinister Gaze makes a hero forget its walk, but not whom it was attacking.
+#[test]
+#[ignore = "pv3 RED: Sinister Gaze leaves its victim the attack it was making (live 345 in 4 s; dotaoss 0)"]
+fn an_attack_under_way_is_taken_up_after_sinister_gaze() {
+    let gaze = ab("lich_sinister_gaze");
+    let (mut s, [lich, lina]) = TestServer::arena([
+        Seat::rad(HeroId::LICH)
+            .level(25)
+            .learn(gaze, 1)
+            .item("item_heart"),
+        Seat::dire(HeroId::LINA).east(250).level(20),
+    ])
+    .passive()
+    .build();
+    s.hero(lina).attack(lich).until_hit();
+    s.hero(lich).cast_on(gaze, lina).until_cast();
+    s.advance(4.s());
+    let mark = s.checkpoint();
+    s.advance(5.s());
+    s.observe_damage_since(mark, lich).assert_gt(100);
+}
+
+/// A taunt holds an order as a stun does: Lina, told to walk under Berserker's Call, walks once
+/// it ends.
+#[test]
+#[ignore = "pv3 RED: a move told under Berserker's Call is walked once it ends (live walked; dotaoss refused)"]
+fn a_move_ordered_under_berserkers_call_is_walked_once_it_ends() {
+    let call = ab("axe_berserkers_call");
+    let (mut s, [axe, lina]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).level(25).learn(call, 4),
+        Seat::dire(HeroId::LINA)
+            .east(200)
+            .level(20)
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.hero(axe).cast(call).until_cast();
+    s.advance(500.ms());
+    s.observe(lina).taunted.assert_true();
+    s.hero(lina).try_move_to(arena_east(1200)).allow_rejected();
+    s.advance(8.s());
+    s.observe(lina).taunted.assert_false();
+    s.observe(lina).pos.assert_within(
+        arena_east(1200),
+        Interval::data("the end of its walk", fixed!(0)..=fixed!(5)),
+    );
 }

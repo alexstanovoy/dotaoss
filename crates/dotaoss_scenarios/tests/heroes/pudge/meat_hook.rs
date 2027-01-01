@@ -4,7 +4,7 @@ use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_core::NeutralKind;
-use dotaoss_proto::{AbilityId as Ab, HeroId, TalentSlot, Team};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, TalentSlot, Team};
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
 };
@@ -665,4 +665,40 @@ fn meat_hook_clears_prior_walk_but_preserves_orders_given_during_drag() {
     s.hero(ally).move_to(dotaoss_testkit::arena_offset(0, 1400));
     s.advance(1.8.s());
     s.observe(ally).pos.assert_outside(ARENA_WEST, fx(250));
+}
+
+/// The ability's own note: it "interrupts channeling spells of the primary target if it's an
+/// enemy".
+#[test]
+#[ignore = "pv3 RED: Meat Hook leaves an ally's channel running (live Freezing Field goes on through the drag; dotaoss ends it)"]
+fn meat_hook_leaves_an_allys_channel_running() {
+    let (mut s, [pudge, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE)
+            .level(10)
+            .learn(Ab::MEAT_HOOK, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::CRYSTAL_MAIDEN)
+            .east(700)
+            .level(10)
+            .learn(Ab::FREEZING_FIELD, 1)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION).east(2500).held().no_auto_attack(),
+    ])
+    .build();
+    s.hero(ally).cast(Ab::FREEZING_FIELD).until_cast();
+    s.hero(pudge)
+        .cast_on(Ab::MEAT_HOOK, arena_east(700))
+        .until_cast();
+    s.advance(1500.ms());
+    // Control: the hook brought her.
+    s.observe(ally).pos.assert_within(
+        ARENA_WEST,
+        Interval::data(
+            "set down in front of Pudge",
+            Fixed::ZERO..=Fixed::from_int(150),
+        ),
+    );
+    s.observe(ally).has_effect(Ef::FREEZING_FIELD).assert_true();
 }

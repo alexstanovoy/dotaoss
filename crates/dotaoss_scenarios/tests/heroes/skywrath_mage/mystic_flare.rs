@@ -2,6 +2,7 @@
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId};
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::{facing_a_golem, quiet, sturdy};
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, item};
 
 #[test]
@@ -240,4 +241,65 @@ fn mystic_flare_and_concussive_shot_vs_bkb_probe() {
             "Concussive Shot splash deals 40% Magical through BKB (~82)",
             74..=92,
         ));
+}
+
+#[test]
+#[ignore = "pv3 RED: the Scepter's second Mystic Flare is cast at a hero inside the first (live twice the blows; dotaoss once)"]
+fn mystic_flare_of_the_scepter_strikes_two_heroes_standing_in_the_first_flare_twice() {
+    // Live: heroes 100 apart both stand in both flares and take 40 half pulses each, as much as
+    // one hero alone takes from a whole flare.
+    let (mut s, [mage, axe, pudge]) = TestServer::arena([
+        quiet(
+            Seat::rad(HeroId::SKYWRATH_MAGE)
+                .level(20)
+                .learn(Ab::MYSTIC_FLARE, 3)
+                .scepter(),
+        ),
+        sturdy(HeroId::AXE, 500).item(ItemId::HEART),
+        sturdy(HeroId::PUDGE, 1500).item(ItemId::HEART),
+    ])
+    .build();
+    let alone = s.checkpoint();
+    s.hero(mage)
+        .cast_on(Ab::MYSTIC_FLARE, arena_east(500))
+        .until_cast();
+    s.advance(2.5.s());
+    let whole = s
+        .observe_damage_since(alone, axe)
+        .by(Ab::MYSTIC_FLARE)
+        .total()
+        .value();
+
+    s.hero(pudge).at(arena_east(600)).hold();
+    s.hero(axe).set_pools(100, 100);
+    s.hero(mage).refresh_hero(true, true);
+    s.advance(100.ms());
+    let together = s.checkpoint();
+    s.hero(mage)
+        .cast_on(Ab::MYSTIC_FLARE, arena_east(500))
+        .until_cast();
+    s.advance(2.5.s());
+    // Half a point of rounding on each of 40 blows.
+    s.observe_damage_since(together, axe)
+        .by(Ab::MYSTIC_FLARE)
+        .assert_in(Interval::data(
+            "two flares, each split between two heroes",
+            whole - 20..=whole + 20,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Mystic Flare does not hurt a creep-hero (live 0, and its tooltip; dotaoss 980)"]
+fn mystic_flare_does_not_hurt_a_creep_hero() {
+    // Live, and by the tooltip: a lone Golem, Spirit Bear or Familiar takes nothing.
+    let mage = Seat::rad(HeroId::SKYWRATH_MAGE).learn(Ab::MYSTIC_FLARE, 3);
+    let (mut s, mage, golem) = facing_a_golem(mage);
+    let cast = s.checkpoint();
+    s.hero(mage)
+        .cast_on(Ab::MYSTIC_FLARE, arena_east(500))
+        .until_cast();
+    s.advance(2.5.s());
+    s.observe_damage_since(cast, golem)
+        .by(Ab::MYSTIC_FLARE)
+        .assert_eq(0);
 }

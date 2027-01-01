@@ -1388,3 +1388,120 @@ fn techies_blast_off_cancelled_by_euls_over_hero_lands_clear() {
 
 mod dotaoss_only;
 mod legacy_non_vscript;
+
+#[test]
+#[ignore = "pv3 RED: a Sticky Bomb does not chase a hero who comes after it landed (live not slowed; dotaoss chased)"]
+fn sticky_bomb_does_not_chase_a_hero_who_comes_after_it_landed() {
+    // Live: Lion blinks in 0.7 s after the landing, is not slowed, and stands in the blast.
+    let (mut s, [techies, lion]) = TestServer::arena([
+        Seat::rad(Hero::TECHIES).level(18).learn(Ab::STICKY_BOMB, 4),
+        Seat::dire(Hero::LION)
+            .east(1400)
+            .level(10)
+            .items(["item_blink", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    let thrown = s.checkpoint();
+    s.hero(techies)
+        .cast_on(Ab::STICKY_BOMB, arena_east(700))
+        .until_cast();
+    s.advance(1900.ms());
+    s.hero(lion)
+        .use_item_on("item_blink", arena_east(800))
+        .until_cast();
+    s.advance(400.ms());
+    s.observe(lion)
+        .has_effect(Ef::STICKY_BOMB_SLOW)
+        .assert_false();
+    s.advance(600.ms());
+    s.observe_damage_since(thrown, lion)
+        .by_ability(Ab::STICKY_BOMB)
+        .assert_gt(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: a Sticky Bomb latches as it lands on a hero (live at 1.17 s; dotaoss 0.2 s later)"]
+fn sticky_bomb_latches_as_it_lands_on_a_hero() {
+    // Live: thrown at Lion's feet it holds him 1.17 s after the throw and goes off 1.5 s later.
+    let (mut s, [techies, lion]) = TestServer::arena([
+        Seat::rad(Hero::TECHIES).level(18).learn(Ab::STICKY_BOMB, 4),
+        Seat::dire(Hero::LION)
+            .east(600)
+            .level(10)
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.hero(techies)
+        .cast_on(Ab::STICKY_BOMB, arena_east(600))
+        .until_cast();
+    let thrown = s.checkpoint();
+    s.advance(1100.ms());
+    s.observe(lion)
+        .has_effect(Ef::STICKY_BOMB_SLOW)
+        .assert_false();
+    s.advance(150.ms());
+    s.observe(lion)
+        .has_effect(Ef::STICKY_BOMB_SLOW)
+        .assert_true();
+    s.advance(1500.ms());
+    s.observe_damage_since(thrown, lion)
+        .by_ability(Ab::STICKY_BOMB)
+        .assert_gt(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: the falloff of a Proximity Mine keeps its fraction (live 495; dotaoss 497)"]
+fn proximity_mine_falloff_keeps_its_fraction() {
+    // 250 units off, 100 past the full reach: 700 * (1 - 0.5 * 100 / 350) = 600, not 86% = 602.
+    // Lion's 6.6 + 20 points less of resistance leave 82.5% of it.
+    let (mut s, [techies, lion]) = TestServer::arena([
+        Seat::rad(Hero::TECHIES)
+            .level(18)
+            .learn(Ab::PROXIMITY_MINES, 3),
+        Seat::dire(Hero::LION)
+            .east(650)
+            .level(10)
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    let planted = s.checkpoint();
+    s.hero(techies)
+        .cast_on(Ab::PROXIMITY_MINES, arena_east(400))
+        .until_cast();
+    s.advance(2500.ms());
+    s.observe_damage_since(planted, lion)
+        .by_ability(Ab::PROXIMITY_MINES)
+        .assert_in(Interval::data("600 through Lion's resistance", 494..=495));
+}
+
+#[test]
+#[ignore = "pv3 RED: a Minefield Sign strikes a blink once (live 187; dotaoss four times)"]
+fn minefield_sign_strikes_a_blink_once() {
+    // Live: a blink of 950 units inside the minefield costs one strike of 300, 187 on Lion.
+    let (mut s, [techies, lion]) = TestServer::arena([
+        Seat::rad(Hero::TECHIES).level(18).scepter(),
+        Seat::dire(Hero::LION).east(2000).level(25).items([
+            "item_blink",
+            "item_heart",
+            "item_heart",
+        ]),
+    ])
+    .passive()
+    .build();
+    s.hero(techies)
+        .cast_on(Ab::MINEFIELD_SIGN, arena_east(5))
+        .until_cast();
+    s.hero(techies).at(arena_offset(0, 1500));
+    s.hero(lion).at(arena_east(150)).stop();
+    s.advance(1500.ms());
+    let armed = s.checkpoint();
+    s.hero(lion)
+        .use_item_on("item_blink", arena_east(-700))
+        .until_cast();
+    s.advance(300.ms());
+    s.observe_damage_since(armed, lion)
+        .assert_in(Interval::data("300 through 37.6% resistance", 186..=188));
+}

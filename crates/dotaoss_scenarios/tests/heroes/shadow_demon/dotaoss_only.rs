@@ -5,9 +5,10 @@
 //! `GetStackCount` and `GetDuration` of its modifiers.
 
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::against_lion;
 use std::time::Duration;
 
-use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId};
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, effect};
 
 /// The rows one effect takes in the buff bar: the count and the full length each shows.
@@ -113,4 +114,22 @@ fn demonic_cleanse_is_told_with_its_five_second_duration_and_live_name() {
     // Control: it expires after those five seconds.
     s.advance(5200.ms());
     assert_eq!(told_rows(&s, ally, live_name), []);
+}
+
+/// Every image of Shadow Demon menaces whom it strikes, one of Manta Style as well as one of
+/// Disruption.
+#[test]
+#[ignore = "pv3 RED: a Manta image of Shadow Demon lays Menace (live a stack for each of its hits; dotaoss none)"]
+fn menace_is_laid_by_a_manta_image_of_shadow_demon() {
+    let hero = Seat::rad(HeroId::SHADOW_DEMON)
+        .level(20)
+        .item(ItemId::MANTA)
+        .disarmed();
+    let (mut s, [demon, foe]) = against_lion(hero, &[]);
+    let images = s.spawn_manta_illusions(demon);
+    s.unit(images[0]).attack(foe).until_hit_on(foe);
+    s.advance(100.ms());
+    s.observe(foe)
+        .has_effect(Ef::SHADOW_DEMON_MENACE)
+        .assert_true();
 }

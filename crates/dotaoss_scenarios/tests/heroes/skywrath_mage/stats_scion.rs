@@ -2,6 +2,7 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId};
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::quiet;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
 use super::fx;
@@ -419,4 +420,35 @@ fn shield_of_the_scion_keeps_fractional_barrier_at_even_level() {
             "6 * 16.5 = 99.0 Scion barrier absorbs 3 more than truncated 96.0 (live 183 vs dotaoss 186)",
             182..=184,
         ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Shield of the Scion counts a bolt that lands on a Spirit Bear (live the barrier; dotaoss none)"]
+fn shield_of_the_scion_counts_a_bolt_that_lands_on_a_spirit_bear() {
+    // Live: a bolt on the Spirit Bear gives the barrier and the intelligence, one on a Golem or a
+    // Familiar gives neither.
+    let (mut s, [mage, druid]) = TestServer::arena([
+        quiet(
+            Seat::rad(HeroId::SKYWRATH_MAGE)
+                .level(20)
+                .learn(Ab::ARCANE_BOLT, 4),
+        ),
+        quiet(Seat::dire(HeroId::LONE_DRUID).east(1200).level(20)),
+    ])
+    .build();
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    s.advance(1500.ms());
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(400)).hold();
+    s.advance(100.ms());
+    let cast = s.checkpoint();
+    s.hero(mage).cast_on(Ab::ARCANE_BOLT, bear).until_cast();
+    s.advance(1500.ms());
+    // Control: the bolt hurts.
+    s.observe_damage_since(cast, bear)
+        .by(Ab::ARCANE_BOLT)
+        .assert_gt(0);
+    s.observe(mage)
+        .has_effect(Ef::SHIELD_OF_THE_SCION_BARRIER)
+        .assert_true();
 }

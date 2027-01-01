@@ -1,17 +1,25 @@
 //! Cross-entity status resistance compression and exemption rules across DoTs, delays, pulses, and banishes.
 
+use std::time::Duration;
+
 use dotaoss_proto::AbilityId as Ab;
+use dotaoss_proto::DamageKind;
 use dotaoss_proto::EffectId;
 use dotaoss_proto::Fixed;
 use dotaoss_proto::HeroId;
 use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::ab_key as ab;
+use dotaoss_scenarios::helpers::armor_near;
 use dotaoss_scenarios::helpers::hero_key as hero;
+use dotaoss_scenarios::helpers::mark_at;
 use dotaoss_testkit::ARENA_WEST;
 use dotaoss_testkit::DurationExt;
 use dotaoss_testkit::Seat;
+use dotaoss_testkit::SeatHandle;
 use dotaoss_testkit::TestServer;
 use dotaoss_testkit::arena_east;
+use dotaoss_testkit::arena_offset;
+use dotaoss_testkit::effect;
 
 /// [Track 1 / Undocumented Hunter #15] Venomous Gale under high SR must not compress DoT/slow.
 ///
@@ -469,4 +477,226 @@ fn dotaoss_bug_poison_touch_keeps_its_duration_under_status_resistance() {
     s.observe(ursa)
         .has_effect(EffectId::POISON_TOUCH)
         .assert_true();
+}
+
+/// `hero` of level 25 with `ability`, and the 16% of status resistance of a Sange and Yasha on a
+/// Lion in his reach.
+fn against_resistance(hero: HeroId, ability: &str, rank: u8) -> (TestServer, [SeatHandle; 2]) {
+    let caster = Seat::rad(hero)
+        .level(25)
+        .learn(ab(ability), rank)
+        .scepter()
+        .shard();
+    let lion = mark_at((140, 0)).item("item_sange_and_yasha");
+    let (mut s, seats) = TestServer::arena([caster, lion]).passive().build();
+    s.hero(seats[0]).face_toward(arena_east(800));
+    s.advance(500.ms());
+    (s, seats)
+}
+
+/// Asks whether `modifier` still holds on `foe` so long after it came on.
+fn assert_held(s: &mut TestServer, foe: SeatHandle, modifier: &str, after: Duration, held: bool) {
+    s.observe(foe).has_effect(effect(modifier)).assert_true();
+    s.advance(after);
+    s.observe(foe).has_effect(effect(modifier)).assert_eq(held);
+}
+
+/// One strike of `hero` lays `modifier`, which holds or not so long after.
+fn assert_strike_holds(
+    hero: HeroId,
+    ability: &str,
+    modifier: &str,
+    (after, held): (Duration, bool),
+) {
+    let (mut s, [attacker, foe]) = against_resistance(hero, ability, 1);
+    s.hero(attacker)
+        .attack(foe)
+        .until_effect(foe, effect(modifier));
+    s.hero(attacker).stop();
+    assert_held(&mut s, foe, modifier, after, held);
+}
+
+/// Poison Sting lasts 4.5 seconds and half a second for each level of Venomancer, 17 at level 25.
+#[test]
+#[ignore = "pv3 RED: status resistance leaves Poison Sting its time (live 17 s; dotaoss 14.3 at 16%)"]
+fn poison_sting_keeps_its_time_under_status_resistance() {
+    let (ability, modifier) = (
+        "venomancer_venomous_gale",
+        "modifier_venomancer_poison_sting",
+    );
+    assert_strike_holds(HeroId::VENOMANCER, ability, modifier, (15500.ms(), true));
+}
+
+/// `ability` cast at a foe lays `modifier`, which holds or not so long after.
+fn assert_spell_holds(
+    hero: HeroId,
+    ability: &str,
+    modifier: &str,
+    (after, held): (Duration, bool),
+) {
+    let (mut s, [caster, foe]) = against_resistance(hero, ability, 3);
+    s.hero(caster)
+        .cast_on(ab(ability), foe)
+        .until_effect(foe, effect(modifier));
+    assert_held(&mut s, foe, modifier, after, held);
+}
+
+/// Hypothermia keeps its seven seconds.
+#[test]
+#[ignore = "pv3 RED: status resistance leaves Hypothermia its time (live 7 s; dotaoss 5.9 at 16%)"]
+fn hypothermia_keeps_its_seven_seconds_under_status_resistance() {
+    let (ability, modifier) = (
+        "drow_ranger_frost_arrows",
+        "modifier_drow_ranger_frost_arrows_hypothermia",
+    );
+    assert_spell_holds(HeroId::DROW_RANGER, ability, modifier, (6400.ms(), true));
+}
+
+/// The weave Dazzle's spells lay takes its 3.5 armor for 9.4 seconds at level 25, out of the 66.3
+/// agility of this Lion.
+#[test]
+#[ignore = "pv3 RED: status resistance leaves Innate Weave its time (live 9.4 s; dotaoss 7.9 at 16%)"]
+fn innate_weave_keeps_its_time_under_status_resistance() {
+    let weave = effect("modifier_dazzle_innate_weave_armor_counter");
+    let (mut s, [dazzle, foe]) = against_resistance(HeroId::DAZZLE, "dazzle_poison_touch", 3);
+    s.hero(dazzle)
+        .cast_on(ab("dazzle_poison_touch"), foe)
+        .until_effect(foe, weave);
+    s.observe(foe).armor.assert_in(armor_near(663, -35));
+    s.advance(8600.ms());
+    s.observe(foe).armor.assert_in(armor_near(663, -35));
+}
+
+/// Poison Attack slows and burns for its four seconds.
+#[test]
+#[ignore = "pv3 RED: status resistance leaves Poison Attack its time (live 4 s; dotaoss 3.4 at 16%)"]
+fn poison_attack_keeps_its_four_seconds_under_status_resistance() {
+    let (ability, modifier) = ("viper_poison_attack", "modifier_viper_poison_attack_slow");
+    assert_spell_holds(HeroId::VIPER, ability, modifier, (3650.ms(), true));
+}
+
+/// The ice of Dual Breath slows for its five seconds, as its fire burns.
+#[test]
+#[ignore = "pv3 RED: status resistance leaves the slow of Dual Breath its time (live 5 s; dotaoss 4.2 at 16%)"]
+fn dual_breath_slows_for_its_five_seconds_under_status_resistance() {
+    let (ability, modifier) = ("jakiro_dual_breath", "modifier_jakiro_dual_breath_slow");
+    assert_spell_holds(HeroId::JAKIRO, ability, modifier, (4600.ms(), true));
+}
+
+/// Both ends of a Static Link keep what it drained for 18 seconds after it breaks.
+#[test]
+#[ignore = "pv3 RED: status resistance leaves the damage Static Link took away as long (live 18 s; dotaoss 15.1 at 16%)"]
+fn static_link_keeps_the_damage_of_its_victim_as_long_under_status_resistance() {
+    let (taken, gained) = (
+        effect("modifier_razor_static_link_debuff"),
+        effect("modifier_razor_static_link_buff"),
+    );
+    let (mut s, [razor, foe]) = against_resistance(HeroId::RAZOR, "razor_static_link", 4);
+    s.hero(razor)
+        .cast_on(ab("razor_static_link"), foe)
+        .until_effect(foe, taken);
+    s.advance(2.s());
+    s.hero(foe).at(arena_offset(-300, 1000));
+    s.advance(16500.ms());
+    s.observe(razor).has_effect(gained).assert_true();
+    s.observe(foe).has_effect(taken).assert_true();
+}
+
+/// The burn of Icarus Dive keeps its four seconds.
+#[test]
+#[ignore = "pv3 RED: status resistance leaves the burn of Icarus Dive its time (live 4 s; dotaoss 3.4 at 16%)"]
+fn icarus_dive_burns_its_four_seconds_under_status_resistance() {
+    let modifier = "modifier_phoenix_icarus_dive_burn";
+    let (mut s, [phoenix, foe]) = against_resistance(HeroId::PHOENIX, "phoenix_icarus_dive", 3);
+    s.hero(phoenix)
+        .cast_on(ab("phoenix_icarus_dive"), arena_east(800))
+        .until_effect(foe, effect(modifier));
+    s.advance(300.ms());
+    s.hero(foe).at(arena_offset(-300, 500));
+    assert_held(&mut s, foe, modifier, 3300.ms(), true);
+}
+
+/// Mana Drain lets go after 4.2 of its five seconds.
+#[test]
+#[ignore = "pv3 RED: status resistance shortens Mana Drain (live 4.2 s of 5 at 16%; dotaoss 5)"]
+fn mana_drain_is_shortened_by_status_resistance() {
+    let (ability, modifier) = ("lion_mana_drain", "modifier_lion_mana_drain");
+    assert_spell_holds(HeroId::LION, ability, modifier, (4600.ms(), false));
+}
+
+/// The curse of Mortal Strike falls due after 2.52 of its three seconds.
+#[test]
+#[ignore = "pv3 RED: status resistance brings the curse of Mortal Strike due sooner (live 2.52 s of 3 at 16%; dotaoss 3)"]
+fn mortal_strike_curse_falls_due_sooner_under_status_resistance() {
+    let strike = "skeleton_king_mortal_strike";
+    let curse = effect("modifier_skeleton_king_curse");
+    let (mut s, [king, foe]) = against_resistance(HeroId::WRAITH_KING, strike, 1);
+    s.hero(king).attack(foe).until_effect(foe, curse);
+    s.hero(king).stop();
+    let laid = s.checkpoint();
+    s.advance(2750.ms());
+    s.observe(foe).has_effect(curse).assert_false();
+    s.observe_damage_since(laid, foe)
+        .by_ability(ab(strike))
+        .kind(DamageKind::Pure)
+        .assert_gt(0);
+}
+
+/// The mark of LVL? Pain runs out, and its damage falls due, after 2.1 of its 2.5 seconds.
+#[test]
+#[ignore = "pv3 RED: status resistance shortens LVL? Pain (live 2.1 s of 2.5 at 16%; dotaoss 2.5)"]
+fn lvl_pain_is_shortened_by_status_resistance() {
+    let (ability, modifier) = (
+        "doom_bringer_devour",
+        "modifier_doom_bringer_lvl_pain_debuff",
+    );
+    assert_strike_holds(HeroId::DOOM_BRINGER, ability, modifier, (2300.ms(), false));
+}
+
+/// `hero`, and 300 units ahead of him a Spirit Breaker of 58% status resistance, Bulldoze and
+/// Sange and Yasha.
+fn against_bulldozer(hero: Seat) -> (TestServer, [SeatHandle; 2]) {
+    let foe = Seat::dire(HeroId::SPIRIT_BREAKER)
+        .east(300)
+        .level(20)
+        .learn(ab("spirit_breaker_bulldoze"), 4)
+        .item("item_sange_and_yasha");
+    let (mut s, [hero, foe]) = TestServer::arena([hero, foe]).passive().build();
+    s.hero(hero).face_toward(arena_east(800));
+    s.advance(200.ms());
+    s.hero(foe).cast(ab("spirit_breaker_bulldoze")).until_cast();
+    s.advance(500.ms());
+    (s, [hero, foe])
+}
+
+/// An aura lingers half a second on whoever leaves it, whatever his status resistance.
+#[test]
+#[ignore = "pv3 RED: status resistance leaves the linger of Atrophy Aura alone (live 0.5 s; dotaoss 0.2 at 58%)"]
+fn atrophy_aura_lingers_half_a_second_under_status_resistance() {
+    let atrophy = effect("modifier_abyssal_underlord_atrophy_aura_effect");
+    let lord = Seat::rad(HeroId::ABYSSAL_UNDERLORD)
+        .level(18)
+        .learn(ab("abyssal_underlord_atrophy_aura"), 4);
+    let (mut s, [_, foe]) = against_bulldozer(lord);
+    s.observe(foe).has_effect(atrophy).assert_true();
+    s.hero(foe).at(arena_offset(-300, 1000));
+    s.advance(333.ms());
+    s.observe(foe).has_effect(atrophy).assert_true();
+    s.advance(300.ms());
+    s.observe(foe).has_effect(atrophy).assert_false();
+}
+
+/// Whoever leaves the flames of Timbersaw burns two seconds on.
+#[test]
+#[ignore = "pv3 RED: status resistance leaves the burn of Flamethrower its time (live 2 s; dotaoss 0.8 at 58%)"]
+fn flamethrower_burns_on_for_two_seconds_under_status_resistance() {
+    let burn = effect("modifier_shredder_flamethrower_damage");
+    let saw = Seat::rad(HeroId::SHREDDER).level(20).shard();
+    let (mut s, [saw, foe]) = against_bulldozer(saw);
+    s.hero(saw).cast(Ab::FLAMETHROWER).until_cast();
+    s.advance(700.ms());
+    s.observe(foe).has_effect(burn).assert_true();
+    s.hero(foe).at(arena_offset(-300, 1000));
+    s.advance(1500.ms());
+    s.observe(foe).has_effect(burn).assert_true();
 }
