@@ -398,7 +398,7 @@ pub enum EventKind {
         to: Option<Vec2>,
         cause: RelocationCause,
         /// The ability or item behind the jump, when one is: the Blink Dagger of a blink, the
-        /// scroll of a teleport. Absent to a side that is not told the unit's own cast.
+        /// scroll of a teleport. Disclosed whenever the jump itself is delivered.
         inflictor: Option<Inflictor>,
     },
     /// A newly launched projectile. Its owner and homing target are named only in sight.

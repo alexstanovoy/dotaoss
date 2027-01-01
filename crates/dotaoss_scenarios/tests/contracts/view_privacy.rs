@@ -4627,3 +4627,150 @@ fn teleport_channel_total_is_omitted_and_hides_hidden_ally_destination() {
         "opposing team's view must be identical regardless of a hidden ally's teleport destination"
     );
 }
+
+#[test]
+fn enemy_player_controlled_summon_withholds_aggro_target_until_engaged_and_omits_draw_wait() {
+    let (mut s, [ld, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LONE_DRUID)
+            .at(ARENA_WEST)
+            .level(7)
+            .max_abilities()
+            .no_auto_attack()
+            .held(),
+        Seat::dire(HeroId::AXE)
+            .at(offset(ARENA_WEST, 650, 0))
+            .level(7)
+            .no_auto_attack()
+            .held(),
+    ])
+    .with_fog()
+    .with_replay_parity()
+    .build();
+    let mark = s.checkpoint();
+    s.hero(ld).cast(Ab::SPIRIT_BEAR);
+    let bear = s.wait_spawn(ld, "Spirit Bear spawns", |u| u.kind == Uk::CreepHero);
+    s.unit(bear).at(ARENA_WEST);
+    s.advance(100.ms());
+    let axe_for_ld = s.entity_of(ld, axe).expect("Axe visible to Radiant");
+    s.unit(bear).attack(axe);
+    let mut saw_walking = false;
+    let mut saw_engaged = false;
+    for _ in 0..90 {
+        s.advance(33.ms());
+        let own_bear_id = bear.id();
+        let own_aggro = s
+            .view_of(ld)
+            .as_view()
+            .aggro
+            .iter()
+            .find(|a| a.unit == own_bear_id);
+        let dire_bear_id = s
+            .view_of(axe)
+            .as_view()
+            .units
+            .iter()
+            .find(|u| u.kind == Uk::CreepHero && u.team == Team::Radiant)
+            .map(|u| u.id);
+        let dire_aggro = dire_bear_id.and_then(|id| {
+            s.view_of(axe)
+                .as_view()
+                .aggro
+                .iter()
+                .find(|a| a.unit == id)
+        });
+        if let Some(own) = own_aggro {
+            assert_eq!(
+                own.draw_wait, None,
+                "non-hero/non-tower player-controlled unit must not report meaningless draw_wait"
+            );
+            if own.target == Some(axe_for_ld) && !own.engaged {
+                saw_walking = true;
+                assert!(
+                    dire_aggro.is_none_or(|a| a.target.is_none() && a.draw_wait.is_none()),
+                    "opposing view must withhold Spirit Bear attack target while walking up: {dire_aggro:?}"
+                );
+            }
+        }
+        if let Some(dire) = dire_aggro {
+            assert_eq!(dire.draw_wait, None);
+            if dire.engaged {
+                assert_eq!(dire.target, Some(s.view(axe).id));
+                saw_engaged = true;
+                break;
+            }
+        }
+    }
+    assert!(saw_walking, "expected Spirit Bear walking-up ticks before engaging");
+    assert!(saw_engaged, "expected Spirit Bear to engage Axe");
+    s.assert_all_replay_parity_since(mark);
+}
+
+#[test]
+fn damage_from_fogged_dealer_discloses_inflictor_with_hidden_source_in_live_and_replay() {
+    let (mut s, [lina, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(Ab::LIGHT_STRIKE_ARRAY, 4)
+            .item(ItemId::OBSERVER_WARD)
+            .no_auto_attack()
+            .held(),
+        Seat::dire(HeroId::AXE)
+            .at(offset(ARENA_WEST, 400, 0))
+            .level(18)
+            .no_auto_attack()
+            .held(),
+    ])
+    .night()
+    .with_fog()
+    .with_replay_parity()
+    .build();
+    let mark = s.checkpoint();
+    let axe_pos = s.view(axe).pos;
+    // Place an observer ward so Lina sees Axe, then step out of Axe's night vision (800) while
+    // staying inside Light Strike Array's cast range (625 + AoE 250 = 875).
+    s.hero(lina)
+        .use_item_on(ItemId::OBSERVER_WARD, offset(axe_pos, -200, 0))
+        .until_cast();
+    s.hero(lina).at(offset(axe_pos, -850, 0));
+    s.advance(100.ms());
+    assert!(s.can_see(lina, axe), "Lina must see Axe via ward");
+    assert!(!s.can_see(axe, lina), "Lina must stand in fog from Axe");
+
+    let cast_mark = s.checkpoint();
+    s.hero(lina)
+        .cast_on(Ab::LIGHT_STRIKE_ARRAY, offset(axe_pos, -230, 0));
+    s.wait_until(2.s(), "Axe takes Light Strike Array damage from fog", |s| {
+        s.events_for(axe).since(cast_mark).all().any(|ev| {
+            matches!(
+                ev.kind,
+                EventKind::Damaged {
+                    target,
+                    amount,
+                    ..
+                } if target == s.view(axe).id && amount > 0
+            )
+        })
+    });
+    let hit = s
+        .events_for(axe)
+        .since(cast_mark)
+        .all()
+        .find_map(|ev| match ev.kind {
+            EventKind::Damaged {
+                source,
+                target,
+                inflictor,
+                amount,
+                ..
+            } if target == s.view(axe).id && amount > 0 => Some((source, inflictor)),
+            _ => None,
+        })
+        .expect("Damaged event on Axe");
+    assert_eq!(
+        hit,
+        (None, Some(Inflictor::Ability(Ab::LIGHT_STRIKE_ARRAY))),
+        "damage from a fogged dealer must hide source while keeping inflictor"
+    );
+    s.assert_all_replay_parity_since(mark);
+}

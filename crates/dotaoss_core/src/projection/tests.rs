@@ -70,8 +70,6 @@ fn project_events_for_team_with_sight(
         scoreboard_units: &scoreboard_units,
         disguise_bodies: &disguise_bodies,
         disguised_heroes: &disguised_heroes,
-        exposed_disguise_bodies: None,
-        prev_exposed_disguise_bodies: None,
         visible_mischief_units: &visible_mischief_units,
         visible_disguise_illusions: &visible_disguise_illusions,
         oracle: &oracle,
@@ -870,7 +868,7 @@ fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event
         },
     );
     own.effects = vec![EffectView {
-        id: EffectId::NAGA_EELSKIN,
+        id: EffectId::SHADOWRAZE,
         key: 1,
         time: None,
         stacks: None,
@@ -889,7 +887,15 @@ fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event
             dire: true,
         },
     );
-    enemy_vis.effects.clear();
+    enemy_vis.effects = vec![EffectView {
+        id: EffectId::LUNAR_BLESSING,
+        key: 9,
+        time: None,
+        stacks: None,
+        caster: Some(enemy_vis_id),
+        inflictor: None,
+        effective_controls: 0,
+    }];
 
     let enemy_fog = test_hero(
         enemy_fog_id,
@@ -1099,9 +1105,9 @@ fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event
         "TRUESIGHT_IMMUNE enemy wearing SHADOW_DANCE must be hidden"
     );
     assert_eq!(
-        rad.unit(own_id).unwrap().effects[0].caster,
+        rad.unit(enemy_vis_id).unwrap().effects[0].caster,
         None,
-        "enemy NAGA_EELSKIN caster must be scrubbed"
+        "opposing self-cast aura/buff caster must be scrubbed"
     );
     assert!(
         rad.unit(gate_id).unwrap().effects.is_empty(),
@@ -2432,7 +2438,12 @@ fn a1_disguised_enemy_damage_heal_and_miss_do_not_unmask_real_hero() {
     ));
     assert!(matches!(
         projected[4],
-        EventKind::Damaged { source: None, target, inflictor: None, .. } if target == own_alias
+        EventKind::Damaged {
+            source: None,
+            target,
+            inflictor: Some(Inflictor::Ability(AbilityId::LIGHT_STRIKE_ARRAY)),
+            ..
+        } if target == own_alias
     ));
 }
 

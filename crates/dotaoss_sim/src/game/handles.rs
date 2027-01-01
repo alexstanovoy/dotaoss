@@ -4,6 +4,8 @@
 //! [`dotaoss_core::projection::SideHandles`], seeded from [`MatchConfig::projection_key`], so
 //! live team feeds and projected replay feeds use the exact same handle bijection.
 
+use std::collections::BTreeSet;
+
 use dotaoss_core::disclosure::{EffectKeyMap, ZoneKeyMap};
 use dotaoss_core::projection::{DisguiseGroup, ProjectionKey, SWEEP_TICKS, Side, SideHandles};
 use dotaoss_proto::{Cheat, EntityId, EventKind, Order, SlotOrder, Team, WorldView};
@@ -56,6 +58,9 @@ pub struct Handles {
     sides: [SideHandles; 2],
     effect_keys: [EffectKeyMap; 2],
     zone_keys: [ZoneKeyMap; 2],
+    prev_visible: [BTreeSet<EntityId>; 2],
+    curr_visible: [BTreeSet<EntityId>; 2],
+    curr_own_units: [BTreeSet<EntityId>; 2],
     /// Every hero with illusions of it standing, as of the tick last told.
     disguised: Vec<DisguiseGroup>,
     /// Disguise-group bodies that were disguised on the previous tick and despawned on this tick.
@@ -83,6 +88,9 @@ impl Handles {
             ],
             effect_keys: [EffectKeyMap::default(), EffectKeyMap::default()],
             zone_keys: [ZoneKeyMap::default(), ZoneKeyMap::default()],
+            prev_visible: [BTreeSet::new(), BTreeSet::new()],
+            curr_visible: [BTreeSet::new(), BTreeSet::new()],
+            curr_own_units: [BTreeSet::new(), BTreeSet::new()],
             disguised: Vec::new(),
             vanished_disguise_bodies: Vec::new(),
             disguised_at: None,
@@ -155,6 +163,15 @@ impl Handles {
             return;
         };
         self.zone_keys[side_idx].remap_zones(&mut view.ground_zones);
+        self.prev_visible[side_idx] = core::mem::take(&mut self.curr_visible[side_idx]);
+        self.curr_visible[side_idx].extend(view.units.iter().map(|u| u.id));
+        self.curr_own_units[side_idx].clear();
+        self.curr_own_units[side_idx].extend(
+            view.units
+                .iter()
+                .filter(|u| u.team == viewer || u.own.is_some())
+                .map(|u| u.id),
+        );
         let side = &mut self.sides[side_idx];
         let view_tick = view.tick.index();
         if beats(view_tick, period_of(SWEEP_TICKS)) {
@@ -163,6 +180,7 @@ impl Handles {
         side.unmask(&self.disguised, |id| {
             world.of_wire(id).is_some_and(|e| world.shows(viewer, e))
         });
+        side.scrub_disguised_effect_casters(&mut view.units);
         side.rename(view_tick, |visit| view.visit_ids(visit));
         side.scrub_stale_projectile_sources(&mut view.projectiles);
         side.scrub_stale_tether_sources(&mut view.tethers);
@@ -196,36 +214,6 @@ impl Handles {
         self.side(team).map_or(&[], |side| side.illusions_of(hero))
     }
 
-    /// Whether `hero` is an opposing hero disguised by Mischief as of the tick last told.
-    pub fn is_mischief_from(&self, team: Team, hero: EntityId) -> bool {
-        self.disguised
-            .iter()
-            .any(|disguise| disguise.hero == hero && disguise.team != team && disguise.mischief)
-    }
-
-    /// Whether `hero` is an opposing hero with standing illusions or an active
-    /// Mischief disguise as of the tick last told.
-    pub fn is_disguised_from(&self, team: Team, hero: EntityId) -> bool {
-        self.disguised.iter().any(|disguise| {
-            disguise.hero == hero
-                && disguise.team != team
-                && (!disguise.illusions.is_empty() || disguise.mischief)
-        })
-    }
-
-    /// Whether `id` is either an opposing disguised hero or one of its standing
-    /// illusions as of the tick last told.
-    pub fn is_disguise_body(&self, team: Team, id: EntityId) -> bool {
-        self.disguised.iter().any(|disguise| {
-            disguise.team != team
-                && (!disguise.illusions.is_empty() || disguise.mischief)
-                && (disguise.hero == id || disguise.illusions.contains(&id))
-        }) || self
-            .vanished_disguise_bodies
-            .iter()
-            .any(|&(body_team, body_id)| body_team != team && body_id == id)
-    }
-
     /// Whether `id` belongs to an opposing disguise group that `team` has actually seen
     /// (including a body that vanished on this tick from a seen disguise group).
     pub fn is_exposed_disguise_body(&self, team: Team, id: EntityId) -> bool {
@@ -238,6 +226,24 @@ impl Handles {
                     .vanished_disguise_bodies
                     .iter()
                     .any(|&(body_team, body_id)| body_team != team && body_id == id))
+    }
+
+    /// Whether `id` belonged to an opposing disguise group that `team` had seen on the prior tick.
+    pub fn was_exposed_disguise_body(&self, team: Team, id: EntityId) -> bool {
+        self.side(team)
+            .is_some_and(|side| side.was_exposed_disguise_body(id))
+    }
+
+    /// Whether `id` was present in `team`'s view on the prior tick.
+    pub fn was_visible(&self, team: Team, id: EntityId) -> bool {
+        Side::from_team(team)
+            .is_some_and(|side| self.prev_visible[side.index()].contains(&id))
+    }
+
+    /// Whether `id` is controlled by `team` on the current tick.
+    pub fn is_own_unit(&self, team: Team, id: EntityId) -> bool {
+        Side::from_team(team)
+            .is_some_and(|side| self.curr_own_units[side.index()].contains(&id))
     }
 
     /// Whether `hero` is an opposing hero whose active disguise `team` has seen.

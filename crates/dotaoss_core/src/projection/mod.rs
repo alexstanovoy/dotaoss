@@ -706,6 +706,7 @@ impl SideProjector {
                 .sweep(clock, |entity| raw_has_entity(raw, entity));
         }
         self.update_disguises_and_unmask(raw, &meta, clock);
+        self.handles.scrub_disguised_effect_casters(&mut out.units);
         self.handles.rename(clock, |visit| out.visit_ids(visit));
         self.handles
             .scrub_stale_projectile_sources(&mut out.projectiles);
@@ -826,16 +827,14 @@ impl SideProjector {
             visible_units: &self.curr_visible_units,
             visible_objects: &self.curr_order_objects,
             prev_visible_units: Some(&self.prev_visible_units),
-            prev_disguise_bodies: Some(&self.prev_disguise_bodies),
+            prev_disguise_bodies: Some(self.handles.prev_exposed_disguise_bodies()),
             raw_unit_meta: &self.curr_raw_units,
             prev_raw_units: Some(&self.prev_raw_units),
             projectiles: &last.projectiles,
             prev_projectiles: &self.prev_projectiles,
             scoreboard_units: &scoreboard_units,
-            disguise_bodies: &self.curr_disguise_bodies,
-            disguised_heroes: &self.curr_disguised_heroes,
-            exposed_disguise_bodies: Some(self.handles.exposed_disguise_bodies()),
-            prev_exposed_disguise_bodies: Some(self.handles.prev_exposed_disguise_bodies()),
+            disguise_bodies: self.handles.exposed_disguise_bodies(),
+            disguised_heroes: self.handles.exposed_disguised_heroes(),
             visible_mischief_units: &self.curr_visible_mischief_units,
             visible_disguise_illusions: &self.curr_visible_disguise_illusions,
             oracle: &oracle,

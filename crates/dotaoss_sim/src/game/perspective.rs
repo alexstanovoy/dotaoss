@@ -90,13 +90,13 @@ pub fn side_events_into(
     }
 }
 
-/// Clears physical handles on `EventKind::Died`, `EventKind::Paid`, and `EventKind::Proc`
-/// for any body in an opposing hero's standing disguise group (both the real hero and its
-/// disguising illusions), so neither kills, payouts, nor procs distinguish real vs illusion.
+/// Clears physical handles on combat, economy, proc, and relocation events for any body in an
+/// opposing hero's seen disguise group (both the real hero and its disguising illusions), without
+/// letting unseen fogged illusions alter what a side is told.
 fn mask_disguised_events(events: &mut Vec<EventKind>, handles: &Handles, team: Team) {
     events.retain_mut(|event| match event {
         EventKind::BossFell { killer, .. } => {
-            *killer = killer.filter(|&id| !handles.is_disguise_body(team, id));
+            *killer = killer.filter(|&id| !handles.is_exposed_disguise_body(team, id));
             true
         }
         EventKind::Died {
@@ -104,25 +104,25 @@ fn mask_disguised_events(events: &mut Vec<EventKind>, handles: &Handles, team: T
             credited_hero,
             ..
         } => {
-            if killer.is_some_and(|id| handles.is_disguise_body(team, id)) {
+            if killer.is_some_and(|id| handles.is_exposed_disguise_body(team, id)) {
                 *killer = None;
             }
             if credited_hero
                 .as_deref()
-                .is_some_and(|id| handles.is_disguised_from(team, *id))
+                .is_some_and(|id| handles.is_exposed_disguised_hero(team, *id))
             {
                 *credited_hero = None;
             }
             true
         }
         EventKind::Paid { from, .. } => {
-            if from.is_some_and(|id| handles.is_disguise_body(team, id)) {
+            if from.is_some_and(|id| handles.is_exposed_disguise_body(team, id)) {
                 *from = None;
             }
             true
         }
         EventKind::Landed { caster, .. } => {
-            if caster.is_some_and(|id| handles.is_disguise_body(team, id)) {
+            if caster.is_some_and(|id| handles.is_exposed_disguise_body(team, id)) {
                 *caster = None;
             }
             true
@@ -135,12 +135,38 @@ fn mask_disguised_events(events: &mut Vec<EventKind>, handles: &Handles, team: T
             }
             true
         }
+        EventKind::PositionDiscontinuity {
+            entity, from, to, ..
+        } => {
+            if handles.was_exposed_disguise_body(team, *entity)
+                || (!handles.is_own_unit(team, *entity) && !handles.was_visible(team, *entity))
+            {
+                *from = None;
+            }
+            if handles.is_exposed_disguise_body(team, *entity) {
+                *to = None;
+            }
+            from.is_some() || to.is_some()
+        }
         EventKind::Proc {
             carrier, target, ..
         } => {
-            let show_carrier = carrier.is_some_and(|id| !handles.is_disguise_body(team, id));
-            let show_target = target.is_some_and(|id| !handles.is_disguise_body(team, id));
+            let show_carrier =
+                carrier.is_some_and(|id| !handles.is_exposed_disguise_body(team, id));
+            let show_target = target.is_some_and(|id| !handles.is_exposed_disguise_body(team, id));
             dotaoss_core::visibility::redact_item_proc(carrier, target, show_carrier, show_target)
+        }
+        EventKind::TreeFelled { by, .. } => {
+            if by.is_some_and(|id| handles.is_exposed_disguise_body(team, id)) {
+                *by = None;
+            }
+            true
+        }
+        EventKind::LotusPlucked { unit, .. } | EventKind::GateWarped { unit, .. } => {
+            if unit.is_some_and(|id| handles.is_exposed_disguise_body(team, id)) {
+                *unit = None;
+            }
+            true
         }
         _ => true,
     });
@@ -163,7 +189,7 @@ fn disguise_level_ups_into(
             told.push(event);
             continue;
         };
-        if handles.is_mischief_from(team, unit) {
+        if handles.is_exposed_mischief(team, unit) {
             continue;
         }
         let start = told.len();
@@ -406,10 +432,10 @@ fn told_as(kind: &mut EventKind, event: &Event, mine: Team) -> bool {
                 |_| !matches!(event, Event::AttackLaunched { target_told_to, .. } if !target_told_to.tells(mine)),
             );
         }
-        // What it was dealt with would name what an unseen dealer carries.
+        // A visible hit or heal still discloses its inflictor even when the dealer is unseen.
         EventKind::Damaged {
             source,
-            inflictor,
+            inflictor: _,
             target: _,
             amount: _,
             kind: _,
@@ -418,14 +444,13 @@ fn told_as(kind: &mut EventKind, event: &Event, mine: Team) -> bool {
         }
         | EventKind::Healed {
             source,
-            inflictor,
+            inflictor: _,
             target: _,
             amount: _,
             mana: _,
         } => {
             if hide_dealer {
                 *source = None;
-                *inflictor = None;
             }
         }
         EventKind::Missed { source, target: _ } => {

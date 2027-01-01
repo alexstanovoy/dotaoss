@@ -483,6 +483,24 @@ impl SideHandles {
         }
     }
 
+    /// Scrubs `EffectView.caster` (in raw authoritative handles, before [`Self::rename`]) whenever
+    /// the caster belongs to an opposing disguise group this side has seen, or when an opposing
+    /// unit is its own effect source (so self-auras and self-buffs never distinguish a lone hero
+    /// from a lone illusion).
+    pub fn scrub_disguised_effect_casters(&self, units: &mut [dotaoss_proto::UnitView]) {
+        for unit in units {
+            let opposing_unit = unit.team != self.team;
+            for effect in &mut unit.effects {
+                if let Some(caster) = effect.caster
+                    && (self.is_exposed_disguise_body(caster)
+                        || (opposing_unit && caster == unit.id))
+                {
+                    effect.caster = None;
+                }
+            }
+        }
+    }
+
     /// Drop aliases for entities that are gone and have not been told for [`KEPT_TICKS`].
     pub fn sweep(&mut self, tick: u32, is_alive: impl Fn(EntityId) -> bool) {
         let behind = &mut self.behind;

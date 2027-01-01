@@ -33,23 +33,22 @@ impl World {
             .flatten();
         let cooldown = self.orders.get(entity).map_or(0, |orders| orders.cooldown);
         let own = viewer.is_none() || self.own_to(viewer, entity);
-        // A hero's wait is its own side's; a tower's is anyone's to see.
+        let player_controlled = kind == UnitKind::Hero || self.owner.contains(entity);
+        // A hero's wait is its own side's; a tower's is anyone's to see; other units do not wait.
         let draw_wait = match kind {
             UnitKind::Hero if own => Some(Ticks::new(cooldown)),
-            UnitKind::Hero => None,
             UnitKind::Tower => Some(Ticks::new(cooldown)),
-            _ => Some(Ticks::ZERO),
+            _ => None,
         };
         let returning =
             kind_def(kind).neutral && self.neutral_ai.get(entity).is_some_and(|ai| ai.going_home);
         // A hold is on the target: of one the view does not carry, nothing
-        // is told. The opposing side is told an enemy hero's target once the
-        // hero has begun to swing at it, as Dota's `GetAttackTarget` names it
-        // (a hero walking up to its target keeps that to itself), and no
-        // enemy/neutral windup swing.
+        // is told. The opposing side is told an enemy player-controlled unit's
+        // target once it has begun to swing at it, never while it walks up, and
+        // never an enemy/neutral windup swing.
         let carried_target = held.filter(|on| self.carried(viewer, *on));
         let engaged = carried_target.is_some_and(|on| self.engaged_on(entity, on));
-        let told = carried_target.filter(|_| own || kind != UnitKind::Hero || engaged);
+        let told = carried_target.filter(|_| own || !player_controlled || engaged);
         let target = told.map(wire_id);
         let held_for = target
             .map(|_| Ticks::new(lane.map_or(0, |ai| ai.keep_until.saturating_sub(self.tick))));

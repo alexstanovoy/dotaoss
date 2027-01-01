@@ -318,7 +318,9 @@ pub(super) struct RawUnitMeta {
     pub(super) team: Team,
     pub(super) kind: UnitKind,
     pub(super) pos: Vec2,
+    pub(super) owner: Option<SlotId>,
     pub(super) is_illusion: bool,
+    pub(super) hidden_body: bool,
     pub(super) ball_lightning: bool,
 }
 
@@ -485,7 +487,11 @@ pub(super) fn unit_visibility(
                 team: u.team,
                 kind: u.kind,
                 pos: u.pos,
+                owner: u.owner,
                 is_illusion,
+                hidden_body: (u.statuses.bits
+                    & (StatusFlags::HIDDEN_BODY | StatusFlags::OUT_OF_GAME))
+                    != 0,
                 ball_lightning: u.effects.iter().any(|e| e.id == EffectId::BALL_LIGHTNING),
             },
         );
@@ -503,16 +509,17 @@ pub(super) fn unit_visibility(
         if visible && let Some(slot) = image_slot {
             units.seats_with_images.insert(slot);
         }
-        // Standing disguises matter even when their bodies are in fog.
         if is_mischief_enemy(u, team, raw) {
-            units.disguise_bodies.insert(u.id);
             if visible {
+                units.disguise_bodies.insert(u.id);
                 units.visible_mischief_units.insert(u.id);
             }
             if let Some(&slot) = units.real_enemy_slots.get(&u.id) {
                 units.mischief_slots.insert(slot);
                 units.disguise_groups.entry(slot).or_default().insert(u.id);
-                units.disguised_heroes.insert(u.id);
+                if visible {
+                    units.disguised_heroes.insert(u.id);
+                }
             }
         } else if !units.real_enemy_slots.contains_key(&u.id)
             && u.effects.iter().any(|e| e.id == EffectId::ILLUSION)
@@ -521,14 +528,11 @@ pub(super) fn unit_visibility(
         {
             let group = units.disguise_groups.entry(slot).or_default();
             group.insert(u.id);
-            units.disguise_bodies.insert(u.id);
             if visible {
                 units.disguising_illusion_slots.insert(u.id, slot);
             }
             if let Some(real_id) = raw.player(slot).and_then(|p| p.unit) {
                 group.insert(real_id);
-                units.disguise_bodies.insert(real_id);
-                units.disguised_heroes.insert(real_id);
                 if visible {
                     units
                         .visible_disguise_illusions
@@ -536,6 +540,14 @@ pub(super) fn unit_visibility(
                         .or_default()
                         .push(u.id);
                 }
+            }
+        }
+    }
+    for (&slot, bodies) in &units.disguise_groups {
+        if units.seats_with_images.contains(&slot) {
+            units.disguise_bodies.extend(bodies.iter().copied());
+            if let Some(real_id) = raw.player(slot).and_then(|p| p.unit) {
+                units.disguised_heroes.insert(real_id);
             }
         }
     }
@@ -1035,10 +1047,9 @@ pub(super) fn project_view_inner_into(
         }
         for e in &mut u.effects {
             if let Some(c) = e.caster {
-                let keep = shown_unit(c)
-                    && (e.id != EffectId::NAGA_EELSKIN
-                        || raw_unit_meta.get(&c).is_some_and(|meta| meta.team == team));
-                if !keep {
+                let self_opposing = u.team != team && c == u.id;
+                let disguised_stateless = state.is_none() && disguise_bodies.contains(&c);
+                if !shown_unit(c) || self_opposing || disguised_stateless {
                     e.caster = None;
                 }
             }
@@ -1119,6 +1130,7 @@ pub(super) fn project_view_inner_into(
         };
         let (u_team, u_kind) = (user.team, user.kind);
         let own = u_team == team;
+        let player_controlled = u_kind == UnitKind::Hero || user.owner.is_some();
         let raw_target = entry.target;
         if raw_target.is_some_and(|t| !shown_unit(t)) {
             entry.chasing = false;
@@ -1126,11 +1138,14 @@ pub(super) fn project_view_inner_into(
         if !own {
             entry.swing = None;
         }
-        if !own && u_kind == UnitKind::Hero {
-            // Dota's `GetAttackTarget` names an enemy hero's target from its first swing, not while it walks up.
+        if !own && player_controlled {
+            // Opposing player-controlled units withhold their target until the first swing starts.
             if !entry.engaged {
                 entry.target = None;
             }
+            entry.draw_wait = None;
+        }
+        if !matches!(u_kind, UnitKind::Hero | UnitKind::Tower) {
             entry.draw_wait = None;
         }
         if entry
@@ -1388,8 +1403,6 @@ pub(super) fn project_view_inner_into(
             scoreboard_units: &scoreboard_units,
             disguise_bodies: &disguise_bodies,
             disguised_heroes: &disguised_heroes,
-            exposed_disguise_bodies: None,
-            prev_exposed_disguise_bodies: None,
             visible_mischief_units: &visible_mischief_units,
             visible_disguise_illusions: &visible_disguise_illusions,
             oracle: &oracle,
@@ -1431,8 +1444,6 @@ pub(super) struct EventProjectionCtx<'a> {
     pub(super) scoreboard_units: &'a BTreeMap<EntityId, Team>,
     pub(super) disguise_bodies: &'a BTreeSet<EntityId>,
     pub(super) disguised_heroes: &'a BTreeSet<EntityId>,
-    pub(super) exposed_disguise_bodies: Option<&'a BTreeSet<EntityId>>,
-    pub(super) prev_exposed_disguise_bodies: Option<&'a BTreeSet<EntityId>>,
     pub(super) visible_mischief_units: &'a BTreeSet<EntityId>,
     pub(super) visible_disguise_illusions: &'a BTreeMap<EntityId, Vec<EntityId>>,
     pub(super) oracle: &'a SightOracle<'a>,
@@ -1467,6 +1478,17 @@ impl EventProjectionCtx<'_> {
                     .is_some_and(|prev| prev.contains(&id)))
     }
 
+    fn was_visible_before_hiding(&self, id: EntityId) -> bool {
+        self.was_visible(id)
+            || (self
+                .raw_unit_meta
+                .get(&id)
+                .is_some_and(|meta| meta.hidden_body)
+                && self
+                    .prev_visible_units
+                    .is_some_and(|prev| prev.contains(&id)))
+    }
+
     fn was_identified(&self, id: EntityId) -> bool {
         self.was_visible(id)
             && !self.disguise_bodies.contains(&id)
@@ -1479,7 +1501,7 @@ impl EventProjectionCtx<'_> {
         knows_unit_event(
             self.team,
             self.raw_meta(id).map(|meta| meta.team),
-            self.was_visible(id),
+            self.was_visible_before_hiding(id),
         )
     }
 
@@ -1499,13 +1521,11 @@ impl EventProjectionCtx<'_> {
     }
 
     fn is_exposed_disguise_body(&self, id: EntityId) -> bool {
-        let current = self.exposed_disguise_bodies.unwrap_or(self.disguise_bodies);
-        let prev = self
-            .prev_exposed_disguise_bodies
-            .or(self.prev_disguise_bodies);
-        current.contains(&id)
+        self.disguise_bodies.contains(&id)
             || (!self.raw_unit_meta.contains_key(&id)
-                && prev.is_some_and(|hidden| hidden.contains(&id)))
+                && self
+                    .prev_disguise_bodies
+                    .is_some_and(|hidden| hidden.contains(&id)))
     }
 }
 
@@ -1639,26 +1659,22 @@ pub(super) fn project_events_inner(
             EventKind::Damaged {
                 source,
                 target,
-                inflictor,
                 ..
             }
             | EventKind::Healed {
                 source,
                 target,
-                inflictor,
                 ..
             } => {
                 if !ctx.knows_unit_event(*target) {
                     false
                 } else {
                     if source.is_some_and(|s| {
-                        !ctx.dead_seated_hero(s)
+                        (!ctx.dead_seated_hero(s)
                             && !ctx.was_visible(s)
-                            && !ctx.names_ball_lightning(s)
+                            && !ctx.names_ball_lightning(s))
+                            || ctx.is_exposed_disguise_body(s)
                     }) {
-                        *source = None;
-                        *inflictor = None;
-                    } else if source.is_some_and(|s| ctx.is_exposed_disguise_body(s)) {
                         *source = None;
                     }
                     true
@@ -1756,7 +1772,11 @@ pub(super) fn project_events_inner(
                 let own_cast = caster.is_some_and(|id| ctx.is_own_unit(id));
                 let visible = match unit_target {
                     Some(target) => ctx.knows_unit_event(target),
-                    None => ctx.sees_point(*at),
+                    None => {
+                        ctx.sees_point(*at)
+                            || (*inflictor == dotaoss_proto::Inflictor::Ability(AbilityId::FREEZING_FIELD)
+                                && caster.is_some_and(|c| ctx.visible_units.contains(&c)))
+                    }
                 };
                 let own_sees_landing = own_cast
                     && match ended.and_then(|(_, seen)| seen) {

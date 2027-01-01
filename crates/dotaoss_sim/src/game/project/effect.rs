@@ -187,10 +187,7 @@ impl World {
             },
             caster: held
                 .source
-                .filter(|&by| {
-                    self.carried(viewer, by)
-                        && (id != dotaoss_proto::EffectId::NAGA_EELSKIN || self.own_to(viewer, by))
-                })
+                .filter(|&by| self.carried(viewer, by))
                 .map(wire_id),
             inflictor: held
                 .inflictor
