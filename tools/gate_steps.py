@@ -119,8 +119,6 @@ WORKSHOP = Step("workshop-pin", "release", python("pins.py", "verify", "workshop
 WORKSHOP_PREFIX = Step("workshop-pin-prefix", "release", python("pins.py", "verify", "workshop", "--ticks", str(WORKSHOP_PREFIX_TICKS)), also_checked_by=(WORKSHOP.name,))
 # The whole matches of SOHAI against itself take most of an hour; a change of the rules shows in the first minutes of one.
 SOHAI_PREFIX = Step("sohai-pin-prefix", "release", python("pins.py", "verify", "sohai", "--ticks", str(SOHAI_PREFIX_TICKS)))
-# The steps of `pregate` that go by the rule of another: what calls for the short matches of a bench calls for its pinned one too.
-RULED_AS = {SOHAI_PREFIX.name: "bench-pins-lua"}
 
 
 def static_steps(plan: Plan) -> list[Step]:
@@ -324,9 +322,8 @@ def pregate_steps(plan: Plan, wasm: bool) -> list[Step]:
     for those that check a part of theirs, which pass under a name of their own."""
 
     def by_rule(step: Step) -> Step:
-        rule = RULED_AS.get(step.name, step.name)
-        why = plan.chosen.get(rule)
-        return replace(step, needed=why is not None or rule not in plan.skipped, reason=why or plan.skipped.get(rule, "it has no rule"))
+        why = plan.chosen.get(step.name)
+        return replace(step, needed=why is not None or step.name not in plan.skipped, reason=why or plan.skipped.get(step.name, "it has no rule"))
 
     def by_crate(name: str, lane: str, crates: tuple[str, ...], command: Callable[[tuple[str, ...]], list[str]], unneeded: str, *whole: str) -> Step:
         return Step(name, lane, command, bool(crates), unneeded, units=crates, also_checked_by=whole)

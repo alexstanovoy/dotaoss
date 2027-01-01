@@ -448,6 +448,7 @@ STEPS: dict[str, tuple[On, ...]] = {
     "bench-pins": (On(PINS), On(r"crates/dotaoss_(?:world/benches/.*|sim/src/bench_support\.rs)")),
     "bench-pins-lua": (On(PINS), On(r"crates/dotaoss_(?:lua/(?:benches|tests/support)|world/benches/support)/.*")),
     "workshop-pin-prefix": (On(PINS),),
+    "sohai-pin-prefix": (On(PINS), On(r"crates/dotaoss_(?:lua/(?:benches|tests/support)|world/benches/support)/.*")),
     "panic-audit": (On(r"crates/dotaoss_(?:proto|wire|delta_stream)/(?:src/.*|registry/.*|build\.rs|id_codegen\.rs|Cargo\.toml)", code), On(r"tools/panic_audit.*")),
     "kani-gate": (On(r"tools/kani.*"),),
     "panic-audit-clippy": (On(r"tools/panic_audit/.*"),),
@@ -548,6 +549,7 @@ TESTS = (
     # They read the live red ledger (and quirks table) when their tests run.
     On(r"tools/red_ledger\.tsv", code, "tools/test_gate_rules.py"),
     On(r"tools/(?:red_ledger|valve_quirks)\.tsv", code, "tools/test_red_ledger.py"),
+    On(r"tools/build_pgo\.sh", code, "tools/test_build_pgo.py"),
     # The importer pins the functions that read a value by a name they compute, and enforces shrink-only wiring across all imported tables.
     On(r"crates/dotaoss_(?:sim/src/game/systems/applied|core/src/(?:ability|hero_data|talent)|data/src/values)\.rs", code, "import_items bin:import_items wiring::"),
     On(TABLE_WIRING_INVENTORY, code, "import_items bin:import_items wiring::"),

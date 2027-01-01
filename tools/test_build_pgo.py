@@ -34,6 +34,8 @@ if name == "cargo":
             if option == "--bench":
                 print(json.dumps({"reason": "compiler-artifact", "target": {"name": value}, "executable": str(program)}, separators=(",", ":")))
                 print(f"   Compiling {value}", file=sys.stderr)
+    if os.environ.get("PGO_FAILS_AFTER") and os.environ["PGO_FAILS_AFTER"] in os.environ.get("RUSTFLAGS", ""):
+        sys.exit(f"{name}: failed after emitting bench artifact")
 elif name == "llvm-profdata":
     Path(arguments[2]).write_text("".join(sorted(Path(raw).read_text() for raw in arguments[3:])))
 elif os.environ.get("LLVM_PROFILE_FILE"):
@@ -122,6 +124,26 @@ class BuildPgo(unittest.TestCase):
                 self.pgo("build", "lua", status=1, PGO_FAILS=fails)
                 self.assertEqual(len(self.calls()), calls)
                 self.assertFalse((self.work / "lua/out/sohai_vs_sohai").exists())
+
+    def test_a_late_cargo_failure_after_emitting_the_bench_still_fails_the_build(self):
+        # First make a valid PGO build so stale out/dotaoss_lua exists.
+        self.pgo("build", "lua")
+        first_out = (self.work / "lua/out/dotaoss_lua").read_text()
+        # Late failure during PGO build must exit 1 and not announce a finished build.
+        out = self.pgo("build", "lua", status=1, PGO_FAILS_AFTER="-Cprofile-use=")
+        self.assertNotIn("built ", out)
+        self.assertEqual((self.work / "lua/out/dotaoss_lua").read_text(), first_out)
+        # Late failure during instrumented build must exit 1 before training runs.
+        out = self.pgo("build", "lua", status=1, PGO_FAILS_AFTER="-Cprofile-generate=")
+        self.assertNotIn("built ", out)
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_stale_sibling_symlinks_are_refreshed(self):
+        src = self.work / "lua/src"
+        src.mkdir(parents=True)
+        (src / "luagee").symlink_to(self.root / "nonexistent-luagee")
+        self.pgo("build", "lua")
+        self.assertEqual((src / "luagee").resolve(), self.root / "luagee")
 
     def test_a_training_leaves_out_the_profiles_of_the_one_before(self):
         for _ in range(2):

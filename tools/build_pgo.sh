@@ -8,7 +8,9 @@
 #     Map2 skirmish, the micro cases and the local match example. `verify` runs the determinism pins and the benchmark's digests.
 # lua: dotaoss_lua, which plays a pack of bot scripts, and the `sohai_vs_sohai` benchmark, in $PGO_WORK/lua. The instrumented
 #     benchmark plays the first 4,000 ticks of seed 2. `verify` plays the whole match of seed 1, which the profile has not seen,
-#     and holds it to its pin. Takes the scripts from DOTAOSS_SOHAI_DIR, else fetches them.
+#     and holds it to its pin. Takes the scripts from DOTAOSS_SOHAI_DIR, else fetches them. Because `dotaoss_lua` is built
+#     alongside the bench to share PGO symbols, `out/dotaoss_lua` carries the bench's dev-dependency features rather than the
+#     minimal standalone release feature set.
 #
 # The profiles are merged with llvm-profdata (rustup component add llvm-tools) and the build is made again with -Cprofile-use.
 # PGO changes only code layout and inlining; simulation results stay bit-identical.
@@ -46,7 +48,7 @@ bench_exe() {
     local name=$1 exe
     shift
     exe=$("${heavy[@]}" cargo "$@" --message-format=json-render-diagnostics |
-        sed -n "s/.*\"executable\":\"\([^\"]*\/$name-[0-9a-f]*\)\".*/\1/p" | tail -1)
+        sed -n "s/.*\"executable\":\"\([^\"]*\/$name-[0-9a-f]*\)\".*/\1/p" | tail -1) || return
     realpath "$exe"
 }
 
@@ -66,8 +68,9 @@ check_out() {
     if [ -e "$src/.git" ]; then git -C "$src" checkout --quiet --force --detach "$commit"
     else git -C "$repo" worktree add --detach "$src" "$commit" >/dev/null; fi
     for sibling in dotadem heatel luagee; do
-        if [ -d "$repo/../$sibling" ] && [ ! -e "$work/src/$sibling" ]; then
-            ln -s "$(realpath "$repo/../$sibling")" "$work/src/$sibling"
+        local link=$work/src/$sibling
+        if [ -d "$repo/../$sibling" ] && { [ -L "$link" ] || [ ! -e "$link" ]; }; then
+            ln -sfn "$(realpath "$repo/../$sibling")" "$link"
         fi
     done
     cd "$src"
