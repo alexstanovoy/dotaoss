@@ -5,8 +5,8 @@ use std::io::{Read, Seek};
 
 use super::reader::{first_tick_of, newest_tick_of, read_at};
 use super::{
-    CHUNK_HEADER_BYTES, CHUNK_MAGIC, ChunkEntry, MAX_CHUNK_BYTES, MAX_CHUNKS, MAX_TRAILER_BYTES,
-    TRAILER_TAIL_BYTES, index, read_chunk_header,
+    CHUNK_HEADER_BYTES, CHUNK_MAGIC, ChunkEntry, INDEX_MAGIC, MAX_CHUNK_BYTES, MAX_CHUNKS,
+    MAX_TRAILER_BYTES, TRAILER_TAIL_BYTES, index, read_chunk_header,
 };
 use crate::StreamError;
 use crate::frame::FrameLimits;
@@ -134,6 +134,9 @@ fn find_chunks<R: Read + Seek>(source: &mut R, start: u64, end: u64) -> Result<F
         let last = chunks.last().map(|last| last.entry);
         let before = last.map_or(0, |last| last.first_tick);
         if known_bytes(front) < ENOUGH_KNOWN_BYTES {
+            if is_cut_end(&mut search, offset, &chunks, before)? {
+                break;
+            }
             // Nothing starts here, so this is not the end of the chunk before. The next one may even start in front of it.
             let from = last.map_or(offset, |last| last.offset);
             let Some(next) = search.next_chunk(from.saturating_add(1), before)? else {
@@ -316,6 +319,103 @@ fn in_order(found: &[Chunk]) -> Vec<ChunkEntry> {
         }
     }
     chunks
+}
+
+/// Whether bytes at `offset` behind the last whole chunk are a cut next-chunk header or a cut index/trailer.
+/// Checking this before scanning backwards avoids matching chunk-like bytes inside the last whole chunk's payload,
+/// and streaming entry-by-entry stops at the first differing byte without allocating the whole table.
+fn is_cut_end<R: Read + Seek>(
+    search: &mut Search<'_, R>,
+    offset: u64,
+    chunks: &[Chunk],
+    before: u32,
+) -> Result<bool, StreamError> {
+    let left = usize::try_from(search.end.saturating_sub(offset)).unwrap_or(usize::MAX);
+    if left < CHUNK_HEADER_BYTES && is_start(search.bytes(offset, left)?) {
+        return Ok(true);
+    }
+    if chunks.is_empty() {
+        return Ok(false);
+    }
+    let index_tail_bytes = 4usize.saturating_add(INDEX_MAGIC.len());
+    let max_tail = index::NUMBER_BYTES
+        .saturating_add(index_tail_bytes)
+        .saturating_add(MAX_TRAILER_BYTES)
+        .saturating_add(TRAILER_TAIL_BYTES);
+    let max_entries =
+        index::NUMBER_BYTES.saturating_mul(chunks.len().saturating_mul(2).saturating_add(1));
+    if left > max_entries.saturating_add(max_tail) {
+        return Ok(false);
+    }
+    let mut at = offset;
+    let mut encoded = Vec::with_capacity(index::NUMBER_BYTES.saturating_mul(2));
+    crate::varint::write_u64(&mut encoded, chunks.len() as u64);
+    let Some(matched) = match_prefix(search, &mut at, &encoded)? else {
+        return Ok(true);
+    };
+    if !matched {
+        return Ok(false);
+    }
+    let mut prev = 0u32;
+    for chunk in chunks {
+        encoded.clear();
+        let entry = chunk.entry;
+        crate::varint::write_u32(&mut encoded, entry.first_tick.saturating_sub(prev));
+        crate::varint::write_u32(&mut encoded, entry.bytes);
+        prev = entry.first_tick;
+        let Some(matched) = match_prefix(search, &mut at, &encoded)? else {
+            return Ok(true);
+        };
+        if !matched {
+            return Ok(false);
+        }
+    }
+    let rest_len = usize::try_from(search.end.saturating_sub(at)).unwrap_or(usize::MAX);
+    let want = rest_len.min(index::NUMBER_BYTES.saturating_add(index_tail_bytes));
+    let rest = search.bytes(at, want)?.to_vec();
+    let mut reader = crate::varint::Reader::new(&rest);
+    let Ok(last_tick) = reader.u32() else {
+        return Ok(rest.len() < index::NUMBER_BYTES && rest.iter().all(|byte| byte & 0x80 != 0));
+    };
+    if last_tick < before {
+        return Ok(false);
+    }
+    let after = reader.rest();
+    let prefix_len = usize::try_from(at.saturating_sub(offset)).unwrap_or(usize::MAX);
+    let body_len = prefix_len.saturating_add(rest.len().saturating_sub(after.len()));
+    let Ok(length) = u32::try_from(body_len) else {
+        return Ok(false);
+    };
+    let mut tail = Vec::with_capacity(index_tail_bytes);
+    tail.extend_from_slice(&length.to_le_bytes());
+    tail.extend_from_slice(&INDEX_MAGIC);
+    if after.len() < tail.len() {
+        return Ok(tail.starts_with(after));
+    }
+    let trailer = left.saturating_sub(body_len.saturating_add(tail.len()));
+    Ok(after.starts_with(&tail) && trailer < MAX_TRAILER_BYTES.saturating_add(TRAILER_TAIL_BYTES))
+}
+
+/// Compares `expected` against the bytes at `*at`, advancing `*at` on a full match.
+/// Returns `Ok(None)` when EOF ends mid-prefix with all remaining bytes matching.
+fn match_prefix<R: Read + Seek>(
+    search: &mut Search<'_, R>,
+    at: &mut u64,
+    expected: &[u8],
+) -> Result<Option<bool>, StreamError> {
+    let found = search.bytes(*at, expected.len())?;
+    if found.len() < expected.len() {
+        return Ok(if expected.starts_with(found) {
+            None
+        } else {
+            Some(false)
+        });
+    }
+    if found != expected {
+        return Ok(Some(false));
+    }
+    *at = at.saturating_add(expected.len() as u64);
+    Ok(Some(true))
 }
 
 /// Whether a writer that was stopped leaves this behind its last whole chunk: the start of the header of the next one, or that of

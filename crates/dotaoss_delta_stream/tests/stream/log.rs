@@ -596,7 +596,10 @@ fn a_log_that_was_never_finished_and_ends_in_damage_is_read_up_to_it() {
             assert!(states.len() >= 200);
             match end {
                 // Random bytes can look like the start of a large block.
-                Ok(()) => assert_eq!(damage, Random(1).bytes(300)),
+                Ok(()) => {
+                    assert_eq!(damage, Random(1).bytes(300));
+                    assert_eq!(states.len(), 230);
+                }
                 Err(error) => assert!(
                     matches!(error.place, Place::Chunk { chunk: 2, .. }),
                     "{error}"

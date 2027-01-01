@@ -153,8 +153,9 @@ impl Unpacker {
                 .reset(bytes)
                 .map_err(|_| StreamError::Unpacking)?,
             Part::Block => {
-                let size = self.take_block(bytes)?;
-                room.0 = room.0.saturating_sub(size);
+                let size = self.take_block(bytes);
+                room.0 = room.0.saturating_sub(size.unwrap_or(MAX_BLOCK_BYTES));
+                size?;
             }
             Part::End => return Err(StreamError::Trailing),
         }

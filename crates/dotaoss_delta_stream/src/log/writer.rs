@@ -190,6 +190,9 @@ impl<C: Codec, W: Write> LogWriter<C, W> {
     }
 
     /// Writes something beside the states. `tick` must not be before what was written last.
+    ///
+    /// Uncompressed bytes from an untrusted peer must not be stored verbatim: when recovering an unfinished log without an index,
+    /// incompressible payloads can mimic a chunk header.
     pub fn sideband(&mut self, tick: u32, tag: u16, bytes: &[u8]) -> Result<Written, StreamError> {
         self.check_output()?;
         if self.full {

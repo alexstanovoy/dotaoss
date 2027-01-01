@@ -89,7 +89,7 @@ pub struct LogReader<C: Codec, R> {
 impl<C: Codec, R: Read + Seek> LogReader<C, R> {
     /// Opens a log. One that was never finished has no index: then its chunks are found by their headers. What lacks at its end is no
     /// error there, but damage in front of that is one, which [`Self::poll`] tells when it comes to it: it costs the chunk that it is
-    /// in and no other.
+    /// in and almost never another.
     pub fn open(codec: C, mut source: R, limits: FrameLimits) -> Result<Self, LogError> {
         let ends = LogEnds::read(&mut source)?;
         let index = read_index(&mut source, &ends).map_err(at(Place::Index))?;

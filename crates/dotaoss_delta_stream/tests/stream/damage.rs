@@ -572,3 +572,73 @@ fn whole_chunks_without_a_record_are_damage_and_none_is_taken_away() {
         assert_eq!((ticks.len(), errors), (9_000, vec![]), "{cut} bytes");
     }
 }
+
+/// Counts read calls of a source.
+struct CountingCalls<'a> {
+    bytes: Cursor<&'a [u8]>,
+    calls: &'a Cell<usize>,
+}
+
+impl Read for CountingCalls<'_> {
+    fn read(&mut self, room: &mut [u8]) -> io::Result<usize> {
+        self.calls.set(self.calls.get() + 1);
+        self.bytes.read(room)
+    }
+}
+
+impl Seek for CountingCalls<'_> {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        self.bytes.seek(to)
+    }
+}
+
+/// A block that is refused by the decoder still costs work, so it must count against the recovery budget.
+#[test]
+fn refused_blocks_count_against_the_recovery_budget() {
+    let header = b"DSTREAM1\x01\0\0\0\0\0\0\0";
+    // A 9-byte compressed block that declares many sequences and fails decoding.
+    let refused_body = [0u8, 255, 0xFF, 0xFF, 0x54, 0, 0, 0, 1];
+    let block_header = (((refused_body.len() as u32) << 3) | (2 << 1) | 1).to_le_bytes();
+    let mut log = header.to_vec();
+    for nth in 0..MAX_CHUNKS as u32 {
+        let tick = nth + (nth % 2);
+        log.extend(b"DSCH");
+        log.extend(tick.to_le_bytes());
+        log.extend([0; 4]);
+        log.extend([0x28, 0xB5, 0x2F, 0xFD, 0, 7 << 3]);
+        log.extend(&block_header[..3]);
+        log.extend(refused_body);
+    }
+    let calls = Cell::new(0);
+    let source = CountingCalls {
+        bytes: Cursor::new(&log),
+        calls: &calls,
+    };
+    let reader = LogReader::open(WorldCodec, source, FrameLimits::default()).expect("opens");
+    assert_eq!(reader.chunks().len(), MAX_CHUNKS);
+    // Sequential scan (~60 reads) plus at most one chunk's budget (~128 refused blocks).
+    assert!(calls.get() < 1_000, "{} read calls", calls.get());
+}
+
+/// When writing stopped inside the index, every chunk before it is whole and must not be searched for planted headers.
+#[test]
+fn a_log_cut_in_its_index_does_not_search_inside_its_last_chunk() {
+    let fake = single(950..960);
+    let (fake_body, fake_chunks) = without_index(&fake);
+    let planted = &fake_body[fake_chunks[0].offset as usize..];
+    let mut random = Random(11);
+    let blob = [random.bytes(40_000), planted.to_vec(), random.bytes(40_000)].concat();
+    let mut log = writer(LogConfig::default());
+    for tick in 0..1_500u32 {
+        let wrote = log.push(tick, world(tick)).unwrap();
+        if wrote == dotaoss_delta_stream::Written::StartsChunk {
+            record(log.sideband(tick, 1, &blob));
+        }
+    }
+    let whole = log.finish(None).unwrap().output;
+    for cut in [1usize, 5, 9, 12] {
+        let (ticks, errors) = read_past_damage(&whole[..whole.len() - cut]);
+        assert_eq!(ticks.len(), 1_500, "cut -{cut}");
+        assert!(errors.is_empty(), "cut -{cut}: {errors:?}");
+    }
+}
