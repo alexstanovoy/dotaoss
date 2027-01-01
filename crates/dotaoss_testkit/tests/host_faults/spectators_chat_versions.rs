@@ -917,6 +917,43 @@ fn a_camera_report_is_neither_recorded_nor_told_to_anybody() {
 }
 
 #[test]
+fn a_recording_holds_orders_only_for_the_ticks_that_took_one() {
+    let mut options = make_lockstep(opts(316));
+    options.empty_after = Some(Duration::ZERO);
+    let mut host = MemoryHost::new_recorded(options).expect("recorded host");
+    let (radiant, slot, _) = join_bot(&mut host, "r", None, HeroId::SHADOW_FIEND, true);
+    let (dire, _, _) = join_bot(&mut host, "d", None, HeroId::SHADOW_FIEND, true);
+    let _ = start_lockstep_match(&mut host, &[radiant, dire]);
+    for tick in 1..=5 {
+        if tick == 3 {
+            send_msg(
+                &mut host,
+                radiant,
+                &move_order_seen(1, 9000, 9000, Some(tick)),
+            );
+        }
+        step_lockstep(&mut host, &[radiant, dire], tick);
+    }
+    host.rst(radiant);
+    host.rst(dire);
+    assert!(host.advance(Duration::ZERO).expect("end").is_some());
+
+    let (mut ordered, mut shown) = (Vec::new(), Vec::new());
+    for record in decode_replay_records(&host.take_replay().expect("replay buffers").replay) {
+        match record {
+            ReplayRecord::Orders { tick, orders } => {
+                let slots: Vec<_> = orders.iter().map(|order| order.slot).collect();
+                ordered.push((tick.index(), slots));
+            }
+            ReplayRecord::Msg(ServerMsg::Spectate(record)) => shown.push(record.tick.index()),
+            _ => {}
+        }
+    }
+    assert_eq!(ordered, [(4, vec![slot])], "one record for the one order");
+    assert_eq!(shown, [1, 2, 3, 4, 5, 6], "every tick keeps its snapshot");
+}
+
+#[test]
 fn debug_pause_match_action_is_bot_only_and_ignored_for_players() {
     // Seat 0 joins as Role::Player, seat 1 joins as Role::Bot.
     let mut host = MemoryHost::new(make_lockstep(opts(315))).expect("host");

@@ -2946,11 +2946,11 @@ impl Server {
         }
         self.world_tick.store(after, Ordering::Relaxed);
         self.refuse(after, game.last_refused(), inbox);
-        let taken = game.last_taken_orders().to_vec();
-        if after != before || !taken.is_empty() {
+        let taken = game.last_taken_orders();
+        if !taken.is_empty() {
             replay.record(&ReplayRecord::Orders {
                 tick: Tick::new(after),
-                orders: taken,
+                orders: taken.to_vec(),
             });
         }
         if after != before {
