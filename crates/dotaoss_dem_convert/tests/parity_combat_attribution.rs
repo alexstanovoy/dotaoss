@@ -5,8 +5,10 @@
 mod parity_support;
 
 use dotadem::Handle;
-use dotadem::kinds::{combat_log, dota_user_messages, overhead_alerts};
-use dotaoss_proto::{EventKind, ReplayRecord, ServerMsg, SlotId, Team, WorldView};
+use dotadem::kinds::{chat_events, combat_log, dota_user_messages, overhead_alerts};
+use dotaoss_proto::{
+    EventKind, GoldWhy, Payment, ReplayRecord, ServerMsg, SlotId, Team, WorldView,
+};
 use parity_support::*;
 
 fn events(replay: &DecodedReplay) -> impl Iterator<Item = &EventKind> {
@@ -413,4 +415,57 @@ fn the_first_postgame_packet_keeps_final_entity_changes_without_events() {
     assert!(
         matches!(replay.records.last(), Some(ReplayRecord::Msg(ServerMsg::MatchOver { winner: Team::Radiant, stats })) if stats.duration.count() == final_view.tick.index())
     );
+}
+
+#[test]
+fn a_creep_last_hit_credits_the_hero_announced_in_chat() {
+    let mut demo = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
+    let creep = NpcSpec::new(25, CLS_CREEP_LANE, TEAM_DIRE, (100.0, 0.0));
+    demo.npcs.push(creep);
+    let antimage = demo.add_combat_log_name("npc_dota_hero_antimage");
+    let lina = demo.add_combat_log_name("npc_dota_hero_lina");
+    let melee = demo.add_combat_log_name("npc_dota_creep_badguys_melee");
+    let death = pb_msg(&attack_log(combat_log::DEATH, melee, antimage, TEAM_DIRE));
+    let bounty = pb_msg(&[
+        pb_i32(1, combat_log::GOLD),
+        pb_varint(2, u64::from(lina)),
+        pb_varint(13, 160),
+        pb_varint(23, 12),
+    ]);
+    let chat = pb_msg(&[
+        pb_i32(1, chat_events::HERO_KILL),
+        pb_sint32(3, 0),
+        pb_sint32(4, 1),
+    ]);
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3002,
+        ops: vec![death_update(10, false)],
+        msgs: vec![
+            (DOTA_UM_CHAT_EVENT, chat),
+            (DOTA_UM_COMBAT_LOG_DATA_HLTV, death),
+            (DOTA_UM_COMBAT_LOG_DATA_HLTV, bounty),
+        ],
+    });
+    let replay = convert_and_validate(demo.build());
+
+    assert!(events(&replay).any(|event| matches!(
+        event,
+        EventKind::Died {
+            unit,
+            killer: None,
+            credited_hero: Some(credit),
+            ..
+        } if unit.index() == 10 && credit.index() == 11
+    )));
+    assert!(events(&replay).any(|event| matches!(
+        event,
+        EventKind::Paid {
+            payment: Payment::Gold {
+                amount: 160,
+                why: GoldWhy::KillBounty,
+                ..
+            },
+            ..
+        }
+    )));
 }

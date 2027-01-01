@@ -340,6 +340,8 @@ pub(crate) struct EventContext<'a> {
     pub tormentor_entity: Option<EntityId>,
     pub vanished_runes: &'a [(RuneKind, Vec2)],
     pub slot_from_player_id: SlotLookupFn<'a>,
+    /// Seats whose hero this batch announces as killed, each with the hero the game credits.
+    pub kill_credits: &'a [(SlotId, EntityId)],
     /// Every unit a line may name, to give a healer or a recipient its own entity.
     pub units: &'a CombatUnits,
 }
@@ -1519,7 +1521,7 @@ fn project_combat_log_entry_inner(
                 .unwrap_or(Team::Neutral);
 
             // Real hero death -> `EventKind::Died` (triggers `MetaRecord::Kill`).
-            if let Some((_, victim_eid, victim_team)) = target_hero {
+            if let Some((victim_slot, victim_eid, victim_team)) = target_hero {
                 // Skip Aegis / Wraith King reincarnation triggers — not a real hero death.
                 if entry.will_reincarnate.unwrap_or(false) {
                     return;
@@ -1540,8 +1542,16 @@ fn project_combat_log_entry_inner(
                         assists |= 1u16 << s.index();
                     }
                 }
+                // A last hit by a creep or a tower is credited as the game announces it.
                 let credited_hero = if !denied {
-                    attacker_hero.map(|(_, hero, _)| Box::new(hero))
+                    let announced = || {
+                        let mut credits = ctx.kill_credits.iter();
+                        credits.find(|(victim, _)| *victim == victim_slot)
+                    };
+                    attacker_hero
+                        .map(|(_, hero, _)| hero)
+                        .or_else(|| announced().map(|&(_, hero)| hero))
+                        .map(Box::new)
                 } else {
                     None
                 };
@@ -1854,6 +1864,7 @@ mod tests {
             tormentor_entity: None,
             vanished_runes: &[],
             slot_from_player_id: &slot_lookup,
+            kill_credits: &[],
             units: &CombatUnits::default(),
         };
 
@@ -1920,6 +1931,7 @@ mod tests {
             tormentor_entity: None,
             vanished_runes: &[],
             slot_from_player_id: &slot_lookup,
+            kill_credits: &[],
             units: &CombatUnits::default(),
         };
 
@@ -1963,6 +1975,69 @@ mod tests {
     }
 
     #[test]
+    fn a_kill_whose_last_hit_was_a_creeps_is_credited_to_the_hero_the_game_announces() {
+        let tables = test_tables_with_names(&[
+            "npc_dota_hero_meepo",
+            "npc_dota_hero_puck",
+            "npc_dota_creep_badguys_melee",
+        ]);
+        let puck = EntityId::new(20, 1);
+        let hero_lookup = |key: &str| match key {
+            "npc_dota_hero_meepo" => Some((SlotId::of::<0>(), EntityId::new(10, 1), Team::Radiant)),
+            "npc_dota_hero_puck" => Some((SlotId::of::<5>(), puck, Team::Dire)),
+            _ => None,
+        };
+        let ctx = EventContext {
+            hero_slot_by_key: &hero_lookup,
+            summon_owner_by_name: &|_, _| None,
+            structure_by_name_team: &|_, _| None,
+            roshan_entity: None,
+            tormentor_entity: None,
+            vanished_runes: &[],
+            slot_from_player_id: &|_| None,
+            kill_credits: &[(SlotId::of::<0>(), puck)],
+            units: &CombatUnits::default(),
+        };
+        let mut death = CombatLogEntry::decode(&[]).expect("empty entry");
+        death.kind = Some(combat_log::DEATH.into());
+        death.attacker_name = Some(2);
+        death.attacker_team = Some(3);
+        death.target_name = Some(0);
+        death.target_team = Some(2);
+        let mut bounty = CombatLogEntry::decode(&[]).expect("empty entry");
+        bounty.kind = Some(combat_log::GOLD.into());
+        bounty.target_name = Some(1);
+        bounty.value = Some(160);
+        bounty.gold_reason = Some(12);
+
+        let mut out = Vec::new();
+        project_combat_log_batch(
+            &[death, bounty],
+            &CombatLogNames::new(&tables),
+            &ctx,
+            &mut out,
+        );
+        assert!(
+            matches!(&out[0], EventKind::Died { killer: None, credited_hero: Some(hero), .. } if **hero == puck),
+            "{out:?}"
+        );
+        assert!(
+            matches!(
+                out[1],
+                EventKind::Paid {
+                    payment: Payment::Gold {
+                        amount: 160,
+                        why: GoldWhy::KillBounty,
+                        ..
+                    },
+                    ..
+                }
+            ),
+            "{out:?}"
+        );
+    }
+
+    #[test]
     fn what_a_player_bought_is_told_and_what_its_parts_built_is_not() {
         let tables = test_tables_with_names(&[
             "npc_dota_hero_puck",
@@ -1982,6 +2057,7 @@ mod tests {
             tormentor_entity: None,
             vanished_runes: &[],
             slot_from_player_id: &|_| None,
+            kill_credits: &[],
             units: &CombatUnits::default(),
         };
         let bought = |item_name: u32| {
@@ -2037,6 +2113,7 @@ mod tests {
             tormentor_entity: None,
             vanished_runes: &[],
             slot_from_player_id: &slot_lookup,
+            kill_credits: &[],
             units: &units,
         };
 
@@ -2131,6 +2208,7 @@ mod tests {
             tormentor_entity: None,
             vanished_runes: &[],
             slot_from_player_id: &|_| None,
+            kill_credits: &[],
             units: &CombatUnits::default(),
         };
 
@@ -2228,6 +2306,7 @@ mod tests {
             tormentor_entity: None,
             vanished_runes: &[],
             slot_from_player_id: &|_| None,
+            kill_credits: &[],
             units: &units,
         };
 
@@ -2329,6 +2408,7 @@ mod tests {
             tormentor_entity: None,
             vanished_runes: &[],
             slot_from_player_id: &|pid| u8::try_from(pid).ok().and_then(SlotId::new),
+            kill_credits: &[],
             units,
         };
         let mut out = Vec::new();
@@ -2543,6 +2623,7 @@ mod tests {
             tormentor_entity: None,
             vanished_runes: &[],
             slot_from_player_id: &|pid| u8::try_from(pid).ok().and_then(SlotId::new),
+            kill_credits: &[],
             units: &CombatUnits::default(),
         };
         // At t = 1176.867: Dire sven (4) kills Radiant puck's (1) Tempest Double -> 220 GOLD(12)
@@ -2606,6 +2687,7 @@ mod tests {
             tormentor_entity: None,
             vanished_runes: &[],
             slot_from_player_id: &slot_lookup,
+            kill_credits: &[],
             units: &CombatUnits::default(),
         };
 
@@ -2681,6 +2763,7 @@ mod tests {
             tormentor_entity: None,
             vanished_runes: &[],
             slot_from_player_id: &slot_lookup,
+            kill_credits: &[],
             units: &CombatUnits::default(),
         };
 
@@ -2784,6 +2867,7 @@ mod tests {
             tormentor_entity: None,
             vanished_runes: &[],
             slot_from_player_id: &|_| None,
+            kill_credits: &[],
             units,
         };
         let mut out = Vec::new();

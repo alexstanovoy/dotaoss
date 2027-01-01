@@ -4202,6 +4202,14 @@ impl Converter {
             .filter(|r| !self.prev_rune_ids.contains(&r.id))
             .map(|r| (r.kind, r.pos))
             .collect();
+        let kill_credits: Vec<(SlotId, EntityId)> = self
+            .source_events
+            .hero_kills()
+            .filter_map(|(victim, credited)| {
+                let credited = self.hero_entity_id.get(&slot_from_player_id(credited)?)?;
+                Some((slot_from_player_id(victim)?, *credited))
+            })
+            .collect();
         let ctx = EventContext {
             hero_slot_by_key: &hero_slot_by_key,
             summon_owner_by_name: &summon_owner_by_name,
@@ -4210,6 +4218,7 @@ impl Converter {
             tormentor_entity: self.tormentor_entity,
             vanished_runes: &vanished_runes,
             slot_from_player_id: &slot_from_player_id,
+            kill_credits: &kill_credits,
             units: &self.combat_units,
         };
         project_combat_log_batch(entries, names, &ctx, events)

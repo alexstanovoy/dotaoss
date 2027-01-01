@@ -8,6 +8,10 @@ use dotadem::message::dota::{ChatEvent, ChatEventType, OverheadEvent, TrackingPr
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Announcement {
+    HeroKilled {
+        victim: i32,
+        credited: i32,
+    },
     RuneDenied {
         player: i32,
         kind: RuneKind,
@@ -33,6 +37,10 @@ impl Announcement {
                 .filter(|&side| side != Team::Neutral)
         };
         Some(match chat.event_type? {
+            ChatEventType::HERO_KILL => Self::HeroKilled {
+                victim: player?,
+                credited: chat.playerid_2.filter(|&pid| pid >= 0)?,
+            },
             ChatEventType::RUNE_DENY => Self::RuneDenied {
                 player: player?,
                 kind: rune_from_dota(i32::try_from(chat.value?).ok()?)?,
@@ -175,6 +183,16 @@ impl SourceEvents {
         {
             self.announcements.push(fact);
         }
+    }
+
+    /// The players whose heroes this batch announces as killed, each with the player who is credited.
+    pub(super) fn hero_kills(&self) -> impl Iterator<Item = (i32, i32)> + '_ {
+        self.announcements
+            .iter()
+            .filter_map(|notice| match *notice {
+                Announcement::HeroKilled { victim, credited } => Some((victim, credited)),
+                _ => None,
+            })
     }
 
     pub(super) fn attack(&mut self, message: &TrackingProjectile<'_>) {
@@ -395,6 +413,8 @@ impl Converter {
                         state.wisdom[usize::from(p.slot.index())].chat = Some((vt, xp));
                     }
                 }
+                // Read by `project_combat_entries`, with the deaths it belongs to.
+                Announcement::HeroKilled { .. } => {}
                 Announcement::RoshanKilled(side) => state.roshan_killer = side,
                 Announcement::RoshanRoar(team) if state.roshan_killer == Some(team) => {
                     events.push(EventKind::BossRoared {
