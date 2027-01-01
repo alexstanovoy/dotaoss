@@ -894,14 +894,16 @@ fn sniper_assassinate_rank_sweep_mana_cd_windup_mark_and_damage() {
         s.advance(100.ms());
 
         let mark = s.checkpoint();
-        s.hero(hero)
-            .cast_on(Ab::ASSASSINATE, foe)
-            .until_effect(foe, Ef::ASSASSINATE_TARGET);
-        // Mid-windup (at 1.0s < 2.0s cast point): still marked, CD not started yet.
+        s.hero(hero).cast_on(Ab::ASSASSINATE, foe);
+        s.wait_until(2.s(), "Sniper sees Assassinate mark on foe", |s| {
+            s.seen_hero(hero, foe).has_effect(Ef::ASSASSINATE_TARGET)
+        });
+        // Victim's own side must not see the caster-side Assassinate mark.
+        assert!(!s.view(foe).has_effect(Ef::ASSASSINATE_TARGET));
+        // Mid-windup (at 1.0s < 2.0s cast point): still marked for Sniper, CD not started yet.
         s.advance(1.0.s());
-        s.observe(foe)
-            .has_effect(Ef::ASSASSINATE_TARGET)
-            .assert_true();
+        assert!(s.seen_hero(hero, foe).has_effect(Ef::ASSASSINATE_TARGET));
+        assert!(!s.view(foe).has_effect(Ef::ASSASSINATE_TARGET));
         s.observe(hero)
             .ability(Ab::ASSASSINATE)
             .cooldown
@@ -920,9 +922,7 @@ fn sniper_assassinate_rank_sweep_mana_cd_windup_mark_and_damage() {
                 &format!("Assassinate R{rank} CD"),
                 (cd_s.s() - 0.8.s())..=cd_s.s(),
             ));
-        s.observe(foe)
-            .has_effect(Ef::ASSASSINATE_TARGET)
-            .assert_false();
+        assert!(!s.seen_hero(hero, foe).has_effect(Ef::ASSASSINATE_TARGET));
 
         // Magical (mag_raw * 0.715) + physical (~88..98).
         let mag_post = mag_raw * 715 / 1000;
@@ -1054,15 +1054,19 @@ fn sniper_assassinate_linkens_lotus_disjoint_and_windup_interrupt() {
     ]);
 
     // 1. Stun Sniper during 2.0s windup -> cancels cast and clears ASSASSINATE_TARGET mark.
-    s.hero(hero)
-        .cast_on(Ab::ASSASSINATE, foe_lotus)
-        .until_effect(foe_lotus, Ef::ASSASSINATE_TARGET);
+    s.hero(hero).cast_on(Ab::ASSASSINATE, foe_lotus);
+    s.wait_until(2.s(), "Sniper sees Assassinate mark on foe_lotus", |s| {
+        s.seen_hero(hero, foe_lotus)
+            .has_effect(Ef::ASSASSINATE_TARGET)
+    });
+    assert!(!s.view(foe_lotus).has_effect(Ef::ASSASSINATE_TARGET));
     s.advance(100.ms());
     s.hero(hero).stun_self(0.5.s());
     s.advance(200.ms());
-    s.observe(foe_lotus)
-        .has_effect(Ef::ASSASSINATE_TARGET)
-        .assert_false();
+    assert!(
+        !s.seen_hero(hero, foe_lotus)
+            .has_effect(Ef::ASSASSINATE_TARGET)
+    );
     s.wait_status_end(hero, Sf::STUNNED);
     s.hero(hero).stop();
     s.advance(100.ms());
@@ -1137,14 +1141,14 @@ fn sniper_assassinate_bkb_and_caster_death_during_windup() {
     s.hero(hero).refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
     let m_die = s.checkpoint();
-    s.hero(hero)
-        .cast_on(Ab::ASSASSINATE, foe)
-        .until_effect(foe, Ef::ASSASSINATE_TARGET);
+    s.hero(hero).cast_on(Ab::ASSASSINATE, foe);
+    s.wait_until(2.s(), "Sniper sees Assassinate mark on foe", |s| {
+        s.seen_hero(hero, foe).has_effect(Ef::ASSASSINATE_TARGET)
+    });
+    assert!(!s.view(foe).has_effect(Ef::ASSASSINATE_TARGET));
     s.hero(hero).suicide();
     s.advance(0.5.s());
-    s.observe(foe)
-        .has_effect(Ef::ASSASSINATE_TARGET)
-        .assert_false();
+    assert!(!s.seen_hero(hero, foe).has_effect(Ef::ASSASSINATE_TARGET));
     s.observe_damage_since(m_die, foe).assert_eq(0);
     s.observe(hero)
         .ability(Ab::ASSASSINATE)

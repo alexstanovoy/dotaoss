@@ -18,7 +18,7 @@ pub const HERO: HeroEntry = HeroEntry {
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_stat(stats::shrapnel_slow),
+}).with_audience(crate::EffectAudience::Public).with_stat(stats::shrapnel_slow),
         dispellable_debuff(250, "modifier_sniper_headshot_slow", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
@@ -28,7 +28,7 @@ pub const HERO: HeroEntry = HeroEntry {
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_stat(stats::headshot_slow),
+}).with_audience(crate::EffectAudience::Public).with_stat(stats::headshot_slow),
         fleeting(251, "modifier_sniper_take_aim_bonus", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
@@ -38,7 +38,7 @@ pub const HERO: HeroEntry = HeroEntry {
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_stat(stats::take_aim),
+}).with_audience(crate::EffectAudience::Public).with_stat(stats::take_aim),
         debuff(252, "modifier_sniper_assassinate", crate::EffectPolicy {
     stack: crate::StackPolicy::PerSource,
     count: crate::Count::None,
@@ -48,7 +48,7 @@ pub const HERO: HeroEntry = HeroEntry {
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_caster_sight(200, true),
+}).with_audience(crate::EffectAudience::CasterSide).with_caster_sight(200, true),
         dispellable_debuff(253, "modifier_sniper_concussive_grenade_slow", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
@@ -58,7 +58,7 @@ pub const HERO: HeroEntry = HeroEntry {
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_stat(stats::concussive_grenade_slow).with_states(crate::StateRow::always(crate::State::DISARMED)),
+}).with_audience(crate::EffectAudience::Public).with_stat(stats::concussive_grenade_slow).with_states(crate::StateRow::always(crate::State::DISARMED)),
 ],
     data: &data::NPC_DOTA_HERO_SNIPER,
     ability_data: data::ABILITY_ROWS,

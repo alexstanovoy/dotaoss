@@ -84,7 +84,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_audience(crate::EffectAudience::Public),
     buff(EffectId::WISP_TETHER_HASTE.0, "modifier_wisp_tether_haste", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
@@ -94,7 +94,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_stat(stats::tether_haste),
+}).with_audience(crate::EffectAudience::Public).with_stat(stats::tether_haste),
     dispellable_debuff(EffectId::WISP_TETHER_SLOW.0, "modifier_wisp_tether_slow", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
@@ -104,7 +104,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::HeldOff,
     beat: crate::TickSchedule::AfterInterval,
-}).with_stat(stats::tether_slow),
+}).with_audience(crate::EffectAudience::Public).with_stat(stats::tether_slow),
     buff(EffectId::WISP_SPIRITS.0, "modifier_wisp_spirits", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
@@ -114,7 +114,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_audience(crate::EffectAudience::Public),
     dispellable_debuff(EffectId::WISP_SPIRITS_SLOW.0, "modifier_wisp_spirits_slow", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
@@ -124,7 +124,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_stat(stats::spirits_slow),
+}).with_audience(crate::EffectAudience::Public).with_stat(stats::spirits_slow),
     buff(EffectId::WISP_OVERCHARGE.0, "modifier_wisp_overcharge", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
@@ -134,7 +134,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_stat(stats::overcharge),
+}).with_audience(crate::EffectAudience::Public).with_stat(stats::overcharge),
     buff(EffectId::WISP_RELOCATE_RETURN.0, "modifier_wisp_relocate_return", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
@@ -144,8 +144,8 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
-    buff(EffectId::WISP_TETHER_COOLDOWN.0, "modifier_wisp_tether_cooldown", crate::EffectPolicy {
+}).with_audience(crate::EffectAudience::Public),
+    crate::effect::hidden(EffectId::WISP_TETHER_COOLDOWN.0, "modifier_wisp_tether_cooldown", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
     clock: crate::Clock::Timed,
@@ -154,7 +154,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Fixed,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_audience(crate::EffectAudience::WearerSide),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,

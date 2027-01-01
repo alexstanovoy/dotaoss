@@ -1009,6 +1009,12 @@ pub(super) fn project_view_inner_into(
                 return false;
             }
             crate::effect_def(effect.id).is_none_or(|def| {
+                if def.audience == crate::EffectAudience::Hidden {
+                    return false;
+                }
+                if def.hidden && !def.shown_in_world && unit_team != team {
+                    return false;
+                }
                 def.audience.includes(team, Some(unit_team), || {
                     effect
                         .caster

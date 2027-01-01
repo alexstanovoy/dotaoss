@@ -4774,3 +4774,93 @@ fn damage_from_fogged_dealer_discloses_inflictor_with_hidden_source_in_live_and_
     );
     s.assert_all_replay_parity_since(mark);
 }
+
+#[test]
+fn assassinate_mark_and_hidden_cooldown_effects_never_leak_to_opponents_in_live_and_replay() {
+    // 1. Fogged Sniper casting Assassinate discloses ASSASSINATE_TARGET only to Sniper's side.
+    let (mut s, [sniper, victim]) = TestServer::arena([
+        Seat::rad(HeroId::SNIPER)
+            .at(ARENA_WEST)
+            .level(18)
+            .learn(Ab::ASSASSINATE, 1)
+            .item(ItemId::OBSERVER_WARD)
+            .no_auto_attack()
+            .held(),
+        Seat::dire(HeroId::LION)
+            .at(offset(ARENA_WEST, 400, 0))
+            .level(18)
+            .no_auto_attack()
+            .held(),
+    ])
+    .night()
+    .with_fog()
+    .with_replay_parity()
+    .build();
+    let mark = s.checkpoint();
+    let victim_pos = s.view(victim).pos;
+    s.hero(sniper)
+        .use_item_on(ItemId::OBSERVER_WARD, offset(victim_pos, -200, 0))
+        .until_cast();
+    s.hero(sniper).at(offset(victim_pos, -1_500, 0));
+    s.advance(100.ms());
+    assert!(!s.can_see(victim, sniper));
+    assert!(s.can_see(sniper, victim));
+    s.hero(sniper).cast_on(Ab::ASSASSINATE, victim);
+    s.wait_until(2.s(), "Sniper sees Assassinate mark on victim", |s| {
+        s.seen_hero(sniper, victim)
+            .has_effect(Ef::ASSASSINATE_TARGET)
+    });
+    assert!(
+        !s.view(victim).has_effect(Ef::ASSASSINATE_TARGET),
+        "victim must never see Assassinate mark"
+    );
+    s.advance(300.ms());
+    assert!(!s.view(victim).has_effect(Ef::ASSASSINATE_TARGET));
+    s.assert_all_replay_parity_since(mark);
+
+    // 2. Wisp Tether cooldown modifier is hidden from opponents (and never leaks cooldown ticks).
+    let (mut s, [wisp, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::WISP)
+            .at(ARENA_WEST)
+            .level(18)
+            .max_abilities()
+            .no_auto_attack()
+            .held(),
+        Seat::rad(HeroId::SVEN)
+            .at(offset(ARENA_WEST, 0, 250))
+            .level(18)
+            .no_auto_attack()
+            .held(),
+        Seat::dire(HeroId::AXE)
+            .at(offset(ARENA_WEST, 350, 0))
+            .level(18)
+            .no_auto_attack()
+            .held(),
+    ])
+    .with_fog()
+    .with_replay_parity()
+    .build();
+    let mark = s.checkpoint();
+    s.hero(wisp).cast_on(Ab::WISP_TETHER, ally).until_cast();
+    s.advance(1.15.s());
+    assert!(
+        !s.seen_hero(foe, wisp).has_effect(Ef::WISP_TETHER_COOLDOWN),
+        "opposing view must never see Wisp's hidden Tether cooldown modifier while tethered"
+    );
+    s.hero(wisp).cast(Ab::WISP_TETHER_BREAK).until_cast();
+    s.advance(200.ms());
+    let seen_wisp = s.seen_hero(foe, wisp);
+    assert!(
+        !seen_wisp.has_effect(Ef::WISP_TETHER_COOLDOWN),
+        "opposing view must never see Wisp's hidden Tether cooldown modifier"
+    );
+    for eff in &seen_wisp.effects {
+        let def = dotaoss_core::effect_def(eff.id).expect("live effect def");
+        assert!(
+            !def.hidden || def.shown_in_world,
+            "opposing view disclosed hidden non-world effect {:?}",
+            def.key
+        );
+    }
+    s.assert_all_replay_parity_since(mark);
+}

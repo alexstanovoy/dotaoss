@@ -11,11 +11,22 @@ fn assassinates_mark_tells_its_four_seconds() {
         Seat::dire(Hero::LION).east(1500),
     );
     s.hero(sniper).cast_on(Ab::ASSASSINATE, foe);
-    s.wait_effect(foe, Ef::ASSASSINATE_TARGET);
+    s.wait_until(2.s(), "Sniper sees Assassinate mark on foe", |s| {
+        s.seen_hero(sniper, foe).has_effect(Ef::ASSASSINATE_TARGET)
+    });
     s.advance(500.ms());
-    let mark = s.view(foe).effect(Ef::ASSASSINATE_TARGET).expect("marked");
+    assert!(
+        !s.view(foe).has_effect(Ef::ASSASSINATE_TARGET),
+        "victim must not see Sniper's caster-side Assassinate mark"
+    );
+    let mark = s
+        .seen_hero(sniper, foe)
+        .effect(Ef::ASSASSINATE_TARGET)
+        .expect("marked");
     assert!(mark.stacks.is_none(), "the mark is not counted");
-    let clock = s.view(foe).effect_duration(Ef::ASSASSINATE_TARGET);
+    let clock = s
+        .seen_hero(sniper, foe)
+        .effect_duration(Ef::ASSASSINATE_TARGET);
     assert_eq!(clock, Some(4.s()));
 }
 

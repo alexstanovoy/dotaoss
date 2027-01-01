@@ -68,12 +68,21 @@ impl World {
             let id = held.effect_id();
             let def = effect_def(id);
             if def.is_some_and(|def| {
-                def.hidden
+                def.audience == dotaoss_core::EffectAudience::Hidden
                     || viewer.is_some_and(|team| {
-                        !def.audience
-                            .includes(team, self.team.get(entity).copied(), || {
-                                crate::game::effect_caster_team(held, &self.team, &self.entities)
-                            })
+                        let hidden_from_opponent = def.hidden
+                            && !def.shown_in_world
+                            && self.team.get(entity).copied() != Some(team);
+                        (hidden_from_opponent
+                            || !def
+                                .audience
+                                .includes(team, self.team.get(entity).copied(), || {
+                                    crate::game::effect_caster_team(
+                                        held,
+                                        &self.team,
+                                        &self.entities,
+                                    )
+                                }))
                             && !dotaoss_core::disclosure::public_illusion_effect(id, held.inflictor)
                     })
             }) || (dotaoss_core::control::is_taunt_effect(id)

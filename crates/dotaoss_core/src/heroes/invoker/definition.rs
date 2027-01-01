@@ -184,7 +184,7 @@ pub const HERO_DEF: HeroDef = HeroDef {
 const fn orb_effect(id: u16, key: &'static str, policy: crate::EffectPolicy) -> EffectDef {
     EffectDef {
         kept_through_death: true,
-        ..buff(id, key, policy)
+        ..buff(id, key, policy).with_audience(crate::EffectAudience::Public)
     }
 }
 const EFFECTS: &[EffectDef] = &[
@@ -227,7 +227,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Fixed,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_audience(crate::EffectAudience::Public),
     buff(EffectId::GHOST_WALK.0, "modifier_invoker_ghost_walk_self", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
@@ -237,7 +237,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_stat(stats::ghost_walk).with_states(crate::StateRow::always(crate::State::INVISIBLE.union(crate::State::PHASED))),
+}).with_audience(crate::EffectAudience::Public).with_stat(stats::ghost_walk).with_states(crate::StateRow::always(crate::State::INVISIBLE.union(crate::State::PHASED))),
     crate::effect::debuff(EffectId::GHOST_WALK_SLOW.0, "modifier_invoker_ghost_walk_enemy", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
@@ -247,7 +247,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_stat(stats::ghost_walk_slow),
+}).with_audience(crate::EffectAudience::Public).with_stat(stats::ghost_walk_slow),
     dispellable_debuff(EffectId::INVOKER_TORNADO.0, "modifier_invoker_tornado", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
@@ -257,7 +257,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_audience(crate::EffectAudience::Public),
     EffectDef {
     dispellable: true,
     ..buff(EffectId::ALACRITY.0, "modifier_invoker_alacrity", crate::EffectPolicy {
@@ -269,7 +269,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-})
+}).with_audience(crate::EffectAudience::Public)
 }.with_stat(stats::alacrity),
     dispellable_debuff(EffectId::CHAOS_METEOR_BURN.0, "modifier_invoker_chaos_meteor_burn", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
@@ -280,7 +280,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Fixed,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_audience(crate::EffectAudience::Public),
     dispellable_debuff(EffectId::ICE_WALL_SLOW.0, "modifier_invoker_ice_wall_slow_debuff", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
@@ -290,7 +290,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_stat(stats::ice_wall_slow),
+}).with_audience(crate::EffectAudience::Public).with_stat(stats::ice_wall_slow),
     crate::effect::debuff(EffectId::MELTING_STRIKE.0, "modifier_forged_spirit_melting_strike_debuff", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::Stacks { most: u16::MAX },
@@ -300,7 +300,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_stat(stats::melting_strike),
+}).with_audience(crate::EffectAudience::Public).with_stat(stats::melting_strike),
     dispellable_debuff(EffectId::DEAFENING_BLAST_DISARM.0, "modifier_invoker_deafening_blast_disarm", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,
@@ -310,7 +310,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_states(crate::StateRow::always(crate::State::DISARMED)),
+}).with_audience(crate::EffectAudience::Public).with_states(crate::StateRow::always(crate::State::DISARMED)),
 ];
 pub const HERO: HeroEntry = HeroEntry {
     def: HERO_DEF,
