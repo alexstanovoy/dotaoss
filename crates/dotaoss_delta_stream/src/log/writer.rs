@@ -5,8 +5,9 @@ use zstd::stream::write::Encoder;
 
 use super::cap::Cap;
 use super::{
-    CHUNK_TICKS, ChunkEntry, INDEX_MAGIC, MAX_CHUNK_BYTES, MAX_LOG_BYTES, MAX_TRAILER_BYTES,
-    MAX_USER_HEADER_BYTES, ORIGIN, Sum, TRAILER_MAGIC, Trailer, chunk_header, header, index,
+    CHUNK_TICKS, ChunkEntry, FULL_CHUNK_BYTES, INDEX_MAGIC, MAX_CHUNK_BYTES, MAX_LOG_BYTES,
+    MAX_STATE_BYTES, MAX_TRAILER_BYTES, MAX_USER_HEADER_BYTES, ORIGIN, Sum, TRAILER_MAGIC, Trailer,
+    chunk_header, header, index,
 };
 use crate::StreamError;
 use crate::chain::{Mark, Steps};
@@ -16,9 +17,6 @@ use crate::varint::write_u64;
 
 /// The window of a chunk, as a power of two: 2 MiB, more than most chunks unpack to.
 const WINDOW_LOG: u32 = 21;
-/// A chunk that unpacks to this much is full before its time. What is left up to the limit is room for what comes before the next
-/// state.
-const FULL_CHUNK_BYTES: usize = MAX_CHUNK_BYTES / 2;
 
 #[derive(Clone, Copy, Debug)]
 pub struct LogConfig {
@@ -104,7 +102,7 @@ struct Open {
     sum: Sum,
 }
 
-/// Writes a log. After an error of the output nothing more can be written, and [`LogReader`](super::LogReader) reads what is there.
+/// Writes a log. After an error of the output nothing more can be written, which every later call says, and [`LogReader`](super::LogReader) reads what is there.
 pub struct LogWriter<C: Codec, W: Write> {
     steps: Steps<C>,
     config: LogConfig,
@@ -119,6 +117,7 @@ pub struct LogWriter<C: Codec, W: Write> {
 }
 
 impl<C: Codec, W: Write> LogWriter<C, W> {
+    /// Starts a log. Limits that let a state or a step pass [`MAX_STATE_BYTES`] are refused: no reader would take it.
     pub fn new(
         codec: C,
         mut output: W,
@@ -131,6 +130,12 @@ impl<C: Codec, W: Write> LogWriter<C, W> {
         }
         if config.trailer_reserve as usize > MAX_TRAILER_BYTES {
             return Err(StreamError::TooLarge("the trailer"));
+        }
+        if config.limits.max_snapshot_bytes > MAX_STATE_BYTES {
+            return Err(StreamError::TooLarge("the largest snapshot"));
+        }
+        if config.limits.max_delta_bytes > MAX_STATE_BYTES {
+            return Err(StreamError::TooLarge("the largest step"));
         }
         let fixed = header(length);
         let bytes = (fixed.len() as u64).saturating_add(u64::from(length));
@@ -154,6 +159,7 @@ impl<C: Codec, W: Write> LogWriter<C, W> {
 
     /// Writes the state of a tick, which may be the last one again. If the codec refuses it, everything is as it was before.
     pub fn push(&mut self, tick: u32, state: Arc<C::State>) -> Result<Written, StreamError> {
+        self.check_output()?;
         if self.full {
             return Ok(Written::Full);
         }
@@ -185,6 +191,7 @@ impl<C: Codec, W: Write> LogWriter<C, W> {
 
     /// Writes something beside the states. `tick` must not be before what was written last.
     pub fn sideband(&mut self, tick: u32, tag: u16, bytes: &[u8]) -> Result<Written, StreamError> {
+        self.check_output()?;
         if self.full {
             return Ok(Written::Full);
         }
@@ -266,6 +273,13 @@ impl<C: Codec, W: Write> LogWriter<C, W> {
         })
     }
 
+    const fn check_output(&self) -> Result<(), StreamError> {
+        match self.sink {
+            Sink::Lost => Err(StreamError::Closed),
+            _ => Ok(()),
+        }
+    }
+
     fn check_tick(&self, next: u32) -> Result<(), StreamError> {
         let last = self.tick;
         if next < last {
@@ -327,31 +341,31 @@ impl<C: Codec, W: Write> LogWriter<C, W> {
         Ok(())
     }
 
-    /// Ends the chunk that is open, if one is, with the last state's hash. The cap has kept the room for it.
+    /// Ends the chunk that is open, if one is, with a hash that covers all of it. The cap has kept the room for it.
     fn close_chunk(&mut self, last: Option<&Mark<C::State>>) -> Result<(), StreamError> {
-        let Some(open) = self.open.take() else {
+        let Some(open) = &self.open else {
             return Ok(());
         };
-        if let Some(last) = last {
-            let mut closing = self.steps.closing(last)?;
-            open.sum.cover(&mut closing);
-            let record = std::mem::take(&mut self.record);
-            write_record(&mut self.record, &closing);
-            let put = self.put();
-            self.record = record;
-            put?;
-        }
+        let (first_tick, offset) = (open.first_tick, open.offset);
+        let mut closing = self.steps.closing(last, self.tick);
+        open.sum.cover(&mut closing);
+        let record = std::mem::take(&mut self.record);
+        write_record(&mut self.record, &closing);
+        let put = self.put();
+        self.record = record;
+        put?;
         let Sink::Chunk(encoder) = std::mem::replace(&mut self.sink, Sink::Lost) else {
             return Err(StreamError::Closed);
         };
+        self.open = None;
         let output = encoder.finish()?;
-        let bytes = u32::try_from(output.bytes.saturating_sub(open.offset))
+        let bytes = u32::try_from(output.bytes.saturating_sub(offset))
             .map_err(|_| StreamError::TooLarge("a chunk"))?;
         self.cap.settle(output.bytes);
         self.sink = Sink::Plain(output);
         self.chunks.push(ChunkEntry {
-            first_tick: open.first_tick,
-            offset: open.offset,
+            first_tick,
+            offset,
             bytes,
         });
         Ok(())

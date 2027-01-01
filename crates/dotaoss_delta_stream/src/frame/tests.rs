@@ -57,6 +57,12 @@ fn every_kind() -> Vec<Frame<'static>> {
             tick: 9,
             hash: Some(HASH_VALUE),
         }),
+        Frame::TickSync(TickSync {
+            origin: ORIGIN,
+            seq: 0,
+            tick: 9,
+            hash: Some(HASH_VALUE),
+        }),
         Frame::SnapshotPair(pair),
         Frame::SnapshotPair(SnapshotPair { step: None, ..pair }),
         Frame::SnapshotPair(SnapshotPair {

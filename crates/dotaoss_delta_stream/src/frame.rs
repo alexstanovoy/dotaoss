@@ -137,7 +137,8 @@ pub struct Bundle<'a> {
     pub changes: Vec<Change<'a>>,
 }
 
-/// The state numbered `seq` has not changed up to `tick`.
+/// The state numbered `seq` has not changed up to `tick`. In a log it also ends each chunk, and there `seq` may be zero: then the
+/// hash is that of the records alone, and says nothing of a state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TickSync {
     pub origin: Origin,
@@ -230,7 +231,12 @@ impl<'a> Frame<'a> {
             Tag::Bundle => Self::Bundle(read_bundle(reader, limits)?),
             Tag::TickSync => Self::TickSync(TickSync {
                 origin: read_origin(reader)?,
-                seq: read_seq(reader)?,
+                // Without a state there must be a hash, or it would say nothing at all.
+                seq: if lead.hash {
+                    reader.u64()?
+                } else {
+                    read_seq(reader)?
+                },
                 tick: reader.u32()?,
                 hash: read_hash(reader, lead.hash)?,
             }),

@@ -529,6 +529,10 @@ fn a_refused_frame_changes_nothing() {
         Some(StreamError::UnknownTag(8)),
         "logs alone have them"
     );
+    // So does the word that ends a chunk without a state.
+    let ending = [&[0x14, 0, 1, 0, 11][..], &[0; 8]].concat();
+    let refused = try_receive(&mut subscriber, at(1), &ending).err();
+    assert_eq!(refused, Some(StreamError::OutOfRange));
     assert_eq!(receive(&mut subscriber, at(2), &good).ticks(), [11]);
 }
 

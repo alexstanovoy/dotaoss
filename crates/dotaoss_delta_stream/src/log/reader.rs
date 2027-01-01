@@ -9,7 +9,7 @@ use super::{
 use crate::StreamError;
 use crate::chain::{Chain, check};
 use crate::codec::Codec;
-use crate::frame::{Frame, FrameLimits, Lead, Origin};
+use crate::frame::{Frame, FrameLimits, Lead, Origin, TickSync};
 use crate::subscriber::Shown;
 use crate::unpack::{EMPTY_LAST_BLOCK, MAX_BLOCKS, Part, Room, Unpacker};
 use crate::varint::{MAX_U32_BYTES, Reader};
@@ -17,7 +17,7 @@ use crate::varint::{MAX_U32_BYTES, Reader};
 /// Most records, and most calls of the source, in one [`LogReader::poll`]. A page reads between two pictures.
 const MAX_RECORDS_PER_POLL: usize = 64;
 const MAX_READS_PER_POLL: usize = 128;
-/// Most bytes of a record beside the state or the sideband that it holds.
+/// Most bytes of a record beside the state, the step or the sideband that it holds.
 const RECORD_HEAD_BYTES: usize = 64;
 
 /// What an application puts behind the index. It is read without touching a chunk.
@@ -261,8 +261,9 @@ struct Open<S> {
     /// What is unpacked and not played yet, from `at` on.
     records: Vec<u8>,
     at: usize,
-    /// Whether a record was played.
+    /// Whether a record was played, and whether the last one had the hash that ends a chunk.
     begun: bool,
+    closed: bool,
     sum: Sum,
     chain: Option<Chain<S>>,
     shown: Option<u32>,
@@ -288,6 +289,7 @@ impl<S> Open<S> {
             records: Vec::new(),
             at: 0,
             begun: false,
+            closed: false,
             sum: Sum::default(),
             chain: None,
             shown: None,
@@ -315,7 +317,7 @@ impl<S> Open<S> {
                 Err(error) => return Err(error),
             }
             if self.unpacker.part() == Part::End {
-                let whole = self.at == self.records.len() && self.left == 0;
+                let whole = self.closed && self.at == self.records.len() && self.left == 0;
                 return if whole || self.cut {
                     Ok(Found::End)
                 } else {
@@ -476,13 +478,17 @@ impl<S> Open<S> {
             return Err(StreamError::Gap);
         }
         let last = match frame {
-            Frame::TickSync(_) => self.chain.as_ref().map_or(0, |chain| chain.tick),
+            // The last state may be older than a sideband behind it.
+            Frame::TickSync(sync) if sync.seq > 0 => {
+                self.chain.as_ref().map_or(0, |chain| chain.tick)
+            }
             _ => self.tick,
         };
         if tick < last {
             return Err(StreamError::TickWentBack { last, next: tick });
         }
         self.tick = self.tick.max(tick);
+        self.closed = matches!(frame, Frame::TickSync(TickSync { hash: Some(_), .. }));
         // The state that is sought is the one before this record.
         if let Some(sought) = target.filter(|sought| *sought < tick && self.chain.is_some()) {
             self.settle(codec, sought, out);
@@ -508,6 +514,13 @@ impl<S> Open<S> {
             Frame::Delta(_, change) => {
                 let chain = self.chain.as_mut().ok_or(StreamError::Gap)?;
                 chain.apply(codec, &change)?;
+            }
+            // The end of a chunk that stands for its records alone, whose sum was taken out of the hash.
+            Frame::TickSync(sync) if sync.seq == 0 => {
+                return match sync.hash {
+                    Some(0) if !begins => Ok(()),
+                    _ => Err(StreamError::WrongHash),
+                };
             }
             Frame::TickSync(sync) => {
                 let chain = self.chain.as_ref().filter(|chain| chain.seq == sync.seq);
@@ -542,8 +555,8 @@ impl<S> Open<S> {
 /// The next record, once all of it is there.
 fn next_record(records: &[u8], limits: &FrameLimits) -> Result<Record, StreamError> {
     let mut reader = Reader::new(records);
-    let most = limits.max_snapshot_bytes.saturating_add(RECORD_HEAD_BYTES);
-    let frame = reader.length(most, "a record")?;
+    let most = limits.max_snapshot_bytes.max(limits.max_delta_bytes);
+    let frame = reader.length(most.saturating_add(RECORD_HEAD_BYTES), "a record")?;
     if frame == 0 {
         return Err(StreamError::OutOfRange);
     }

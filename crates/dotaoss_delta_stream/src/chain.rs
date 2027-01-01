@@ -235,15 +235,22 @@ impl<C: Codec> Steps<C> {
         })
     }
 
-    /// Tells the hash of a state once more, so that the steps up to it can all be checked.
+    /// The word that ends a chunk: the hash of its last state once more, so that all steps up to it can be checked. Where there is
+    /// no state, or the codec cannot hash the last one, it names none (`seq` is zero) and stands for the records alone. That cannot
+    /// fail: the same state would be refused again with every try, and the log could neither go on nor end.
     #[cfg(feature = "log-write")]
-    pub fn closing(&self, mark: &Mark<C::State>) -> Result<Frame<'static>, StreamError> {
-        Ok(Frame::TickSync(TickSync {
+    pub fn closing(&self, last: Option<&Mark<C::State>>, tick: u32) -> Frame<'static> {
+        let hashed = last.and_then(|last| {
+            let hash = self.codec.state_hash(&last.state).ok()?;
+            Some((last.seq, last.tick, hash))
+        });
+        let (seq, tick, hash) = hashed.unwrap_or((0, tick, 0));
+        Frame::TickSync(TickSync {
             origin: self.origin,
-            seq: mark.seq,
-            tick: mark.tick,
-            hash: Some(self.codec.state_hash(&mark.state)?),
-        }))
+            seq,
+            tick,
+            hash: Some(hash),
+        })
     }
 
     fn hash(&self, due: bool, state: &C::State) -> Result<Option<u64>, StreamError> {

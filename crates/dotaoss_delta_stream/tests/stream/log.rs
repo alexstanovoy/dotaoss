@@ -5,26 +5,28 @@ use std::sync::Arc;
 
 use crate::tools::{Random, world};
 use crate::world::{World, WorldCodec};
-use dotaoss_delta_stream::log::{CHUNK_TICKS, ChunkEntry, Finished, MAX_CHUNKS, Place};
+use dotaoss_delta_stream::log::{
+    CHUNK_TICKS, ChunkEntry, Finished, MAX_CHUNK_BYTES, MAX_CHUNKS, MAX_STATE_BYTES, Place,
+};
 use dotaoss_delta_stream::varint::write_u64;
 use dotaoss_delta_stream::{
-    Codec as _, FrameLimits, LogConfig, LogEnds, LogError, LogEvent, LogReader, LogWriter,
-    Progress, StreamError, Trailer, Written,
+    Codec, Delta, FrameLimits, LogConfig, LogEnds, LogError, LogEvent, LogReader, LogWriter,
+    Progress, Step, StreamError, Trailer, Written,
 };
 
 type Writer = LogWriter<WorldCodec, Vec<u8>>;
-type LogOf<R> = LogReader<WorldCodec, R>;
+pub type LogOf<R> = LogReader<WorldCodec, R>;
 
-fn writer(config: LogConfig) -> Writer {
+pub fn writer(config: LogConfig) -> Writer {
     LogWriter::new(WorldCodec, Vec::new(), b"header", config).expect("there is room")
 }
 
 /// That what was given to a writer is in the log.
-fn record(written: Result<Written, StreamError>) {
+pub fn record(written: Result<Written, StreamError>) {
     assert_ne!(written.expect("it can be written"), Written::Full);
 }
 
-fn written(ticks: u32, state: impl Fn(u32) -> Arc<World>) -> Vec<u8> {
+pub fn written(ticks: u32, state: impl Fn(u32) -> Arc<World>) -> Vec<u8> {
     let mut writer = writer(LogConfig::default());
     for tick in 0..ticks {
         record(writer.push(tick, state(tick)));
@@ -32,23 +34,24 @@ fn written(ticks: u32, state: impl Fn(u32) -> Arc<World>) -> Vec<u8> {
     writer.finish(None).expect("it ends").output
 }
 
-fn open(bytes: &[u8]) -> Result<LogOf<Cursor<&[u8]>>, LogError> {
+pub fn open(bytes: &[u8]) -> Result<LogOf<Cursor<&[u8]>>, LogError> {
     LogReader::open(WorldCodec, Cursor::new(bytes), FrameLimits::default())
 }
 
 /// Everything up to the end or the next error.
-fn read<R: Read + Seek>(reader: &mut LogOf<R>) -> (Vec<LogEvent<World>>, Result<(), LogError>) {
+pub fn read<R: Read + Seek>(reader: &mut LogOf<R>) -> (Vec<LogEvent<World>>, Result<(), LogError>) {
     let mut events = Vec::new();
-    loop {
+    for _ in 0..1_000_000 {
         match reader.poll(&mut events) {
             Ok(Progress::More) => {}
             Ok(Progress::End) => return (events, Ok(())),
             Err(error) => return (events, Err(error)),
         }
     }
+    panic!("it goes on without end, after {} events", events.len());
 }
 
-fn states(events: &[LogEvent<World>]) -> Vec<Arc<World>> {
+pub fn states(events: &[LogEvent<World>]) -> Vec<Arc<World>> {
     let state = |event: &LogEvent<World>| match event {
         LogEvent::State(shown) => {
             assert_eq!(shown.tick, shown.state.tick);
@@ -59,7 +62,7 @@ fn states(events: &[LogEvent<World>]) -> Vec<Arc<World>> {
     events.iter().filter_map(state).collect()
 }
 
-fn told(events: &[LogEvent<World>]) -> Vec<String> {
+pub fn told(events: &[LogEvent<World>]) -> Vec<String> {
     let tell = |event: &LogEvent<World>| match event {
         LogEvent::State(shown) => format!("state {}", shown.tick),
         LogEvent::Sideband { tick, tag, bytes } => {
@@ -240,7 +243,7 @@ fn a_flipped_bit_is_noticed_before_ninety_wrong_ticks_are_told() {
     assert!(silent > 0, "the hash alone finds some of it");
 }
 
-fn with_index(body: &[u8], index: &[u8]) -> Vec<u8> {
+pub fn with_index(body: &[u8], index: &[u8]) -> Vec<u8> {
     let mut bytes = body.to_vec();
     bytes.extend_from_slice(index);
     bytes.extend_from_slice(&(index.len() as u32).to_le_bytes());
@@ -248,7 +251,7 @@ fn with_index(body: &[u8], index: &[u8]) -> Vec<u8> {
     bytes
 }
 
-fn numbers(numbers: impl IntoIterator<Item = u64>) -> Vec<u8> {
+pub fn numbers(numbers: impl IntoIterator<Item = u64>) -> Vec<u8> {
     let mut out = Vec::new();
     for number in numbers {
         write_u64(&mut out, number);
@@ -747,8 +750,12 @@ fn an_output_that_fails_is_told_and_the_log_stays_closed() {
         })
         .expect("the disk is full");
     assert_eq!(error.1, StreamError::Io(io::ErrorKind::StorageFull));
+    let unchanged = Arc::new(WorldCodec.advance(&noisy(error.0), 0));
+    assert_eq!(writer.push(error.0, unchanged), Err(StreamError::Closed));
     let later = writer.push(error.0 + 1, noisy(error.0 + 1));
     assert_eq!(later, Err(StreamError::Closed));
+    let aside = writer.sideband(error.0 + 1, 1, b"aside");
+    assert_eq!(aside, Err(StreamError::Closed));
     assert_eq!(writer.finish(None).err(), Some(StreamError::Closed));
 }
 
@@ -830,4 +837,148 @@ fn a_log_holds_no_more_chunks_than_a_reader_takes() {
     assert_eq!(first_refused, Some(MAX_CHUNKS as u32));
     let bytes = writer.finish(None).unwrap().output;
     assert_eq!(open(&bytes).unwrap().chunks().len(), MAX_CHUNKS);
+}
+
+/// A state of exactly so many bytes.
+fn of_bytes(tick: u32, bytes: usize) -> Arc<World> {
+    let length = |state: &World| {
+        let mut encoded = Vec::new();
+        WorldCodec
+            .encode_snapshot(state, &mut encoded)
+            .expect("any world can be told");
+        encoded.len()
+    };
+    let mut state = (*world(tick)).clone();
+    state.blob = vec![7; bytes - length(&state)];
+    assert_eq!(length(&state), bytes);
+    Arc::new(state)
+}
+
+#[test]
+fn limits_that_a_chunk_has_no_room_for_are_refused_and_the_largest_ones_read_back() {
+    let new = |max_snapshot_bytes, max_delta_bytes| {
+        let limits = FrameLimits {
+            max_snapshot_bytes,
+            max_delta_bytes,
+        };
+        let config = LogConfig {
+            limits,
+            ..LogConfig::default()
+        };
+        (LogWriter::new(WorldCodec, Vec::new(), b"", config), limits)
+    };
+    for (snapshot, delta, what) in [
+        (MAX_STATE_BYTES + 1, 1_000, "the largest snapshot"),
+        (1_000, MAX_STATE_BYTES + 1, "the largest step"),
+        (64 << 20, 1 << 20, "the largest snapshot"),
+    ] {
+        let refused = new(snapshot, delta).0.err();
+        assert_eq!(refused, Some(StreamError::TooLarge(what)));
+    }
+    let (writer, limits) = new(MAX_STATE_BYTES, 1_000);
+    let mut writer = writer.unwrap();
+    // As many sidebands as a chunk takes before its first state starts another one.
+    let mut aside = 0;
+    while aside < MAX_CHUNK_BYTES / 2 - 2_000 {
+        record(writer.sideband(0, 1, &[1; 1_000]));
+        aside += 1_010;
+    }
+    let largest = of_bytes(1, MAX_STATE_BYTES);
+    assert_eq!(writer.push(1, Arc::clone(&largest)), Ok(Written::Recorded));
+    let bytes = writer.finish(None).unwrap().output;
+    let mut reader = LogReader::open(WorldCodec, Cursor::new(&bytes[..]), limits).unwrap();
+    let (events, end) = read(&mut reader);
+    assert_eq!(end, Ok(()));
+    assert_eq!(states(&events), [largest]);
+}
+
+#[test]
+fn a_step_larger_than_any_whole_state_reads_back() {
+    let limits = FrameLimits {
+        max_snapshot_bytes: 1_000,
+        max_delta_bytes: 100_000,
+    };
+    let mut writer = writer(LogConfig {
+        limits,
+        ..LogConfig::default()
+    });
+    let all = [of_bytes(0, 500), of_bytes(1, 50_000)];
+    for (tick, state) in (0..).zip(&all) {
+        record(writer.push(tick, Arc::clone(state)));
+    }
+    let bytes = writer.finish(None).unwrap().output;
+    let mut reader = LogReader::open(WorldCodec, Cursor::new(&bytes[..]), limits).unwrap();
+    let (events, end) = read(&mut reader);
+    assert_eq!(end, Ok(()));
+    assert_eq!(states(&events), all);
+}
+
+/// Cannot tell one tick as a whole, and so has no hash for it either.
+struct Refusing(u32);
+
+impl Codec for Refusing {
+    type State = World;
+    const TWO_STEP: bool = true;
+
+    fn encode_snapshot(&self, state: &World, out: &mut Vec<u8>) -> Result<(), StreamError> {
+        if state.tick == self.0 {
+            return Err(StreamError::Codec("not this tick"));
+        }
+        WorldCodec.encode_snapshot(state, out)
+    }
+
+    fn decode_snapshot(&self, bytes: &[u8]) -> Result<World, StreamError> {
+        WorldCodec.decode_snapshot(bytes)
+    }
+
+    fn encode_delta(
+        &self,
+        older: Option<&World>,
+        previous: &World,
+        next: &World,
+        step: Step,
+        out: &mut Vec<u8>,
+    ) -> Result<Delta, StreamError> {
+        WorldCodec.encode_delta(older, previous, next, step, out)
+    }
+
+    fn decode_delta(
+        &self,
+        older: Option<&World>,
+        previous: &World,
+        step: Step,
+        bytes: &[u8],
+    ) -> Result<World, StreamError> {
+        WorldCodec.decode_delta(older, previous, step, bytes)
+    }
+
+    fn advance(&self, state: &World, ticks: u32) -> World {
+        WorldCodec.advance(state, ticks)
+    }
+}
+
+/// Of a state that came as a step nobody knows whether it can be told as a whole, until its chunk ends.
+#[test]
+fn a_state_without_a_hash_at_the_end_of_a_chunk_does_not_keep_the_log_from_going_on() {
+    for (refused, lost) in [(5, None), (6, Some(6)), (9, None)] {
+        let config = LogConfig {
+            chunk_ticks: 6,
+            ..LogConfig::default()
+        };
+        let mut writer = LogWriter::new(Refusing(refused), Vec::new(), b"", config).unwrap();
+        for tick in 0..10 {
+            let pushed = writer.push(tick, world(tick));
+            if lost == Some(tick) {
+                assert_eq!(pushed, Err(StreamError::Codec("not this tick")));
+            } else {
+                record(pushed);
+            }
+        }
+        let bytes = writer.finish(None).unwrap().output;
+        let (events, end) = read(&mut open(&bytes).unwrap());
+        assert_eq!(end, Ok(()), "tick {refused}");
+        let ticks: Vec<u32> = states(&events).iter().map(|state| state.tick).collect();
+        let wanted: Vec<u32> = (0..10).filter(|tick| lost != Some(*tick)).collect();
+        assert_eq!(ticks, wanted);
+    }
 }

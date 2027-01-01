@@ -10,11 +10,12 @@
 //! ```
 //!
 //! Numbers of fixed size are little endian, and no flag has a meaning yet. A chunk starts with a whole state, so it can be read
-//! alone; only in the first one may a [`Sideband`](crate::Sideband) stand before there is a state. It ends with the hash of its
-//! last state.
+//! alone; only in the first one may a [`Sideband`](crate::Sideband) stand before there is a state. It ends with a
+//! [`TickSync`] that has the hash of its last state.
 //!
 //! The hash of a state says nothing of the ticks between two of them: an event that was damaged is gone when the next hash is due.
-//! So in a log every hash covers the records of its chunk before it as well.
+//! So in a log every hash covers the records of its chunk before it as well, and where there is no state to hash at the end of a
+//! chunk, the hash covers those alone: that `TickSync` has the number zero.
 
 use std::fmt;
 
@@ -44,6 +45,12 @@ pub const MAX_LOG_BYTES: u64 = 256 * 1024 * 1024;
 pub const MAX_CHUNKS: usize = 16 * 1024;
 /// Most bytes that a chunk may unpack to.
 pub const MAX_CHUNK_BYTES: usize = 16 * 1024 * 1024;
+/// A chunk that comes to this much is full before its time. What is left up to its limit is room for the record after that.
+#[cfg(feature = "log-write")]
+const FULL_CHUNK_BYTES: usize = MAX_CHUNK_BYTES / 2;
+/// Most bytes that the limits of a log may allow a whole state or a step: both may be the last that a chunk has room for.
+#[cfg(feature = "log-write")]
+pub const MAX_STATE_BYTES: usize = FULL_CHUNK_BYTES - 128;
 pub const MAX_USER_HEADER_BYTES: usize = 64 * 1024;
 pub const MAX_TRAILER_BYTES: usize = 2 * 1024 * 1024;
 

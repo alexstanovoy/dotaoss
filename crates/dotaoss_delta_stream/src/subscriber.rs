@@ -243,6 +243,8 @@ impl<C: Codec> Subscriber<C> {
                     self.on_changes(now, &bundle.changes, out);
                 }
             }
+            // Only the end of a chunk in a log stands for no state.
+            Frame::TickSync(sync) if sync.seq == 0 => return Err(StreamError::OutOfRange),
             Frame::TickSync(sync) => {
                 if self.hears(sync.origin) {
                     self.on_sync(now, &sync, out);
