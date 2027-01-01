@@ -3,7 +3,9 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+};
 
 use super::fx;
 
@@ -643,4 +645,64 @@ fn monkey_king_scepter_drop_and_pickup_does_not_spawn_extra_soldiers() {
         drop_pickup_hits <= steady_hits,
         "dropping/picking Scepter must not spawn extra soldiers (drop/pickup={drop_pickup_hits} > steady={steady_hits})"
     );
+}
+
+fn rad(hero: HeroId) -> Seat {
+    Seat::rad(hero).held().no_auto_attack()
+}
+
+fn dire(hero: HeroId) -> Seat {
+    Seat::dire(hero).held().no_auto_attack()
+}
+
+fn sturdy(hero: HeroId) -> Seat {
+    dire(hero).level(25).items([ItemId::HEART; 2])
+}
+
+fn spirit_bear(s: &mut TestServer, druid: SeatHandle) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0)
+}
+
+/// Live: soldiers of the inner ring strike a Spirit Bear and a Familiar as they strike heroes.
+#[test]
+#[ignore = "pv3 RED: the soldiers of Wukong's Command leave a Spirit Bear alone"]
+fn wukongs_command_soldiers_attack_a_spirit_bear() {
+    let (mut s, [king, druid]) = TestServer::arena([
+        rad(HeroId::MONKEY_KING)
+            .level(18)
+            .learn(Ab::WUKONGS_COMMAND, 3),
+        sturdy(HeroId::LONE_DRUID).offset(700, 700),
+    ])
+    .build();
+    let bear = spirit_bear(&mut s, druid);
+    s.unit(bear).at(arena_east(300)).hold();
+    s.hero(king)
+        .cast_on(Ab::WUKONGS_COMMAND, arena_east(10))
+        .until_cast();
+    let mark = s.checkpoint();
+    s.advance(5.s());
+    s.observe_damage_since(mark, bear).assert_gt(0);
+}
+
+/// Live: every blow of a soldier names the ability, as Gunslinger's second gun does.
+#[test]
+#[ignore = "pv3 RED: the blows of Wukong's soldiers are told as plain attacks"]
+fn wukongs_command_is_credited_with_the_blows_of_its_soldiers() {
+    let (mut s, [king, foe]) = TestServer::arena([
+        rad(HeroId::MONKEY_KING)
+            .level(18)
+            .learn(Ab::WUKONGS_COMMAND, 3),
+        sturdy(HeroId::AXE).east(300),
+    ])
+    .build();
+    s.hero(king)
+        .cast_on(Ab::WUKONGS_COMMAND, arena_east(10))
+        .until_cast();
+    let mark = s.checkpoint();
+    s.advance(5.s());
+    s.observe_damage_since(mark, foe).assert_gt(0);
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::WUKONGS_COMMAND)
+        .assert_gt(0);
 }

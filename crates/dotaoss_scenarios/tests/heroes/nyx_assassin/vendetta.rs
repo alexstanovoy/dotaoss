@@ -4,7 +4,9 @@ use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+};
 
 use super::{fx, nyx_passive_vs};
 
@@ -265,4 +267,30 @@ fn vendetta_haste_is_taken_off_by_a_basic_dispel() {
     s.observe(nyx)
         .has_effect(Ef::NYX_VENDETTA_FAST)
         .assert_false();
+}
+
+/// The attack that breaks Vendetta deals its bonus damage to whatever it strikes, a denied creep too.
+#[test]
+#[ignore = "pv3 RED: Vendetta's bonus damage strikes a denied creep (live 200 of its 200 health, dotaoss 0)"]
+fn vendetta_deals_its_bonus_damage_to_a_denied_creep() {
+    let (mut s, [nyx, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::NYX_ASSASSIN)
+            .level(20)
+            .learn(Ab::VENDETTA, 2)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(900).passive(),
+    ])
+    .build();
+    let creep = s.spawn_demo_melee_creep(nyx, Team::Radiant, arena_offset(150, 0));
+    s.unit(creep).hold().set_vitals(Some(200), None);
+    s.hero(nyx)
+        .cast(Ab::VENDETTA)
+        .until_effect(nyx, Ef::NYX_VENDETTA);
+    let mark = s.checkpoint();
+    s.hero(nyx).attack(creep);
+    s.advance(900.ms());
+    s.observe(nyx).has_effect(Ef::NYX_VENDETTA).assert_false();
+    s.observe_damage_since(mark, creep)
+        .by_ability(Ab::VENDETTA)
+        .assert_gt(0);
 }

@@ -4,7 +4,9 @@ use dotaoss_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, TalentSlot, Vec2,
 };
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, offset,
+};
 
 use super::fx;
 
@@ -209,4 +211,89 @@ fn pl_juxtapose_without_shard_is_rejected() {
     .passive()
     .build();
     s.hero(pl).try_cast(Ab::JUXTAPOSE).expect_any_rejected();
+}
+
+/// Phantom Lancer with rank 3 Juxtapose, and Pudge, whose regeneration outlasts him.
+fn juxtaposer(target_east: i32) -> (TestServer, [SeatHandle; 2]) {
+    TestServer::arena([
+        Seat::rad(HeroId::PHANTOM_LANCER)
+            .level(20)
+            .learn(Ab::JUXTAPOSE, 3),
+        Seat::dire(HeroId::PUDGE).east(target_east).level(25),
+    ])
+    .passive()
+    .build()
+}
+
+/// Strikes `target` once and tells whether an illusion came of it. What came is taken away again.
+fn strike_juxtaposes(s: &mut TestServer, lancer: SeatHandle, target: SeatHandle) -> bool {
+    s.hero(lancer).attack(target).until_hit_on(target);
+    let born = s.illusions_of(lancer);
+    for &illusion in &born {
+        s.hero(lancer).destroy(illusion);
+    }
+    !born.is_empty()
+}
+
+/// Live rolls Juxtapose by pseudo-random sequences, where no more than six blows in a row can miss a
+/// 50 % chance; independent rolls miss seven in a row about once in 250 blows.
+#[test]
+#[ignore = "pv3 RED: Juxtapose rolls every blow on its own"]
+fn juxtapose_misses_no_more_than_six_blows_in_a_row() {
+    let (mut s, [lancer, foe]) = juxtaposer(140);
+    let mut misses = 0;
+    for blow in 0..300 {
+        if blow % 20 == 0 {
+            s.hero(foe).refresh_hero(true, true);
+        }
+        misses = if strike_juxtaposes(&mut s, lancer, foe) {
+            0
+        } else {
+            misses + 1
+        };
+        assert!(
+            misses <= 6,
+            "{misses} blows in a row without an illusion, the last of them blow {blow}"
+        );
+    }
+}
+
+/// The 825 units of rank 4 lie between the two bodies: from 860 between the centers he still rushes.
+#[test]
+#[ignore = "pv3 RED: Phantom Rush measures from center to center"]
+fn phantom_rush_reaches_825_units_between_the_bodies() {
+    let (mut s, [lancer, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PHANTOM_LANCER)
+            .level(20)
+            .learn(Ab::PHANTOM_RUSH, 4),
+        Seat::dire(HeroId::PUDGE).east(860).level(25),
+    ])
+    .passive()
+    .build();
+    s.hero(lancer).attack(foe);
+    s.advance(66.ms());
+    s.observe(lancer)
+        .has_effect(Ef::PHANTOM_RUSH_BOOST)
+        .assert_true();
+}
+
+/// The invisibility of Juxtapose's Shard is no buff that a dispel takes.
+#[test]
+#[ignore = "pv3 RED: a dispel of buffs ends the invisibility of Juxtapose"]
+fn juxtapose_invisibility_outlasts_a_dispel_of_buffs() {
+    let (mut s, [lancer, _]) = TestServer::arena([
+        Seat::rad(HeroId::PHANTOM_LANCER)
+            .level(20)
+            .learn(Ab::JUXTAPOSE, 3)
+            .shard(),
+        Seat::dire(HeroId::PUDGE).east(800).level(20),
+    ])
+    .passive()
+    .build();
+    s.hero(lancer).cast(Ab::JUXTAPOSE).until_cast();
+    s.advance(100.ms());
+    s.observe(lancer).invisible.assert_true();
+    s.dispel(lancer, false, true);
+    s.advance(100.ms());
+    s.observe(lancer).invisible.assert_true();
 }

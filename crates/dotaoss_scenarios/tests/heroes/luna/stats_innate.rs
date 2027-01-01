@@ -3,9 +3,11 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{
+    DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+};
 
-use dotaoss_scenarios::helpers::fx;
+use dotaoss_scenarios::helpers::{arena_passive, dire, fx};
 
 /// Exact Dota 7029 float32-accumulated `(str, agi_f32, int)` for Luna at level `1..=30`
 /// (STR 21 + 2.2/lvl, AGI 24 + 3.2/lvl, INT 23 + 1.9/lvl).
@@ -138,4 +140,80 @@ fn luna_lunar_blessing_manta_illusion_does_not_emit_aura_to_distant_ally() {
         .has_effect(Ef::LUNAR_BLESSING)
         .assert_false();
     s.observe(ally).attack_damage.assert_eq(65);
+}
+
+fn summon_bear(s: &mut TestServer, druid: SeatHandle, at: i32) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(at)).hold();
+    bear
+}
+
+fn luna_keeps_her_blessing(lift: impl FnOnce(&mut TestServer, SeatHandle, SeatHandle)) {
+    let (mut s, [luna, od]) = arena_passive([
+        Seat::rad(HeroId::LUNA).level(18).item("item_cyclone"),
+        dire(
+            HeroId::OBSIDIAN_DESTROYER,
+            350,
+            18,
+            &[(Ab::ASTRAL_IMPRISONMENT, 4)],
+        ),
+    ]);
+    s.observe(luna).attack_damage.assert_eq(143);
+    lift(&mut s, luna, od);
+    s.advance(1500.ms());
+    s.observe(luna).invulnerable.assert_true();
+    s.observe(luna).attack_damage.assert_eq(143);
+}
+
+#[test]
+#[ignore = "pv3 RED: Luna loses her own Lunar Blessing while a cyclone holds her"]
+fn lunar_blessing_stays_on_luna_in_a_cyclone() {
+    luna_keeps_her_blessing(|s, luna, _| {
+        s.hero(luna).use_item_on("item_cyclone", luna).until_cast();
+    });
+}
+
+#[test]
+#[ignore = "pv3 RED: Luna loses her own Lunar Blessing while Astral Imprisonment holds her"]
+fn lunar_blessing_stays_on_luna_in_astral_imprisonment() {
+    luna_keeps_her_blessing(|s, luna, od| {
+        s.hero(od)
+            .cast_on(Ab::ASTRAL_IMPRISONMENT, luna)
+            .until_cast();
+    });
+}
+
+/// The blessing is an aura for heroes, and a Spirit Bear is taken for one.
+#[test]
+#[ignore = "pv3 RED: Lunar Blessing leaves out an allied Spirit Bear"]
+fn lunar_blessing_reaches_an_allied_spirit_bear() {
+    let (mut s, [druid, luna, sven]) = arena_passive([
+        Seat::rad(HeroId::LONE_DRUID).level(18),
+        Seat::rad(HeroId::LUNA).east(300).level(18),
+        Seat::rad(HeroId::SVEN).east(450).level(18),
+    ]);
+    let bear = summon_bear(&mut s, druid, 150);
+    s.advance(1.s());
+    // Control: a hero beside her has the 18 of her level.
+    s.observe(sven).attack_damage.assert_eq(166);
+    s.observe(bear).attack_damage.assert_eq(118);
+    s.hero(luna).stop();
+}
+
+#[test]
+#[ignore = "pv3 RED: an ally loses Luna's Lunar Blessing while a cyclone holds him"]
+fn lunar_blessing_stays_on_an_ally_in_a_cyclone() {
+    let (mut s, [_luna, sven]) = arena_passive([
+        Seat::rad(HeroId::LUNA).level(18),
+        Seat::rad(HeroId::SVEN)
+            .east(200)
+            .level(18)
+            .item("item_cyclone"),
+    ]);
+    s.observe(sven).attack_damage.assert_eq(166);
+    s.hero(sven).use_item_on("item_cyclone", sven).until_cast();
+    s.advance(1.s());
+    s.observe(sven).invulnerable.assert_true();
+    s.observe(sven).attack_damage.assert_eq(166);
 }

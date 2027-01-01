@@ -177,3 +177,26 @@ fn degen_aura_manta_illusion_projects_aura() {
     s.advance(1.4.s());
     s.observe(pudge).move_speed.assert_eq(fx(210));
 }
+
+/// Degen Aura's slow holds for a second after an enemy leaves it, whatever Status Resistance he has.
+#[test]
+#[ignore = "pv3 RED: Status Resistance does not shorten Degen Aura's linger (live 31 ticks at 0% and at 16%)"]
+fn degen_aura_lingers_a_full_second_through_status_resistance() {
+    let (mut s, [_omni, foe]) = TestServer::arena([
+        Seat::rad(HeroId::OMNIKNIGHT).level(10).passive(),
+        Seat::dire(HeroId::PUDGE)
+            .east(200)
+            .item("item_sange_and_yasha")
+            .passive(),
+    ])
+    .build();
+    s.advance(300.ms());
+    s.observe(foe)
+        .has_effect(Ef::DEGEN_AURA_EFFECT)
+        .assert_true();
+    s.hero(foe).at(arena_east(1200)).hold();
+    s.advance(800.ms());
+    s.observe(foe)
+        .has_effect(Ef::DEGEN_AURA_EFFECT)
+        .assert_true();
+}

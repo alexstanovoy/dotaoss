@@ -4,6 +4,7 @@ use dotaoss_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot,
 };
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::{arena_passive, rad};
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{fx, lina_passive_vs_axe};
@@ -430,4 +431,29 @@ fn lina_l25l_slow_burn_crit_does_not_proc_for_manta_illusions() {
             "Control: real Lina procs 150% L25L crit on Slow-Burning target (195..=212)",
             195..=212,
         ));
+}
+
+#[test]
+#[ignore = "pv3 RED: status resistance cuts Slow Burn short of its last beat"]
+fn slow_burn_is_not_shortened_by_status_resistance() {
+    let (mut s, [lina, axe]) = arena_passive([
+        rad(HeroId::LINA, 18, &[(Ab::DRAGON_SLAVE, 4)]),
+        Seat::dire(HeroId::AXE).east(300).level(18).items([
+            "item_heart",
+            "item_heart",
+            "item_sange_and_yasha",
+        ]),
+    ]);
+    let wave = s.checkpoint();
+    s.hero(lina)
+        .cast_on(Ab::DRAGON_SLAVE, arena_east(300))
+        .until_effect(axe, Ef::LINA_SLOW_BURN);
+    s.advance(500.ms());
+    // Control: the wave itself.
+    s.observe_damage_since(wave, axe).assert_eq(170);
+    s.advance(3.s());
+    s.observe(axe).has_effect(Ef::LINA_SLOW_BURN).assert_true();
+    s.advance(1.s());
+    s.observe_damage_since(wave, axe)
+        .assert_in(Interval::data("170 and four beats of 28", 280..=284));
 }

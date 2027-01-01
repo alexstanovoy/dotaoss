@@ -4,6 +4,7 @@
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::{arena_passive, rad};
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
 #[test]
@@ -272,4 +273,35 @@ fn lucent_beam_silenced_cast_rejected() {
     s.hero(luna)
         .try_cast_on(Ab::LUCENT_BEAM, foe)
         .expect_any_rejected();
+}
+
+/// The two further beams fall on whom Luna's side sees.
+#[test]
+#[ignore = "pv3 RED: Lucent Beam's further beams strike an invisible enemy"]
+fn lucent_beam_talent_passes_over_an_invisible_enemy() {
+    let (mut s, [luna, front, hidden, back]) = arena_passive([
+        rad(HeroId::LUNA, 25, &[(Ab::LUCENT_BEAM, 4)]).talent("special_bonus_unique_luna_5"),
+        Seat::dire(HeroId::AXE)
+            .east(300)
+            .level(18)
+            .item("item_heart"),
+        Seat::dire(HeroId::AXE)
+            .east(420)
+            .level(18)
+            .items(["item_invis_sword", "item_heart"]),
+        Seat::dire(HeroId::AXE)
+            .east(600)
+            .level(18)
+            .item("item_heart"),
+    ]);
+    s.hero(hidden).use_item("item_invis_sword").until_cast();
+    s.advance(600.ms());
+    s.observe(hidden).invisible.assert_true();
+    let beam = s.checkpoint();
+    s.hero(luna).cast_on(Ab::LUCENT_BEAM, front).until_cast();
+    s.advance(200.ms());
+    // Control: the target and the one in sight behind it are both struck.
+    s.observe_damage_since(beam, front).assert_gt(0);
+    s.observe_damage_since(beam, back).assert_gt(0);
+    s.observe_damage_since(beam, hidden).assert_eq(0);
 }

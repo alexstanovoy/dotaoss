@@ -539,3 +539,28 @@ fn phoenix_fire_spirits_and_icarus_dive_burn_twenty_beats() {
             228..=240,
         ));
 }
+
+/// A spirit on its way burns where it lands, whatever became of Phoenix.
+#[test]
+#[ignore = "pv3 RED: the Fire Spirits in flight vanish with a dying Phoenix"]
+fn fire_spirit_in_flight_burns_after_phoenix_died() {
+    let (mut s, [phoenix, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX)
+            .level(20)
+            .learn(Ab::FIRE_SPIRITS, 4),
+        Seat::dire(HeroId::PUDGE).east(1100).level(20),
+    ])
+    .passive()
+    .build();
+    s.hero(phoenix).cast(Ab::FIRE_SPIRITS).until_cast();
+    s.advance(200.ms());
+    s.hero(phoenix)
+        .cast_on(Ab::LAUNCH_FIRE_SPIRIT, arena_east(1100))
+        .until_cast();
+    s.advance(200.ms());
+    s.hero(phoenix).suicide();
+    s.advance(1500.ms());
+    s.observe(foe)
+        .has_effect(Ef::FIRE_SPIRIT_BURN)
+        .assert_true();
+}

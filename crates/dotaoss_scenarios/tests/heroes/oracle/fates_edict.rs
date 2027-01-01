@@ -1,8 +1,9 @@
 //! Oracle W (`oracle_fates_edict`) tests: rank sweep, Disarm + 100% MR on enemy & ally,
 //! modifier parity, BKB ally & enemy, Basic Dispel, Linken's/Lotus, and Status Resistance.
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, ItemId, Team};
-use dotaoss_testkit::{DurationExt, Interval, arena_east};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, Team};
+use dotaoss_scenarios::Build as _;
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{duel, lina_foe, oracle_base, sven_ally, trio};
 
@@ -287,4 +288,31 @@ fn fates_edict_negative_controls_recast_refresh_and_creeps() {
     s.advance(100.ms());
     s.hero(oracle).cast_on(Ab::FATES_EDICT, creep).until_cast();
     s.observe_unit(creep).disarmed.assert_true();
+}
+
+/// On an ally Fate's Edict is a debuff as well: he rids himself of the disarm with a dispel of his own.
+#[test]
+#[ignore = "pv3 RED: an ally's own dispel leaves Fate's Edict on him"]
+fn fates_edict_on_an_ally_is_cleared_by_his_own_manta_style() {
+    let (mut s, [oracle, ally, _]) = TestServer::arena([
+        Seat::rad(HeroId::ORACLE)
+            .level(20)
+            .learn(Ab::FATES_EDICT, 4),
+        Seat::rad(HeroId::SVEN)
+            .east(250)
+            .level(20)
+            .item("item_manta"),
+        Seat::dire(HeroId::LINA).east(1200).level(20),
+    ])
+    .passive()
+    .build();
+    s.hero(oracle).cast_on(Ab::FATES_EDICT, ally).until_cast();
+    s.advance(100.ms());
+    s.observe(ally).disarmed.assert_true();
+    s.hero(ally).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    s.observe(ally)
+        .has_effect(Ef::ORACLE_FATES_EDICT)
+        .assert_false();
+    s.observe(ally).disarmed.assert_false();
 }

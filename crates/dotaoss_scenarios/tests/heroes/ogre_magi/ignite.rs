@@ -3,7 +3,7 @@
 //! on recast, L10R +10 DPS, basic dispel (Manta), BKB, Linken's Sphere (blocked primary vs
 //! secondary!), Lotus Orb, and Kaya drop mid-burn.
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
@@ -176,4 +176,78 @@ fn ignite_duration_extension_basic_dispel_bkb_linkens_lotus_and_kaya_drop() {
     s.observe_damage_since(m_bkb, foe)
         .by_ability(Ab::IGNITE)
         .assert_in(Interval::data("Ignite vs BKB Pudge over 2.5s", 0..=65));
+}
+
+fn sturdy(seat: Seat) -> Seat {
+    seat.level(20).items([ItemId::HEART; 3]).passive()
+}
+
+/// The other enemy Ignite is thrown at is the nearest to its target, whether a hero or a creep, and
+/// however near to Ogre Magi another stands.
+#[test]
+#[ignore = "pv3 RED: Ignite's second fireball goes to the nearer creep (dotaoss to the hero)"]
+fn ignite_second_target_is_the_nearer_creep_over_a_hero() {
+    let (mut s, [ogre, first, hero]) = TestServer::arena([
+        Seat::rad(HeroId::OGRE_MAGI)
+            .level(10)
+            .learn(Ab::IGNITE, 1)
+            .passive(),
+        sturdy(Seat::dire(HeroId::PUDGE).east(400)),
+        sturdy(Seat::dire(HeroId::SVEN).offset(100, 250)),
+    ])
+    .build();
+    let creep = s.spawn_demo_melee_creep(ogre, Team::Dire, arena_offset(550, -100));
+    s.unit(creep).hold();
+    s.hero(ogre).cast_on(Ab::IGNITE, first).until_cast();
+    s.advance(800.ms());
+    s.observe(first).has_effect(Ef::OGRE_IGNITE).assert_true();
+    s.observe(creep).has_effect(Ef::OGRE_IGNITE).assert_true();
+    s.observe(hero).has_effect(Ef::OGRE_IGNITE).assert_false();
+}
+
+/// Nobody is left for the second fireball where every other enemy burns already.
+#[test]
+#[ignore = "pv3 RED: Ignite's second fireball passes over an enemy who burns (dotaoss adds 7 s to him)"]
+fn ignite_second_target_is_never_already_burning() {
+    let (mut s, [ogre, first, other]) = TestServer::arena([
+        Seat::rad(HeroId::OGRE_MAGI)
+            .level(10)
+            .learn(Ab::IGNITE, 1)
+            .passive(),
+        sturdy(Seat::dire(HeroId::PUDGE).east(400)),
+        sturdy(Seat::dire(HeroId::SVEN).offset(300, 300)),
+    ])
+    .build();
+    s.hero(ogre).cast_on(Ab::IGNITE, first).until_cast();
+    s.advance(800.ms());
+    // Control: the first Ignite had `other` free to burn.
+    s.observe(other).has_effect(Ef::OGRE_IGNITE).assert_true();
+    s.hero(ogre)
+        .refresh_hero(true, true)
+        .cast_on(Ab::IGNITE, first)
+        .until_cast();
+    // The first Ignite's 7 s are over, and a second one on `other` would have added 7 s to them.
+    s.advance(6500.ms());
+    s.observe(first).has_effect(Ef::OGRE_IGNITE).assert_true();
+    s.observe(other).has_effect(Ef::OGRE_IGNITE).assert_false();
+}
+
+/// Ignite sets its own clock: Status Resistance takes nothing off its 7 s.
+#[test]
+#[ignore = "pv3 RED: Ignite burns its full 7 s through Status Resistance (live 210 ticks at 0% and at 16%)"]
+fn ignite_burns_its_full_duration_through_status_resistance() {
+    let (mut s, [ogre, foe]) = TestServer::arena([
+        Seat::rad(HeroId::OGRE_MAGI)
+            .level(10)
+            .learn(Ab::IGNITE, 1)
+            .passive(),
+        // 16% Status Resistance, which would leave 5.88 s.
+        sturdy(Seat::dire(HeroId::SVEN).east(300)).item("item_sange_and_yasha"),
+    ])
+    .build();
+    s.hero(ogre)
+        .cast_on(Ab::IGNITE, foe)
+        .until_effect(foe, Ef::OGRE_IGNITE);
+    s.advance(6500.ms());
+    s.observe(foe).has_effect(Ef::OGRE_IGNITE).assert_true();
 }

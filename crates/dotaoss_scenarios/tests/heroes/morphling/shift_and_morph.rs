@@ -2,7 +2,9 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+};
 
 use super::fx;
 
@@ -782,4 +784,127 @@ fn morphling_keeps_every_companion_button_and_throws_alchemist_concoction() {
         0,
         "Morphling must not self-detonate Unstable Concoction when Throw is on the bar"
     );
+}
+
+fn rad(hero: HeroId) -> Seat {
+    Seat::rad(hero).held().no_auto_attack()
+}
+
+fn dire(hero: HeroId) -> Seat {
+    Seat::dire(hero).held().no_auto_attack()
+}
+
+/// The two images of a fresh Manta Style.
+fn manta_images(s: &mut TestServer, owner: SeatHandle) -> [UnitHandle; 2] {
+    s.hero(owner).use_item(ItemId::MANTA).until_cast();
+    s.advance(0.25.s());
+    [s.illusion(owner, 0), s.illusion(owner, 1)]
+}
+
+/// Live: strength stops at the points it had when the form began.
+#[test]
+#[ignore = "pv3 RED: Attribute Shift goes on under Morph"]
+fn morph_switches_attribute_shift_off() {
+    let (mut s, [morphling, foe]) = TestServer::arena([
+        rad(HeroId::MORPHLING)
+            .level(12)
+            .learn(Ab::ATTRIBUTE_SHIFT_AGI, 4)
+            .learn(Ab::MORPH, 3),
+        dire(HeroId::SNIPER).level(12).east(400),
+    ])
+    .build();
+    s.hero(morphling)
+        .cast(Ab::ATTRIBUTE_SHIFT_STR)
+        .until_effect(morphling, Ef::ATTRIBUTE_SHIFT_STR);
+    s.advance(0.5.s());
+    s.hero(morphling).cast_on(Ab::MORPH, foe).until_cast();
+    s.advance(0.1.s());
+    s.observe(morphling)
+        .has_effect(Ef::ATTRIBUTE_SHIFT_STR)
+        .assert_false();
+}
+
+/// Live: 87 damage as Axe and 79 as Dragon Knight, whose innate gives no strength. Health, armor
+/// and the same form with a Reaver show that only the damage of the innate's 8 strength is missing.
+#[test]
+#[ignore = "pv3 RED: the strength of a copied One Man Army adds no damage"]
+fn one_man_army_strength_adds_damage_to_a_morphling_as_axe() {
+    let (mut s, [morphling, foe]) = TestServer::arena([
+        rad(HeroId::MORPHLING).level(18).learn(Ab::MORPH, 3),
+        dire(HeroId::AXE).level(18).east(400),
+    ])
+    .build();
+    s.hero(morphling).cast_on(Ab::MORPH, foe).until_cast();
+    s.advance(0.3.s());
+    s.observe(morphling).max_hp.assert_eq(1620);
+    s.observe(morphling).attack_damage.assert_eq(87);
+}
+
+/// Live: the images of a Morphling in Axe's form are Axes, melee and with Axe's own base damage.
+#[test]
+#[ignore = "pv3 RED: images made under Morph are Morphlings"]
+fn images_made_under_morph_have_the_copied_form() {
+    let (mut s, [morphling, foe]) = TestServer::arena([
+        rad(HeroId::MORPHLING)
+            .level(18)
+            .learn(Ab::MORPH, 3)
+            .item(ItemId::MANTA),
+        dire(HeroId::AXE).level(18).east(400),
+    ])
+    .build();
+    s.hero(morphling).cast_on(Ab::MORPH, foe).until_cast();
+    s.advance(0.3.s());
+    let [image, _] = manta_images(&mut s, morphling);
+    s.observe(image).attack_damage.assert_in(Interval::data(
+        "read on both images: Axe's base damage and 83 strength",
+        112..=114,
+    ));
+}
+
+/// Live: 14.59 armor. Momentum pays for speed above the form's own 305, not above Morphling's.
+#[test]
+#[ignore = "pv3 RED: Momentum counts a copied form's own base speed as bonus speed"]
+fn momentum_of_a_morphling_as_elder_titan_counts_speed_above_the_forms_base() {
+    let (mut s, [morphling, foe]) = TestServer::arena([
+        rad(HeroId::MORPHLING).level(13).learn(Ab::MORPH, 3),
+        dire(HeroId::ELDER_TITAN).level(13).east(400),
+    ])
+    .build();
+    s.hero(morphling).cast_on(Ab::MORPH, foe).until_cast();
+    s.advance(0.3.s());
+    s.observe(morphling).armor.assert_in(Interval::data(
+        "read: 14.589, of which 1.689 is the innate's",
+        Fixed::from_ratio(1455, 100)..=Fixed::from_ratio(1463, 100),
+    ));
+}
+
+/// Live: no Tailwind and 297.5 speed after the cast that takes the form; a Shackleshot cast in the
+/// form conjures one.
+#[test]
+#[ignore = "pv3 RED: the cast of Morph itself conjures a Tailwind in Windranger's form"]
+fn taking_windrangers_form_conjures_no_tailwind() {
+    let (mut s, [morphling, foe]) = TestServer::arena([
+        rad(HeroId::MORPHLING).level(13).learn(Ab::MORPH, 3),
+        dire(HeroId::WINDRUNNER).level(13).east(400),
+    ])
+    .build();
+    s.hero(morphling).cast_on(Ab::MORPH, foe).until_cast();
+    s.advance(0.3.s());
+    s.observe(morphling).has_effect(Ef::TAILWIND).assert_false();
+}
+
+/// Live: 99 damage. The form has Kez's three spells and no Switch Discipline, whose Katana is what
+/// adds to the base damage of its bearer.
+#[test]
+#[ignore = "pv3 RED: a Morphling in Kez's form has the base damage of a Katana bearer"]
+fn a_morphling_as_kez_has_no_katana_damage() {
+    let (mut s, [morphling, foe]) = TestServer::arena([
+        rad(HeroId::MORPHLING).level(13).learn(Ab::MORPH, 3),
+        dire(HeroId::KEZ).level(13).east(400),
+    ])
+    .build();
+    s.hero(morphling).cast_on(Ab::MORPH, foe).until_cast();
+    s.advance(0.3.s());
+    s.observe(foe).attack_damage.assert_eq(116);
+    s.observe(morphling).attack_damage.assert_eq(99);
 }

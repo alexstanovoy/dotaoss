@@ -2,7 +2,9 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+};
 
 use super::fx;
 
@@ -513,4 +515,44 @@ fn heartstopper_aura_r4_decay_over_6s_matches_live() {
         1468..=1482,
     ));
     let _ = necro;
+}
+
+fn rad(hero: HeroId) -> Seat {
+    Seat::rad(hero).held().no_auto_attack()
+}
+
+fn dire(hero: HeroId) -> Seat {
+    Seat::dire(hero).held().no_auto_attack()
+}
+
+/// The two images of a fresh Manta Style.
+fn manta_images(s: &mut TestServer, owner: SeatHandle) -> [UnitHandle; 2] {
+    s.hero(owner).use_item(ItemId::MANTA).until_cast();
+    s.advance(0.25.s());
+    [s.illusion(owner, 0), s.illusion(owner, 1)]
+}
+
+/// Live: the images go from 1380 health to 1328, a hero of 1480 beside them to 1422: the same 2.3%
+/// a second for both, without the threefold damage an image takes.
+#[test]
+#[ignore = "pv3 RED: Heartstopper Aura takes an image's health at the image's damage rate"]
+fn heartstopper_aura_wears_an_image_down_no_faster_than_a_hero() {
+    let (mut s, [necrophos, axe]) = TestServer::arena([
+        rad(HeroId::NECROPHOS)
+            .level(18)
+            .learn(Ab::HEARTSTOPPER_AURA, 4),
+        dire(HeroId::AXE).level(10).east(300).item(ItemId::MANTA),
+    ])
+    .build();
+    let [image, _] = manta_images(&mut s, axe);
+    s.unit(image).at(arena_east(450)).hold();
+    s.hero(necrophos).stop();
+    s.advance(3.s());
+    s.observe(image)
+        .has_effect(Ef::NECROPHOS_HEARTSTOPPER_AURA)
+        .assert_true();
+    s.observe(image).hp.assert_in(Interval::data(
+        "1380 less three seconds of 31.7, and some regeneration",
+        1300..=1345,
+    ));
 }

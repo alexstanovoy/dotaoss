@@ -4,7 +4,9 @@ use dotaoss_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, TalentSlot, Vec2,
 };
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, offset,
+};
 
 use super::{fx, od_passive_vs_axe, od_vs_axe, use_bkb};
 
@@ -403,4 +405,54 @@ fn od_astral_imprisonment_banishes_debuff_immune_ally() {
         .until_cast();
     s.advance(150.ms());
     s.observe(ally).invulnerable.assert_true();
+}
+
+fn astral_on_a_resistant_lina(rank: u8) -> (TestServer, [SeatHandle; 2]) {
+    let (mut s, [od, lina]) = TestServer::arena([
+        Seat::rad(HeroId::OBSIDIAN_DESTROYER)
+            .level(20)
+            .learn(Ab::ASTRAL_IMPRISONMENT, rank)
+            .passive(),
+        // 16% Status Resistance.
+        Seat::dire(HeroId::LINA)
+            .east(300)
+            .level(20)
+            .item("item_sange_and_yasha")
+            .passive(),
+    ])
+    .build();
+    s.hero(od)
+        .cast_on(Ab::ASTRAL_IMPRISONMENT, lina)
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(lina).invulnerable.assert_true();
+    (s, [od, lina])
+}
+
+/// Status Resistance shortens the prison of an enemy: 4 s at 16% are 3.36 s.
+#[test]
+#[ignore = "pv3 RED: Status Resistance shortens Astral Imprisonment (live 101 ticks of 120 at 16%)"]
+fn astral_imprisonment_is_shortened_by_status_resistance() {
+    let (mut s, [_od, lina]) = astral_on_a_resistant_lina(4);
+    s.advance(3.s());
+    s.observe(lina).invulnerable.assert_true();
+    s.advance(500.ms());
+    s.observe(lina).invulnerable.assert_false();
+}
+
+/// Status Resistance shortens how long the victim goes without the stolen mana, 30 s to 25.2 s,
+/// and leaves the thief his full time.
+#[test]
+#[ignore = "pv3 RED: Status Resistance shortens the loss of max mana to Astral Imprisonment (live 756 ticks of 900 at 16%)"]
+fn astral_mana_loss_is_shortened_by_status_resistance() {
+    let (mut s, [od, lina]) = astral_on_a_resistant_lina(1);
+    // 16% of Lina's 1323 is 212.
+    s.observe(lina).max_mana.assert_eq(1323 - 212);
+    s.advance(24.s());
+    s.observe(lina).max_mana.assert_eq(1323 - 212);
+    s.advance(3.s());
+    s.observe(od)
+        .has_effect(Ef::ASTRAL_MANA_STEAL_BUFF)
+        .assert_true();
+    s.observe(lina).max_mana.assert_eq(1323);
 }

@@ -1,10 +1,13 @@
 //! Section C: Q — Entangle (`lone_druid_entangle`) & W — Spirit Link (`lone_druid_spirit_link`).
 
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::{arena_passive, dire, rad};
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team, UnitKind};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east, offset,
+};
 
 use super::{fx, ld_passive_vs_pudge, summon_bear_bound};
 
@@ -294,4 +297,123 @@ fn spirit_link_hastes_the_druid_without_a_bear() {
         .level
         .assert_eq(4);
     s.observe(ld).move_speed.assert_eq(fx(360));
+}
+
+fn summon_golem(s: &mut TestServer, warlock: SeatHandle, at: i32) -> UnitHandle {
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(at))
+        .until_cast();
+    let golem = s.summoned(warlock, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
+    // The stun of its landing passes first.
+    s.advance(1500.ms());
+    s.unit(golem).at(arena_east(at)).hold();
+    golem
+}
+
+fn manta_image(s: &mut TestServer, owner: SeatHandle, at: i32) -> UnitHandle {
+    s.hero(owner).use_item(ItemId::MANTA).until_cast();
+    s.advance(200.ms());
+    let image = s.illusion(owner, 0);
+    s.unit(image).at(arena_east(at)).hold();
+    image
+}
+
+/// A creep-hero counts as a hero: the cast lays two stacks on it, short of the five that root.
+#[test]
+#[ignore = "pv3 RED: Entangle roots a creep-hero on the cast instead of giving it two stacks"]
+fn entangle_cast_gives_a_creep_hero_two_stacks_and_no_root() {
+    let (mut s, [druid, warlock]) = arena_passive([
+        rad(HeroId::LONE_DRUID, 18, &[(Ab::LONE_DRUID_ENTANGLE, 4)]),
+        dire(HeroId::WARLOCK, 700, 18, &[(Ab::CHAOTIC_OFFERING, 1)]),
+    ]);
+    let golem = summon_golem(&mut s, warlock, 300);
+    s.hero(druid)
+        .cast_on(Ab::LONE_DRUID_ENTANGLE, arena_east(300))
+        .until_cast();
+    s.advance(200.ms());
+    // Control: the golem lives through the cast.
+    s.observe(golem).alive.assert_true();
+    s.observe(golem).rooted.assert_false();
+    s.observe(golem)
+        .has_effect(Ef::LONE_DRUID_ENTANGLE_COUNTER)
+        .assert_true();
+}
+
+/// An illusion of a hero takes the two stacks a hero does.
+#[test]
+#[ignore = "pv3 RED: Entangle roots a hero's illusion on the cast instead of giving it two stacks"]
+fn entangle_cast_gives_an_illusion_two_stacks_and_no_root() {
+    let (mut s, [druid, axe]) = arena_passive([
+        rad(HeroId::LONE_DRUID, 18, &[(Ab::LONE_DRUID_ENTANGLE, 4)]),
+        Seat::dire(HeroId::AXE)
+            .east(1200)
+            .level(18)
+            .item(ItemId::MANTA),
+    ]);
+    let image = manta_image(&mut s, axe, 300);
+    s.hero(druid)
+        .cast_on(Ab::LONE_DRUID_ENTANGLE, arena_east(300))
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(image).alive.assert_true();
+    s.observe(image).rooted.assert_false();
+    s.observe(image)
+        .has_effect(Ef::LONE_DRUID_ENTANGLE_COUNTER)
+        .assert_true();
+}
+
+/// With the Scepter a rooted foe can be rooted again, and each root burns for its own 2.4 s.
+#[test]
+#[ignore = "pv3 RED: a second Scepter Entangle takes the place of the first instead of burning beside it"]
+fn scepter_entangle_burns_twice_while_two_roots_overlap() {
+    let (mut s, [druid, axe]) = arena_passive([
+        rad(HeroId::LONE_DRUID, 18, &[(Ab::LONE_DRUID_ENTANGLE, 4)]).scepter(),
+        Seat::dire(HeroId::AXE)
+            .east(300)
+            .level(18)
+            .items(["item_heart"; 2]),
+    ]);
+    let first = s.checkpoint();
+    s.hero(druid)
+        .cast_on(Ab::LONE_DRUID_ENTANGLE, arena_east(300))
+        .until_effect(axe, Ef::LONE_DRUID_ENTANGLED);
+    // Control: one root has burnt 65 in its first 0.9 s.
+    s.advance(900.ms());
+    s.observe_damage_since(first, axe)
+        .assert_in(Interval::data("five beats of 13, one either way", 52..=78));
+    s.hero(druid).refresh_hero(true, true);
+    s.hero(druid)
+        .cast_on(Ab::LONE_DRUID_ENTANGLE, arena_east(300))
+        .until_cast();
+    s.advance(3.s());
+    s.observe(axe).rooted.assert_false();
+    s.observe_damage_since(first, axe).assert_in(Interval::data(
+        "two whole roots of 13 beats of 13, one beat either way each",
+        312..=364,
+    ));
+}
+
+/// The stacks are a debuff like any other: 16% status resistance makes their 7 s 5.88.
+#[test]
+#[ignore = "pv3 RED: status resistance does not shorten the stacks of Entangle"]
+fn entangle_stacks_are_shortened_by_status_resistance() {
+    let (mut s, [druid, axe]) = arena_passive([
+        rad(HeroId::LONE_DRUID, 18, &[(Ab::LONE_DRUID_ENTANGLE, 1)]),
+        Seat::dire(HeroId::AXE)
+            .east(300)
+            .level(18)
+            .item("item_sange_and_yasha"),
+    ]);
+    s.hero(druid)
+        .cast_on(Ab::LONE_DRUID_ENTANGLE, arena_east(300))
+        .until_effect(axe, Ef::LONE_DRUID_ENTANGLE_COUNTER);
+    // Control: they last most of it.
+    s.advance(5500.ms());
+    s.observe(axe)
+        .has_effect(Ef::LONE_DRUID_ENTANGLE_COUNTER)
+        .assert_true();
+    s.advance(900.ms());
+    s.observe(axe)
+        .has_effect(Ef::LONE_DRUID_ENTANGLE_COUNTER)
+        .assert_false();
 }

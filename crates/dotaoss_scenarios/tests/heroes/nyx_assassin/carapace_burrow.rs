@@ -3,7 +3,7 @@
 use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 #[test]
@@ -392,4 +392,28 @@ fn nyx_manta_illusion_inherits_scarab_metabolism_move_speed() {
         ill_ms >= real_ms - Fixed::from_int(2) && ill_ms <= real_ms + Fixed::from_int(2),
         "Nyx Manta illusion must inherit Scarab Metabolism MS bonus (real_ms={real_ms}, ill_ms={ill_ms})"
     );
+}
+
+/// While burrowed, "Scarab Metabolism is always active at 3x strength", Break or not.
+#[test]
+#[ignore = "pv3 RED: Break leaves a burrowed Nyx his Scarab Metabolism (live 385 move speed, dotaoss 310)"]
+fn burrowed_nyx_keeps_scarab_metabolism_under_break() {
+    let (mut s, [nyx, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::NYX_ASSASSIN)
+            .level(20)
+            .scepter()
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(700).passive(),
+    ])
+    .build();
+    s.hero(nyx)
+        .cast(Ab::BURROW)
+        .until_effect(nyx, Ef::NYX_BURROW);
+    s.advance(100.ms());
+    // Control: 310 and three times the 25 of level 20.
+    s.observe(nyx).move_speed.assert_eq(Fixed::from_int(385));
+    s.hero(nyx).break_passives(3.s());
+    s.advance(500.ms());
+    s.observe(nyx).broken.assert_true();
+    s.observe(nyx).move_speed.assert_eq(Fixed::from_int(385));
 }

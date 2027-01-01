@@ -1,10 +1,12 @@
 //! Objurgation (E) and Sanity's Eclipse (R) scenarios for Outworld Destroyer.
 
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, TalentSlot, Vec2,
+    AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, TalentSlot, Team, Vec2,
 };
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, offset,
+};
 
 use super::{fx, od_passive_vs_axe, od_vs_axe, use_bkb};
 
@@ -398,4 +400,35 @@ fn od_manta_illusion_inherits_objurgation_passive_max_mana() {
         "OD Manta illusion must inherit Objurgation passive max mana (real={real_max_mana}, ill={})",
         s.unit_view(ill).max_mana
     );
+}
+
+fn sturdy(seat: Seat) -> Seat {
+    seat.level(20).items([ItemId::HEART; 3]).passive()
+}
+
+/// Sanity's Eclipse "deals damage to enemies", creeps among them.
+#[test]
+#[ignore = "pv3 RED: Sanity's Eclipse damages creeps (dotaoss heroes alone)"]
+fn sanity_eclipse_damages_a_lane_creep() {
+    let (mut s, [od, foe]) = TestServer::arena([
+        Seat::rad(HeroId::OBSIDIAN_DESTROYER)
+            .level(6)
+            .learn(Ab::SANITY_ECLIPSE, 1)
+            .passive(),
+        sturdy(Seat::dire(HeroId::PUDGE).east(450)),
+    ])
+    .build();
+    let creep = s.spawn_demo_melee_creep(od, Team::Dire, arena_offset(450, 150));
+    s.unit(creep).hold();
+    let mark = s.checkpoint();
+    s.hero(od)
+        .cast_on(Ab::SANITY_ECLIPSE, arena_east(450))
+        .until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::SANITY_ECLIPSE)
+        .assert_gt(0);
+    s.observe_damage_since(mark, creep)
+        .by_ability(Ab::SANITY_ECLIPSE)
+        .assert_gt(0);
 }

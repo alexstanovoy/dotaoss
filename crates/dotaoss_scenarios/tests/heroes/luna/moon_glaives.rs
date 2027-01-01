@@ -2,9 +2,12 @@
 //! `by_ability(Ab::MOON_GLAIVE)` inflictor, Gleipnir widening 500u -> 575u, Diffusal 60% potency,
 //! Manta illusion bouncing, Break, and cancelled attack windup.
 
-use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, TalentSlot};
+use dotaoss_proto::{AbilityId as Ab, CreepTier, HeroId, ItemId, TalentSlot, Team, UnitKind};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_scenarios::helpers::{arena_passive, rad};
+use dotaoss_testkit::{
+    DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east, offset,
+};
 
 #[test]
 fn moon_glaives_ranks_1_to_4_bounces_falloff_l10r_gleipnir_and_break() {
@@ -261,4 +264,130 @@ fn moon_glaives_two_concurrent_chains_in_flight() {
         "two concurrent Moon Glaive chains both complete (~2x single chain)",
         550..=1400,
     ));
+}
+
+/// An ethereal unit cannot be attacked, so a glaive passes it over for the foe behind it.
+#[test]
+#[ignore = "pv3 RED: Moon Glaives spend their bounces on an ethereal unit"]
+fn moon_glaives_pass_over_an_ethereal_unit() {
+    let (mut s, [luna, front, ghost, back]) = arena_passive([
+        rad(HeroId::LUNA, 18, &[(Ab::MOON_GLAIVE, 1)]),
+        Seat::dire(HeroId::LINA)
+            .east(250)
+            .level(18)
+            .item("item_heart"),
+        Seat::dire(HeroId::LINA)
+            .east(400)
+            .level(18)
+            .items(["item_ghost", "item_heart"]),
+        Seat::dire(HeroId::LINA)
+            .east(600)
+            .level(18)
+            .item("item_heart"),
+    ]);
+    s.hero(ghost).use_item("item_ghost").until_cast();
+    s.advance(100.ms());
+    s.observe(ghost).ethereal.assert_true();
+    let blow = s.checkpoint();
+    s.hero(luna).attack(front).until_hit_on(front);
+    s.hero(luna).stop();
+    s.advance(2.s());
+    // Control: nothing hurts the ghost.
+    s.observe_damage_since(blow, ghost).assert_eq(0);
+    // Front, back, front, back: the first bounce (43) and the third (11) are the back one's.
+    s.observe_damage_since(blow, back)
+        .by_ability(Ab::MOON_GLAIVE)
+        .assert_in(Interval::data("the first and third of three", 50..=58));
+}
+
+/// A glaive leaves with what Luna's attack is worth, not with what the siege creep let through.
+#[test]
+#[ignore = "pv3 RED: Moon Glaives carry on the half a siege creep takes off the attack"]
+fn moon_glaives_from_a_siege_creep_keep_the_whole_attack_damage() {
+    let (mut s, [luna, lina]) = arena_passive([
+        rad(HeroId::LUNA, 18, &[(Ab::MOON_GLAIVE, 1)]),
+        Seat::dire(HeroId::LINA)
+            .east(450)
+            .level(18)
+            .item("item_heart"),
+    ]);
+    let siege = s.spawn_demo_lane_creep(
+        luna,
+        Team::Dire,
+        UnitKind::CreepSiege,
+        CreepTier::Mega,
+        arena_east(250),
+    );
+    s.unit(siege).root_self(20.s()).disarm_self(20.s());
+    s.advance(100.ms());
+    let blow = s.checkpoint();
+    s.hero(luna).attack(siege).until_hit_on(siege);
+    s.hero(luna).stop();
+    s.advance(1500.ms());
+    // Control: the siege creep takes half of the attack itself.
+    s.observe_damage_since(blow, siege)
+        .by_attack()
+        .assert_in(Interval::data("half of 140..=147", 69..=74));
+    // 143 loses half to the first bounce and a tenth of that again to the third.
+    s.observe_damage_since(blow, lina)
+        .by_ability(Ab::MOON_GLAIVE)
+        .assert_in(Interval::data(
+            "70..=74 and 17..=19 through Lina's armor",
+            52..=60,
+        ));
+}
+
+fn luna_at_a_tower() -> (TestServer, SeatHandle, UnitHandle, UnitHandle) {
+    let (mut s, [luna, axe]) = TestServer::arena([
+        rad(HeroId::LUNA, 18, &[(Ab::MOON_GLAIVE, 4)]),
+        Seat::dire(HeroId::AXE).east(2500),
+    ])
+    .immortal_structures(false)
+    .immortal_heroes(true)
+    .build();
+    let tower = s.tower(axe, Team::Dire, 1, 1);
+    let at = s.unit_view(tower).pos;
+    let creep = s.spawn_demo_lane_creep(
+        luna,
+        Team::Dire,
+        UnitKind::CreepMelee,
+        CreepTier::Mega,
+        arena_east(300),
+    );
+    s.unit(creep)
+        .at(offset(at, -250, -250))
+        .root_self(20.s())
+        .disarm_self(20.s());
+    s.hero(luna).at(offset(at, -450, -450));
+    s.advance(200.ms());
+    (s, luna, tower, creep)
+}
+
+#[test]
+#[ignore = "pv3 RED: Moon Glaives never fly on to a building"]
+fn moon_glaives_bounce_from_a_creep_to_a_tower() {
+    let (mut s, luna, tower, creep) = luna_at_a_tower();
+    let blow = s.checkpoint();
+    s.hero(luna).attack(creep).until_hit_on(creep);
+    s.hero(luna).stop();
+    s.advance(2.s());
+    // Control: the attack landed.
+    s.observe_damage_since(blow, creep).by_attack().assert_gt(0);
+    s.observe_damage_since(blow, tower)
+        .by_ability(Ab::MOON_GLAIVE)
+        .assert_gt(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: an attack on a building lets no Moon Glaive fly on"]
+fn moon_glaives_bounce_from_a_tower_to_a_creep() {
+    let (mut s, luna, tower, creep) = luna_at_a_tower();
+    let blow = s.checkpoint();
+    s.hero(luna).attack(tower).until_hit_on(tower);
+    s.hero(luna).stop();
+    s.advance(2.s());
+    s.observe_damage_since(blow, tower).by_attack().assert_gt(0);
+    s.observe_damage_since(blow, creep)
+        .by_ability(Ab::MOON_GLAIVE)
+        .assert_gt(0);
 }

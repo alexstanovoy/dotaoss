@@ -14,7 +14,9 @@ use dotaoss_proto::{
     Team,
 };
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, arena_east, fixed};
+use dotaoss_testkit::{
+    DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east, fixed,
+};
 
 use dotaoss_scenarios::helpers::{arena_passive, dire, rad};
 
@@ -1712,5 +1714,89 @@ fn lifestealer_infest_consume_clamps_instead_of_subtracting_hurt_ally_hp() {
     s.observe(ally).hp.assert_in(Interval::data(
         "Consume keeps hurt ally below base max at ~300/680",
         300..=305,
+    ));
+}
+
+fn summon_bear(s: &mut TestServer, druid: SeatHandle, at: i32) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(at)).hold();
+    bear
+}
+
+/// A Spirit Bear's life is a hero's to Feast: ten health, not a creep's one.
+#[test]
+#[ignore = "pv3 RED: Feast counts a fallen Spirit Bear as a creep"]
+fn feast_gains_a_heros_health_from_a_spirit_bear() {
+    let (mut s, [naix, druid]) = arena_passive([
+        rad(Hero::LIFE_STEALER, 18, &[(Ab::FEAST, 4)]),
+        Seat::dire(Hero::LONE_DRUID).east(900).level(18),
+    ]);
+    let bear = summon_bear(&mut s, druid, 120);
+    s.set_hp(bear, 5);
+    s.observe(naix).max_hp.assert_eq(1460);
+    s.hero(naix).attack(bear).until_death_of(bear);
+    s.advance(200.ms());
+    s.observe(naix).max_hp.assert_eq(1470);
+}
+
+/// The blood of a consumed creep deals its total over the time it really lasts: with 16% status
+/// resistance the 3 s are 2.52, and a beat a second takes that much more.
+#[test]
+#[ignore = "pv3 RED: status resistance shortens the Shard's blood without making its beats heavier"]
+fn shard_blood_spreads_its_total_over_the_resisted_duration() {
+    let (mut s, [naix, axe]) = arena_passive([
+        rad(Hero::LIFE_STEALER, 18, &[(Ab::INFEST, 3)]).shard(),
+        Seat::dire(Hero::AXE).east(300).level(18).items([
+            "item_heart",
+            "item_heart",
+            "item_sange_and_yasha",
+        ]),
+    ]);
+    let dragon = s.spawn_demo_neutral_at(naix, NeutralKind::BlackDragon, arena_east(100));
+    s.advance(100.ms());
+    s.hero(naix)
+        .cast_on(Ab::INFEST, dragon)
+        .until_effect(naix, Ef::INFEST);
+    let exit = s.checkpoint();
+    s.hero(naix).cast(Ab::CONSUME);
+    s.advance(500.ms());
+    // Control: the burst alone so far.
+    s.observe_damage_since(exit, axe).assert_eq(278);
+    s.advance(1.s());
+    s.observe_damage_since(exit, axe).assert_in(Interval::data(
+        "278 and a beat of 222 * 3 / 2.52 = 264",
+        540..=544,
+    ));
+}
+
+/// "The amount healed is amplified by Lifestealer's Health Restoration Amplification": 170 dealt,
+/// half of it healed, and Kaya and Sange's 20% on top.
+#[test]
+#[ignore = "pv3 RED: Lifestealer's restoration amplification adds nothing to what Open Wounds heals an ally"]
+fn open_wounds_heal_is_amplified_by_lifestealers_restoration() {
+    let (mut s, [naix, lina, axe]) = arena_passive([
+        rad(Hero::LIFE_STEALER, 18, &[(Ab::OPEN_WOUNDS, 4)]).item("item_kaya_and_sange"),
+        Seat::rad(Hero::LINA)
+            .east(100)
+            .level(18)
+            .skills(&[(Ab::DRAGON_SLAVE, 4)]),
+        Seat::dire(Hero::AXE)
+            .east(400)
+            .level(18)
+            .items(["item_heart"; 2]),
+    ]);
+    s.hero(naix)
+        .cast_on(Ab::OPEN_WOUNDS, axe)
+        .until_effect(axe, Ef::OPEN_WOUNDS);
+    s.set_hp(lina, 400);
+    let nuke = s.checkpoint();
+    s.hero(lina).cast_on(Ab::DRAGON_SLAVE, axe).until_cast();
+    s.advance(500.ms());
+    // Control: the wave takes 170 off Axe, whoever holds the Sange.
+    s.observe_damage_since(nuke, axe).assert_eq(170);
+    s.observe(lina).hp.assert_in(Interval::data(
+        "400, 170 * 0.5 * 1.2 = 102, and up to 8 of regeneration",
+        502..=510,
     ));
 }

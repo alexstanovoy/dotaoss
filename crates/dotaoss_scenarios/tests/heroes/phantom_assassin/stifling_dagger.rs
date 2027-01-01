@@ -1,9 +1,9 @@
 //! Phantom Assassin Stifling Dagger (Q) exact ranks, talents (L10L/L15L/L25L), evasion,
 //! Ethereal, disjoint, Linken's, Lotus, and BKB dormancy (build 7029).
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
 use super::fx;
 
@@ -362,4 +362,60 @@ fn stifling_dagger_l25l_extra_daggers_widen_with_gleipnir() {
             "Far L25L secondary dagger with Gleipnir hits at 1195u",
             100..=500,
         ));
+}
+
+/// The two extra daggers fly at random visible enemies in reach. With three creeps and one hero to
+/// choose from, twelve casts that all pick the hero are no chance: that would be 1 in 4096.
+#[test]
+#[ignore = "pv3 RED: the extra daggers always pick a hero first"]
+fn stifling_dagger_l25l_extra_daggers_pick_enemies_at_random() {
+    let (mut s, [assassin, target, hero]) = TestServer::arena([
+        Seat::rad(HeroId::PHANTOM_ASSASSIN)
+            .level(25)
+            .learn(Ab::STIFLING_DAGGER, 4)
+            .talent("special_bonus_unique_phantom_assassin"),
+        Seat::dire(HeroId::PUDGE).east(400).level(25),
+        Seat::dire(HeroId::CENTAUR).offset(700, 300).level(25),
+    ])
+    .passive()
+    .build();
+    for y in [-300, -150, 150] {
+        s.spawn_demo_melee_creep(assassin, Team::Dire, arena_offset(300, y));
+    }
+    let mut spared = 0;
+    for _ in 0..12 {
+        s.hero(assassin).refresh_hero(true, true);
+        for foe in [target, hero] {
+            s.hero(foe).refresh_hero(true, true);
+        }
+        let mark = s.checkpoint();
+        s.hero(assassin)
+            .cast_on(Ab::STIFLING_DAGGER, target)
+            .until_cast();
+        s.advance(1200.ms());
+        spared += i32::from(s.observe_damage_since(mark, hero).total().value() == 0);
+    }
+    assert!(spared > 0, "all twelve casts threw a dagger at the hero");
+}
+
+/// The damage of a dagger is the ability's, and is told so, for all that it carries an attack.
+#[test]
+#[ignore = "pv3 RED: the damage of Stifling Dagger is told as an attack's"]
+fn stifling_dagger_damage_names_stifling_dagger() {
+    let (mut s, [assassin, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PHANTOM_ASSASSIN)
+            .level(20)
+            .learn(Ab::STIFLING_DAGGER, 4),
+        Seat::dire(HeroId::PUDGE).east(500).level(20),
+    ])
+    .passive()
+    .build();
+    let mark = s.checkpoint();
+    s.hero(assassin)
+        .cast_on(Ab::STIFLING_DAGGER, foe)
+        .until_cast();
+    s.advance(700.ms());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::STIFLING_DAGGER)
+        .assert_gt(0);
 }

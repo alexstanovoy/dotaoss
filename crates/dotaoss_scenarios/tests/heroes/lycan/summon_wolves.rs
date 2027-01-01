@@ -525,3 +525,28 @@ fn lycan_summon_wolves_persist_after_lycan_death_and_expire_at_50s() {
     s.advance(2.5.s());
     s.observe(w0).alive.assert_false();
 }
+
+#[test]
+#[ignore = "pv3 RED: The wolves come up north of Lycan, whichever way he faces"]
+fn summoned_wolves_come_up_before_lycan() {
+    // Live: 200 before him, 60 to each side.
+    let (mut s, [lycan, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LYCAN)
+            .level(8)
+            .learn(Ab::SUMMON_WOLVES, 4)
+            .facing(arena_east(900)),
+        Seat::dire(HeroId::LION).offset(0, 1500),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(lycan).cast(Ab::SUMMON_WOLVES).until_cast();
+    s.advance(34.ms());
+    for nth in 0..2 {
+        let wolf = s.summoned(lycan, Ab::SUMMON_WOLVES, "npc_dota_lycan_wolf4", nth);
+        s.observe(wolf).pos.assert_within(
+            arena_east(200),
+            Interval::data("60 to the side of the spot before him", fx(0)..=fx(61)),
+        );
+    }
+}

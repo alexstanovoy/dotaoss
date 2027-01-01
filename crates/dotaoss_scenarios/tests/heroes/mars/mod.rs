@@ -8,7 +8,8 @@ use dotaoss_proto::{
 };
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+    arena_offset,
 };
 
 const DIRE_FOUNTAIN: Vec2 = Vec2::from_ints(16368, 15808);
@@ -1788,4 +1789,167 @@ fn arena_of_blood_spears_strike_a_hero_under_black_king_bar() {
     s.observe_damage(immune)
         .by_ability(Ab::ARENA_OF_BLOOD)
         .assert_gt(0);
+}
+
+/// `mine` at the middle of the arena against a level 10 Lone Druid far off, whose Spirit Bear
+/// stands `dx` to the east.
+fn against_a_bear(mine: Seat, dx: i32) -> (TestServer, [SeatHandle; 2], UnitHandle) {
+    let (mut s, [me, druid]) = TestServer::arena([
+        mine,
+        Seat::dire(HeroId::LONE_DRUID).offset(0, 1300).level(10),
+    ])
+    .passive()
+    .build();
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(dx)).hold();
+    s.advance(100.ms());
+    (s, [me, druid], bear)
+}
+
+#[test]
+#[ignore = "pv3 RED: Spear of Mars flies its bare range, whatever cast range its caster holds"]
+fn spear_of_mars_flies_farther_with_an_aether_lens() {
+    // Live: rank 4 lets its victim go 1166.7 from Mars bare and 1400 with the lens (+200).
+    let (mut s, [mars, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(9)
+            .learn(Ab::MARS_SPEAR, 4)
+            .item("item_aether_lens"),
+        Seat::dire(HeroId::AXE).east(200).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(mars)
+        .cast_on(Ab::MARS_SPEAR, arena_east(900))
+        .until_cast();
+    s.advance(1500.ms());
+    s.observe(foe).pos.assert_within(
+        arena_east(1400),
+        Interval::data(
+            "spear_range 1200 + 200 of the lens, at most one 46.7 step short",
+            fx(0)..=fx(47),
+        ),
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: An enemy walks into the Arena of Blood from outside as if it had no wall"]
+fn arena_of_blood_wall_stops_an_enemy_who_walks_at_it_from_outside() {
+    // Live: he comes to rest 629 from the centre, unhurt. The wall is 100 wide about 550.
+    let (mut s, [mars, walker]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(18)
+            .learn(Ab::ARENA_OF_BLOOD, 3),
+        Seat::dire(HeroId::AXE).east(900),
+    ])
+    .passive()
+    .build();
+    s.hero(mars)
+        .cast_on(Ab::ARENA_OF_BLOOD, arena_east(1))
+        .until_cast();
+    s.advance(200.ms());
+    let mark = s.checkpoint();
+    s.hero(walker).move_to(arena_east(100));
+    s.advance(3.s());
+    s.observe(walker).pos.assert_outside(arena_east(1), fx(600));
+    s.observe(walker).pos.assert_within(
+        arena_east(1),
+        Interval::data("he came up to the wall", fx(0)..=fx(660)),
+    );
+    s.observe_damage_since(mark, walker)
+        .by_ability(Ab::ARENA_OF_BLOOD)
+        .assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: A flying enemy leaves the Arena of Blood through its wall"]
+fn arena_of_blood_holds_a_flying_enemy_who_was_inside() {
+    let (mut s, [mars, stalker]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(18)
+            .learn(Ab::ARENA_OF_BLOOD, 3),
+        Seat::dire(HeroId::NIGHT_STALKER)
+            .east(150)
+            .level(18)
+            .learn(Ab::DARK_ASCENSION, 3),
+    ])
+    .night()
+    .passive()
+    .build();
+    s.hero(stalker).cast(Ab::DARK_ASCENSION).until_cast();
+    s.hero(mars)
+        .cast_on(Ab::ARENA_OF_BLOOD, arena_east(1))
+        .until_cast();
+    s.advance(200.ms());
+    s.hero(stalker).move_to(arena_east(1500));
+    s.advance(3.s());
+    s.observe(stalker).pos.assert_within(
+        arena_east(1),
+        Interval::data("the radius of the Arena", fx(0)..=fx(550)),
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Bulwark leaves the missiles aimed at allied creeps alone"]
+fn bulwark_draws_a_missile_aimed_at_an_allied_lane_creep() {
+    // About ten shots at 70% each: none drawn has a chance below 0.001%.
+    let (mut s, [mars, drow]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(18)
+            .learn(Ab::BULWARK, 4)
+            .item(ItemId::HEART)
+            .facing(arena_east(500)),
+        Seat::dire(HeroId::DROW_RANGER).east(500).level(1),
+    ])
+    .passive()
+    .build();
+    let creep = s.spawn_demo_melee_creep(mars, Team::Radiant, arena_east(-150));
+    s.unit(creep).hold();
+    s.hero(mars)
+        .cast_on(Ab::BULWARK, arena_east(500))
+        .until_cast();
+    let mark = s.checkpoint();
+    s.hero(drow).attack(creep);
+    s.advance(15.s());
+    s.observe_damage_since(mark, mars).by_attack().assert_gt(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Dauntless does not count a Spirit Bear among the enemy heroes"]
+fn dauntless_counts_a_spirit_bear_as_an_enemy_hero() {
+    let (mut s, [mars, druid], _bear) = against_a_bear(Seat::rad(HeroId::MARS).level(5), 300);
+    s.hero(druid).at(arena_east(500)).hold();
+    s.advance(700.ms());
+    s.observe(mars).has_effect(Ef::MARS_DAUNTLESS).assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: A basic dispel takes the Arena of Blood damage buff off"]
+fn arena_of_blood_scepter_buff_outlasts_a_basic_dispel() {
+    let (mut s, [mars, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(18)
+            .learn(Ab::ARENA_OF_BLOOD, 3)
+            .scepter(),
+        Seat::dire(HeroId::LION).east(200),
+    ])
+    .passive()
+    .build();
+    s.hero(mars)
+        .cast_on(Ab::ARENA_OF_BLOOD, arena_east(1))
+        .until_cast();
+    s.advance(300.ms());
+    s.hero(mars).hit(foe, 5000, DamageKind::Pure);
+    s.advance(200.ms());
+    // Control: the fall has fed him.
+    s.observe(mars)
+        .has_effect(Ef::MARS_ARENA_KILL_BUFF)
+        .assert_true();
+    s.dispel(mars, false, true);
+    s.advance(100.ms());
+    s.observe(mars)
+        .has_effect(Ef::MARS_ARENA_KILL_BUFF)
+        .assert_true();
 }

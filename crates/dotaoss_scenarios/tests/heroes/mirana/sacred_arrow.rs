@@ -442,3 +442,40 @@ fn sacred_arrow_l25r_side_arrows_do_not_trigger_scepter_impact_starstorm() {
         .by_ability(Ab::STARFALL)
         .assert_eq(0);
 }
+
+fn rad(hero: HeroId) -> Seat {
+    Seat::rad(hero).held().no_auto_attack()
+}
+
+fn dire(hero: HeroId) -> Seat {
+    Seat::dire(hero).held().no_auto_attack()
+}
+
+fn sturdy(hero: HeroId) -> Seat {
+    dire(hero).level(25).items([ItemId::HEART; 2])
+}
+
+/// Live: at 150, 200, 260 and 320 units only one of the three arrows hits, as the talent says.
+#[test]
+#[ignore = "pv3 RED: a close target is hit by all three Sacred Arrows of the level 25 talent"]
+fn sacred_arrow_l25r_three_arrows_hit_a_close_target_once() {
+    let (mut s, [mirana, foe]) = TestServer::arena([
+        rad(HeroId::MIRANA)
+            .level(25)
+            .learn(Ab::SACRED_ARROW, 4)
+            .talent(TalentSlot::of::<7>()),
+        sturdy(HeroId::AXE).east(200),
+    ])
+    .build();
+    let mark = s.checkpoint();
+    s.hero(mirana)
+        .cast_on(Ab::SACRED_ARROW, arena_east(1000))
+        .until_cast();
+    s.advance(1.s());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::SACRED_ARROW)
+        .assert_in(Interval::data(
+            "one arrow: 360 + 180 * 200 / 1500 = 384 through 31.8% resistance",
+            255..=268,
+        ));
+}

@@ -852,3 +852,25 @@ fn winters_curse_reveals_its_primary_target_when_moonlight_shadow_fades_in() {
     s.expect_effect(axe, EffectId::MOONLIGHT_SHADOW);
     assert!(s.view_of(wyvern).seat_hero(axe).is_some());
 }
+
+/// A fallen hero leaves his side a small circle of sight, not his own full sight, for a moment.
+#[test]
+#[ignore = "pv3 RED: a dead hero's sight reaches less than 500 (live by day and by night; dotaoss his whole day sight)"]
+fn a_fallen_hero_does_not_go_on_seeing_700_away() {
+    let (mut s, [watcher, lina, near, far]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).east(-900).passive(),
+        Seat::rad(HeroId::LINA).east(800).passive(),
+        Seat::dire(HeroId::PUDGE).east(1150).passive(),
+        Seat::dire(HeroId::AXE).east(1500).passive(),
+    ])
+    .with_fog()
+    .day()
+    .build();
+    s.advance(200.ms());
+    // Control: only Lina is near enough to see either of them.
+    s.observe_visible(watcher, far).assert_true();
+    s.hero(lina).suicide();
+    s.advance(500.ms());
+    s.observe_visible(watcher, near).assert_true();
+    s.observe_visible(watcher, far).assert_false();
+}

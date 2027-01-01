@@ -470,3 +470,138 @@ fn multicast_item_search_radius_extends_with_aether_lens() {
             275..=305,
         ));
 }
+
+/// An Ogre Magi whose Multicast always casts exactly twice: rank 1 has no 3x or 4x, and 75% + 10%
+/// (L25) + 1% for each 16 of his 282 Strength is past 100%.
+fn twice_casting_ogre(skills: &[(Ab, u8)]) -> Seat {
+    Seat::rad(HeroId::OGRE_MAGI)
+        .level(30)
+        .skills(skills)
+        .learn(Ab::MULTICAST, 1)
+        .talent(TalentSlot::of::<6>())
+        .items([ItemId::HEART; 4])
+        .passive()
+}
+
+fn sturdy(seat: Seat) -> Seat {
+    seat.level(20).items([ItemId::HEART; 3]).passive()
+}
+
+/// The extra Bloodlust is on the second ally with the first, not 0.6 s after it.
+#[test]
+#[ignore = "pv3 RED: a multicast Bloodlust lands with the cast (live tick 0; dotaoss 0.6 s later)"]
+fn multicast_bloodlust_reaches_the_second_ally_with_the_cast() {
+    let (mut s, [ogre, ally]) = TestServer::arena([
+        twice_casting_ogre(&[(Ab::BLOODLUST, 4)]),
+        Seat::rad(HeroId::SVEN).east(250).passive(),
+    ])
+    .build();
+    s.hero(ogre)
+        .cast_on(Ab::BLOODLUST, ogre)
+        .until_effect(ogre, Ef::BLOODLUST);
+    s.advance(100.ms());
+    s.observe(ally).has_effect(Ef::BLOODLUST).assert_true();
+}
+
+/// The first extra Bloodlust is always the Ogre's own, and begins anew on an Ogre who wears one.
+#[test]
+#[ignore = "pv3 RED: a multicast Bloodlust refreshes the Ogre's own (live every time of 9; dotaoss passes him over)"]
+fn multicast_bloodlust_refreshes_ogre_magi_first() {
+    let (mut s, [ogre, ally]) = TestServer::arena([
+        twice_casting_ogre(&[(Ab::BLOODLUST, 4)]),
+        Seat::rad(HeroId::SVEN).east(250).passive(),
+    ])
+    .build();
+    s.hero(ogre)
+        .cast_on(Ab::BLOODLUST, ally)
+        .until_effect(ally, Ef::BLOODLUST);
+    s.advance(20.s());
+    // Control: the first cast's extra one is on the Ogre, with 10 of its 30 s left.
+    s.observe(ogre).has_effect(Ef::BLOODLUST).assert_true();
+    s.hero(ogre)
+        .refresh_hero(true, true)
+        .cast_on(Ab::BLOODLUST, ally)
+        .until_cast();
+    s.advance(15.s());
+    s.observe(ally).has_effect(Ef::BLOODLUST).assert_true();
+    s.observe(ogre).has_effect(Ef::BLOODLUST).assert_true();
+}
+
+/// Fire Shield multicasts as Bloodlust does, all of it on the tick of the cast.
+#[test]
+#[ignore = "pv3 RED: a multicast Fire Shield lands with the cast (live tick 0; dotaoss 0.6 s later)"]
+fn multicast_fire_shield_reaches_the_second_ally_with_the_cast() {
+    let (mut s, [ogre, ally]) = TestServer::arena([
+        twice_casting_ogre(&[]).shard(),
+        Seat::rad(HeroId::SVEN).east(250).passive(),
+    ])
+    .build();
+    s.hero(ogre)
+        .cast_on(Ab::FIRE_SHIELD, ally)
+        .until_effect(ally, Ef::FIRE_SHIELD);
+    s.advance(100.ms());
+    s.observe(ogre).has_effect(Ef::FIRE_SHIELD).assert_true();
+}
+
+/// A multicast item strikes every target of it on the tick of the cast.
+#[test]
+#[ignore = "pv3 RED: a multicast Dagon strikes both enemies at once (live tick 0; dotaoss 0.6 s later)"]
+fn multicast_dagon_strikes_the_second_enemy_with_the_first() {
+    let (mut s, [ogre, first, second]) = TestServer::arena([
+        twice_casting_ogre(&[]).item(ItemId::DAGON),
+        sturdy(Seat::dire(HeroId::PUDGE).east(350)),
+        sturdy(Seat::dire(HeroId::PUDGE).offset(350, 200)),
+    ])
+    .build();
+    let mark = s.checkpoint();
+    s.hero(ogre)
+        .use_item_on(ItemId::DAGON, first)
+        .until_damage_on(first);
+    s.advance(100.ms());
+    s.observe_damage_since(mark, second)
+        .by_item(ItemId::DAGON)
+        .assert_gt(0);
+}
+
+/// What was multicast is cast: the waves still to come outlive the Ogre.
+#[test]
+#[ignore = "pv3 RED: the second Fireblast lands though Ogre Magi has died (live every wave; dotaoss none)"]
+fn multicast_fireblast_lands_after_ogre_magi_dies() {
+    let (mut s, [ogre, foe]) = TestServer::arena([
+        twice_casting_ogre(&[(Ab::FIREBLAST, 1)]),
+        sturdy(Seat::dire(HeroId::PUDGE).east(350)),
+    ])
+    .build();
+    let mark = s.checkpoint();
+    s.hero(ogre)
+        .cast_on(Ab::FIREBLAST, foe)
+        .until_damage_on(foe);
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::FIREBLAST)
+        .assert_eq(69);
+    s.hero(ogre).suicide();
+    s.advance(1.s());
+    s.observe(ogre).alive.assert_false();
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::FIREBLAST)
+        .assert_eq(138);
+}
+
+/// Each multicast of Ignite is a whole Ignite: at its target and at one more enemy.
+#[test]
+#[ignore = "pv3 RED: a doubled Ignite sets four enemies on fire (dotaoss three)"]
+fn multicast_ignite_throws_at_two_enemies_each_time() {
+    let (mut s, [ogre, a, b, c, d]) = TestServer::arena([
+        twice_casting_ogre(&[(Ab::IGNITE, 1)]),
+        sturdy(Seat::dire(HeroId::PUDGE).east(400)),
+        sturdy(Seat::dire(HeroId::SVEN).offset(400, 300)),
+        sturdy(Seat::dire(HeroId::AXE).offset(400, -300)),
+        sturdy(Seat::dire(HeroId::LINA).offset(0, 500)),
+    ])
+    .build();
+    s.hero(ogre).cast_on(Ab::IGNITE, a).until_cast();
+    s.advance(1500.ms());
+    for foe in [a, b, c, d] {
+        s.observe(foe).has_effect(Ef::OGRE_IGNITE).assert_true();
+    }
+}

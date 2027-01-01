@@ -893,3 +893,66 @@ fn reflected_adaptive_strike_knocks_morphling_back() {
         "reflected Adaptive Strike must knock Morphling back (>=200u); gap {gap_before} -> {gap_after}"
     );
 }
+
+fn rad(hero: HeroId) -> Seat {
+    Seat::rad(hero).held().no_auto_attack()
+}
+
+fn dire(hero: HeroId) -> Seat {
+    Seat::dire(hero).held().no_auto_attack()
+}
+
+fn sturdy(hero: HeroId) -> Seat {
+    dire(hero).level(25).items([ItemId::HEART; 2])
+}
+
+/// Live: 444 raw without the Butterflies and 631 with 75 more agility, whichever of the two he
+/// has as the bolt lands.
+#[test]
+#[ignore = "pv3 RED: Adaptive Strike keeps the damage of the agility Morphling had at the cast"]
+fn adaptive_strike_deals_damage_of_the_agility_at_landing() {
+    let (mut s, [morphling, foe]) = TestServer::arena([
+        rad(HeroId::MORPHLING)
+            .level(25)
+            .learn(Ab::ADAPTIVE_STRIKE, 4)
+            .items([ItemId::BUTTERFLY; 2]),
+        sturdy(HeroId::AXE).east(750),
+    ])
+    .build();
+    let mark = s.checkpoint();
+    s.hero(morphling)
+        .cast_on(Ab::ADAPTIVE_STRIKE, foe)
+        .until_cast();
+    s.hero(morphling).backpack(ItemId::BUTTERFLY, 0);
+    s.hero(morphling).backpack(ItemId::BUTTERFLY, 1);
+    s.advance(1.s());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::ADAPTIVE_STRIKE)
+        .assert_in(Interval::data(
+            "110 + 2.5 * 133 agility = 444 through 31.8% resistance",
+            298..=306,
+        ));
+}
+
+/// Live: the bolt, still 600 units away as the wave begins, never reaches him.
+#[test]
+#[ignore = "pv3 RED: Waveform does not shake off the missiles on their way to Morphling"]
+fn waveform_shakes_off_a_missile_on_its_way() {
+    let (mut s, [morphling, sven]) = TestServer::arena([
+        rad(HeroId::MORPHLING).level(12).learn(Ab::WAVEFORM, 4),
+        dire(HeroId::SVEN)
+            .level(12)
+            .learn(Ab::STORM_BOLT, 4)
+            .east(900),
+    ])
+    .build();
+    s.hero(sven).cast_on(Ab::STORM_BOLT, morphling).until_cast();
+    s.advance(0.1.s());
+    s.hero(morphling)
+        .cast_on(Ab::WAVEFORM, arena_east(-300))
+        .until_cast();
+    s.advance(2.s());
+    s.observe_damage(morphling)
+        .by_ability(Ab::STORM_BOLT)
+        .assert_eq(0);
+}

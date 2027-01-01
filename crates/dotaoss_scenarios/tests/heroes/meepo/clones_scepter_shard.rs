@@ -1042,3 +1042,74 @@ fn black_king_bar_of_meepo_is_worn_by_the_use_of_a_clone() {
     let left = second_black_king_bar(true);
     assert!(left <= 8.s(), "{left:?} of Meepo's immunity are left");
 }
+
+/// Meepo with a clone of his in his hands, and how far he could throw it: 600 at rank 1.
+fn meepo_holding_a_clone(lens: bool) -> (TestServer, SeatHandle, UnitHandle) {
+    let mut seat = Seat::rad(HeroId::MEEPO)
+        .level(4)
+        .learn(Ab::DIVIDED_WE_STAND, 1)
+        .shard();
+    if lens {
+        seat = seat.item("item_aether_lens");
+    }
+    let (mut s, [meepo, _foe]) =
+        TestServer::arena([seat, Seat::dire(HeroId::SVEN).offset(0, 1500)])
+            .passive()
+            .build();
+    let clone = s.summoned(meepo, Ab::DIVIDED_WE_STAND, "npc_dota_hero_meepo", 0);
+    s.unit(clone).at(arena_east(-120)).hold();
+    s.advance(100.ms());
+    s.hero(meepo)
+        .cast_on(Ab::DIVIDED_WE_STAND, clone)
+        .until_cast();
+    s.advance(100.ms());
+    // Control: the clone is held.
+    s.observe(clone).stunned.assert_true();
+    (s, meepo, clone)
+}
+
+/// Where a throw lands: at most one 33.3 step of the flight past the aim, and room to stand.
+fn thrown_to() -> Interval<Fixed> {
+    Interval::data(
+        "fling_movespeed 1000: one step past the aim",
+        fx(0)..=fx(40),
+    )
+}
+
+#[test]
+#[ignore = "pv3 RED: Fling throws no farther than its bare range, whatever cast range Meepo holds"]
+fn fling_throws_farther_with_an_aether_lens() {
+    let (mut s, meepo, clone) = meepo_holding_a_clone(true);
+    s.hero(meepo)
+        .cast_on(Ab::FLING_RELEASE, arena_east(780))
+        .until_cast();
+    s.advance(1300.ms());
+    s.observe(clone)
+        .pos
+        .assert_within(arena_east(780), thrown_to());
+}
+
+#[test]
+#[ignore = "pv3 RED: Fling aimed out of reach is cut short instead of walking up to it"]
+fn fling_aimed_out_of_reach_walks_up_and_lands_where_it_was_aimed() {
+    let (mut s, meepo, clone) = meepo_holding_a_clone(false);
+    s.hero(meepo).cast_on(Ab::FLING_RELEASE, arena_east(1100));
+    s.advance(4.s());
+    s.observe(clone)
+        .pos
+        .assert_within(arena_east(1100), thrown_to());
+}
+
+#[test]
+#[ignore = "pv3 RED: A flung unit can be hurt while it flies"]
+fn a_flung_clone_is_invulnerable_until_it_lands() {
+    let (mut s, meepo, clone) = meepo_holding_a_clone(false);
+    s.observe(clone).invulnerable.assert_false();
+    s.hero(meepo)
+        .cast_on(Ab::FLING_RELEASE, arena_east(590))
+        .until_cast();
+    s.advance(300.ms());
+    s.observe(clone).invulnerable.assert_true();
+    s.advance(1.s());
+    s.observe(clone).invulnerable.assert_false();
+}

@@ -353,3 +353,26 @@ fn pl_spirit_lance_l20r_measures_675u_radius_from_caster_not_target() {
             200..=208,
         ));
 }
+
+/// The lance in flight summons its phantom even if Phantom Lancer has fallen since.
+#[test]
+#[ignore = "pv3 RED: a dead Phantom Lancer's lance summons nothing"]
+fn spirit_lance_summons_its_illusion_after_phantom_lancer_died() {
+    let (mut s, [lancer, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PHANTOM_LANCER)
+            .level(20)
+            .learn(Ab::SPIRIT_LANCE, 4),
+        Seat::dire(HeroId::PUDGE).east(650).level(20),
+    ])
+    .passive()
+    .build();
+    let mark = s.checkpoint();
+    s.hero(lancer).cast_on(Ab::SPIRIT_LANCE, foe).until_cast();
+    s.advance(66.ms());
+    s.hero(lancer).suicide();
+    s.advance(4.s());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::SPIRIT_LANCE)
+        .assert_gt(0);
+    s.observe_damage_since(mark, foe).by_attack().assert_gt(0);
+}

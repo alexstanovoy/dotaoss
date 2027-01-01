@@ -394,3 +394,47 @@ fn monkey_king_boundless_strike_hits_tormentor() {
     .by_ability(Ab::BOUNDLESS_STRIKE)
     .assert_any();
 }
+
+fn held_radiant(hero: HeroId) -> Seat {
+    Seat::rad(hero).held().no_auto_attack()
+}
+
+fn dire(hero: HeroId) -> Seat {
+    Seat::dire(hero).held().no_auto_attack()
+}
+
+fn sturdy(hero: HeroId) -> Seat {
+    dire(hero).level(25).items([ItemId::HEART; 2])
+}
+
+/// Live: four blows on a tower carry the bonus damage and use the charges up; the fifth is plain.
+#[test]
+#[ignore = "pv3 RED: blows on a tower spend no charge of Jingu Mastery"]
+fn jingu_mastery_charges_are_spent_on_a_tower() {
+    let (mut s, [king, foe]) = TestServer::arena([
+        held_radiant(HeroId::MONKEY_KING)
+            .level(12)
+            .learn(Ab::JINGU_MASTERY, 4),
+        sturdy(HeroId::AXE).east(200),
+    ])
+    .build();
+    s.all_vision(true);
+    for _ in 0..4 {
+        s.hero(king).attack(foe).until_hit_on(foe);
+    }
+    s.observe(king)
+        .has_effect(Ef::JINGU_MASTERY_BUFF)
+        .assert_true();
+    let tower = s.nearest_tower(king, Team::Dire, ARENA_WEST);
+    let at = s.unit_view(tower).pos;
+    s.hero(king)
+        .at(at - Vec2::from_ints(260, 0))
+        .invulnerable(true);
+    for _ in 0..4 {
+        s.hero(king).attack(tower).until_hit_on(tower);
+    }
+    s.advance(0.1.s());
+    s.observe(king)
+        .has_effect(Ef::JINGU_MASTERY_BUFF)
+        .assert_false();
+}

@@ -2,7 +2,9 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, Team};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
+use dotaoss_testkit::{
+    DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east, arena_offset,
+};
 
 #[test]
 fn phantom_assassin_blur_ms_scaling_disjoint_vanish_buffer_and_break_triggers() {
@@ -410,4 +412,89 @@ fn phantom_assassin_fan_of_knives_radius_includes_target_hull_and_gleipnir_aoe()
     s.hero(pa).cast(Ab::FAN_OF_KNIVES).until_cast();
     s.advance(900.ms());
     s.observe(l_590).broken.assert_true();
+}
+
+/// Warlock's golem, out of its fall, held `east` of the arena's west end.
+fn golem_at(s: &mut TestServer, warlock: SeatHandle, east: i32) -> UnitHandle {
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(500))
+        .until_cast();
+    s.advance(1500.ms());
+    let golem = s.summoned(warlock, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
+    s.unit(golem).at(arena_east(east)).hold();
+    s.advance(1500.ms());
+    golem
+}
+
+/// Blur ends by an attack on Roshan or by coming near a hero or tower, not by an attack on `target`.
+fn assert_blur_outlasts_an_attack_on(s: &mut TestServer, assassin: SeatHandle, target: UnitHandle) {
+    s.hero(assassin).cast(Ab::BLUR).until_cast();
+    s.advance(1200.ms());
+    let mark = s.checkpoint();
+    s.hero(assassin).attack(target);
+    s.advance(800.ms());
+    s.observe_damage_since(mark, target).assert_gt(0);
+    s.observe(assassin)
+        .has_effect(Ef::BLUR_ACTIVE)
+        .assert_true();
+    s.observe(assassin).invisible.assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: an attack on an illusion ends Blur"]
+fn blur_outlasts_an_attack_on_an_illusion() {
+    let (mut s, [assassin, lion]) = TestServer::arena([
+        Seat::rad(HeroId::PHANTOM_ASSASSIN).level(20),
+        Seat::dire(HeroId::LION)
+            .east(1500)
+            .level(20)
+            .item("item_manta"),
+    ])
+    .passive()
+    .build();
+    s.hero(lion).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    let (struck, other) = (s.illusion(lion, 0), s.illusion(lion, 1));
+    s.unit(other).at(arena_east(1500)).hold();
+    s.unit(struck).at(arena_east(130)).hold();
+    assert_blur_outlasts_an_attack_on(&mut s, assassin, struck);
+}
+
+#[test]
+#[ignore = "pv3 RED: an attack on a golem ends Blur"]
+fn blur_outlasts_an_attack_on_a_golem() {
+    let (mut s, [assassin, warlock]) = TestServer::arena([
+        Seat::rad(HeroId::PHANTOM_ASSASSIN).level(20),
+        Seat::dire(HeroId::WARLOCK)
+            .east(1500)
+            .level(20)
+            .learn(Ab::CHAOTIC_OFFERING, 3),
+    ])
+    .passive()
+    .build();
+    let golem = golem_at(&mut s, warlock, 170);
+    s.unit(golem).disarm_self(20.s());
+    assert_blur_outlasts_an_attack_on(&mut s, assassin, golem);
+}
+
+/// The 600 units of Blur reach to the body of an enemy hero: one whose center is 615 away ends it.
+#[test]
+#[ignore = "pv3 RED: Blur measures to the center of an enemy hero"]
+fn blur_ends_when_the_body_of_an_enemy_hero_comes_within_600_units() {
+    let (mut s, [assassin, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PHANTOM_ASSASSIN).level(20),
+        Seat::dire(HeroId::PUDGE).east(1200).level(20),
+    ])
+    .passive()
+    .build();
+    s.hero(assassin).cast(Ab::BLUR).until_cast();
+    s.advance(500.ms());
+    s.observe(assassin)
+        .has_effect(Ef::BLUR_ACTIVE)
+        .assert_true();
+    s.hero(foe).at(arena_east(615));
+    s.advance(1500.ms());
+    s.observe(assassin)
+        .has_effect(Ef::BLUR_ACTIVE)
+        .assert_false();
 }

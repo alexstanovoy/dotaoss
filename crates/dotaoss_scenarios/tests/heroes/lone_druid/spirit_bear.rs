@@ -5,7 +5,10 @@ use dotaoss_proto::{
     AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, StatusFlags as Sf, Team, fixed,
 };
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_scenarios::helpers::{arena_passive, dire, rad};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+};
 
 use super::{fx, ld_passive_vs_pudge, summon_bear_bound};
 
@@ -680,4 +683,127 @@ fn true_form_lone_druid_manta_illusions_deal_melee_share() {
             "True Form LD Manta illusion single hit (33%)",
             30..=37,
         ));
+}
+
+fn summon_bear(s: &mut TestServer, druid: SeatHandle, at: i32) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(at)).hold();
+    bear
+}
+
+fn summon_golem(s: &mut TestServer, warlock: SeatHandle, at: i32) -> UnitHandle {
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(at))
+        .until_cast();
+    let golem = s.summoned(warlock, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
+    // The stun of its landing passes first.
+    s.advance(1500.ms());
+    s.unit(golem).at(arena_east(at)).hold();
+    golem
+}
+
+fn manta_image(s: &mut TestServer, owner: SeatHandle, at: i32) -> UnitHandle {
+    s.hero(owner).use_item(ItemId::MANTA).until_cast();
+    s.advance(200.ms());
+    let image = s.illusion(owner, 0);
+    s.unit(image).at(arena_east(at)).hold();
+    image
+}
+
+#[test]
+#[ignore = "pv3 RED: the bear's claws give a creep-hero no stack"]
+fn entangling_claws_stack_on_a_creep_hero() {
+    let (mut s, [druid, warlock]) = arena_passive([
+        rad(HeroId::LONE_DRUID, 18, &[(Ab::LONE_DRUID_ENTANGLE, 4)]),
+        dire(HeroId::WARLOCK, 700, 18, &[(Ab::CHAOTIC_OFFERING, 1)]),
+    ]);
+    let golem = summon_golem(&mut s, warlock, 300);
+    let bear = summon_bear(&mut s, druid, 180);
+    let blow = s.checkpoint();
+    s.unit(bear).attack(golem).until_hit_on(golem);
+    s.unit(bear).stop();
+    s.advance(100.ms());
+    // Control: the blow landed.
+    s.observe_damage_since(blow, golem).by_attack().assert_gt(0);
+    s.observe(golem)
+        .has_effect(Ef::LONE_DRUID_ENTANGLE_COUNTER)
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: the bear's claws give a hero's illusion no stack"]
+fn entangling_claws_stack_on_an_illusion() {
+    let (mut s, [druid, axe]) = arena_passive([
+        rad(HeroId::LONE_DRUID, 18, &[(Ab::LONE_DRUID_ENTANGLE, 4)]),
+        Seat::dire(HeroId::AXE)
+            .east(1200)
+            .level(18)
+            .item(ItemId::MANTA)
+            .item("item_heart"),
+    ]);
+    let image = manta_image(&mut s, axe, 300);
+    let bear = summon_bear(&mut s, druid, 180);
+    s.unit(bear).attack(image).until_hit_on(image);
+    s.unit(bear).stop();
+    s.advance(100.ms());
+    s.observe(image).alive.assert_true();
+    s.observe(image)
+        .has_effect(Ef::LONE_DRUID_ENTANGLE_COUNTER)
+        .assert_true();
+}
+
+/// The claws answer to the blow landing, not to the health it costs.
+#[test]
+#[ignore = "pv3 RED: a bear's blow that a barrier swallows whole leaves no Entangle stack"]
+fn entangling_claws_stack_through_a_barrier() {
+    let (mut s, [druid, lina, abaddon]) = arena_passive([
+        rad(HeroId::LONE_DRUID, 7, &[(Ab::LONE_DRUID_ENTANGLE, 4)]),
+        Seat::dire(HeroId::LINA).east(300).level(18),
+        dire(HeroId::ABADDON, 900, 18, &[(Ab::APHOTIC_SHIELD, 4)]),
+    ]);
+    let bear = summon_bear(&mut s, druid, 180);
+    // A bear on hold strikes who stands by, so it is kept from it until the shield is up.
+    s.unit(bear).disarm_self(2.s());
+    s.hero(abaddon)
+        .cast_on(Ab::APHOTIC_SHIELD, lina)
+        .until_effect(lina, Ef::APHOTIC_SHIELD);
+    s.observe(lina)
+        .has_effect(Ef::LONE_DRUID_ENTANGLE_COUNTER)
+        .assert_false();
+    let blow = s.checkpoint();
+    s.unit(bear).attack(lina);
+    s.advance(3.s());
+    s.unit(bear).stop();
+    // Control: the shield took all of it and still stands.
+    s.observe_damage_since(blow, lina).assert_eq(0);
+    s.observe(lina).has_effect(Ef::APHOTIC_SHIELD).assert_true();
+    s.observe(lina)
+        .has_effect(Ef::LONE_DRUID_ENTANGLE_COUNTER)
+        .assert_true();
+}
+
+/// The backlash finds the druid wherever he is, out of reach of every other blow too.
+#[test]
+#[ignore = "pv3 RED: a druid in a cyclone pays nothing for the bear that falls"]
+fn spirit_bear_backlash_reaches_a_druid_in_a_cyclone() {
+    let (mut s, [druid, axe]) = arena_passive([
+        Seat::rad(HeroId::LONE_DRUID).level(18).item("item_cyclone"),
+        Seat::dire(HeroId::AXE).east(600).level(18),
+    ]);
+    let bear = summon_bear(&mut s, druid, 480);
+    s.set_hp(bear, 5);
+    s.hero(druid)
+        .use_item_on("item_cyclone", druid)
+        .until_cast();
+    s.hero(axe).attack(bear).until_death_of(bear);
+    s.hero(axe).stop();
+    s.advance(200.ms());
+    // Control: he is still up there.
+    s.observe(druid).invulnerable.assert_true();
+    s.observe(druid).max_hp.assert_eq(1500);
+    s.observe(druid).hp.assert_in(Interval::data(
+        "1500 less a fifth, and a moment of regeneration",
+        1200..=1206,
+    ));
 }

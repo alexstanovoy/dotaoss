@@ -595,3 +595,40 @@ fn pack_hunter_bonus_damage_heal_persists_under_break_and_stops_on_death() {
         0..=10,
     ));
 }
+
+#[test]
+#[ignore = "pv3 RED: The wolves deal nothing by Pack Hunter once Lycan is dead"]
+fn living_wolves_hurt_a_marked_foe_more_after_lycans_death() {
+    // Live: the marks stay for the rest of their time and every blow of a wolf deals its bonus
+    // and heals it; only new marks need Lycan alive and near.
+    let (mut s, [lycan, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LYCAN)
+            .level(18)
+            .learn(Ab::SUMMON_WOLVES, 4),
+        Seat::dire(HeroId::LINA).east(130).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(lycan).cast(Ab::SUMMON_WOLVES).until_cast();
+    let [first, second] =
+        [0, 1].map(|nth| s.summoned(lycan, Ab::SUMMON_WOLVES, "npc_dota_lycan_wolf4", nth));
+    s.unit(second).hold();
+    s.unit(first).attack(foe).until_hit_on(foe);
+    s.unit(first).stop().hold();
+    s.hero(lycan).attack(foe).until_hit_on(foe);
+    s.hero(lycan).stop();
+    s.unit(second).attack(foe).until_hit_on(foe);
+    s.unit(second).stop().hold();
+    s.hero(lycan).suicide();
+    s.wait_death(lycan);
+    s.advance(500.ms());
+    // Control: the foe is marked still.
+    s.observe(foe)
+        .has_effect(Ef::PACK_HUNTER_MARKED)
+        .assert_true();
+    let mark = s.checkpoint();
+    s.unit(first).attack(foe).until_hit_on(foe);
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::PACK_HUNTER)
+        .assert_gt(0);
+}

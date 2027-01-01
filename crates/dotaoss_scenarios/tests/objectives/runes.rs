@@ -8,10 +8,10 @@ use dotaoss_core::{DOTA_ID, POWER_ROTATION, RUNE_SPACING, map_of, rules};
 use dotaoss_proto::{
     AbilityId, AbilitySlot, Cheat, CreepSide, DamageKind, EffectId, EntityId, EventKind, Fixed,
     HeroId, Inflictor, ItemId, MapId, ModifierSpec, ObjectiveSet, Order, RejectReason, RulePreset,
-    RuneKind, RuneSet, RuneView, StatusFlags, Target, Team, UnitKind, Vec2,
+    RuneKind, RuneSet, RuneView, StatusFlags, TakeTarget, Target, Team, UnitKind, Vec2,
 };
 use dotaoss_testkit::{
-    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, SeatSpec, TestServer,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, SeatSpec, TestServer, UnitHandle,
 };
 
 use dotaoss_scenarios::helpers::pt;
@@ -1834,5 +1834,77 @@ fn invisibility_rune_stays_through_a_dispel() {
     s.advance(100.ms());
     s.observe(axe)
         .has_effect(EffectId::RUNE_INVISIBILITY)
+        .assert_true();
+}
+
+fn rad(hero: HeroId) -> Seat {
+    Seat::rad(hero).held().no_auto_attack()
+}
+
+fn dire(hero: HeroId) -> Seat {
+    Seat::dire(hero).held().no_auto_attack()
+}
+
+fn spirit_bear(s: &mut TestServer, druid: SeatHandle) -> UnitHandle {
+    s.hero(druid).cast(AbilityId::SPIRIT_BEAR).until_cast();
+    s.summoned(
+        druid,
+        AbilityId::SPIRIT_BEAR,
+        "npc_dota_lone_druid_bear1",
+        0,
+    )
+}
+
+/// Lays a rune at the river spot nearest `seat` and tells where it is.
+fn lay_rune(s: &mut TestServer, seat: SeatHandle, kind: RuneKind) -> (EntityId, Vec2) {
+    s.hero(seat).demo_rune(kind);
+    s.advance(0.1.s());
+    let rune = s.view_of(seat).rune_of_kind(kind).expect("the rune lies");
+    (rune.id, rune.pos)
+}
+
+/// Live: 300 and then, after a second rune, 500 pure damage leave a hero of 1,220 health unhurt.
+#[test]
+#[ignore = "pv3 RED: a second Shield Rune leaves the worn barrier as it is"]
+fn a_second_shield_rune_makes_the_barrier_whole_again() {
+    let (mut s, [axe, _]) = TestServer::arena([
+        rad(HeroId::AXE).level(10),
+        dire(HeroId::LION).level(10).east(700),
+    ])
+    .build();
+    for _ in 0..2 {
+        let (rune, at) = lay_rune(&mut s, axe, RuneKind::Shield);
+        s.hero(axe).at(at);
+        s.hero(axe).take(Target::Unit(rune));
+        s.advance(0.5.s());
+        s.observe(axe)
+            .has_effect(EffectId::RUNE_SHIELD)
+            .assert_true();
+        s.hero(axe).damage(400, DamageKind::Pure);
+        s.advance(0.1.s());
+    }
+    s.observe(axe).hp.assert_eq(1220);
+}
+
+/// Live: ordered to a rune, the bear takes it and wears the haste.
+#[test]
+#[ignore = "pv3 RED: a Spirit Bear is refused a rune"]
+fn a_spirit_bear_takes_a_rune() {
+    let (mut s, [druid, _]) = TestServer::arena([
+        rad(HeroId::LONE_DRUID).level(10),
+        dire(HeroId::LION).level(10).east(700),
+    ])
+    .build();
+    let bear = spirit_bear(&mut s, druid);
+    let (rune, at) = lay_rune(&mut s, druid, RuneKind::Haste);
+    s.unit(bear).at(at);
+    s.unit(bear)
+        .try_order(Order::Take {
+            target: TakeTarget(rune),
+        })
+        .allow_rejected();
+    s.advance(0.5.s());
+    s.observe(bear)
+        .has_effect(EffectId::RUNE_HASTE)
         .assert_true();
 }

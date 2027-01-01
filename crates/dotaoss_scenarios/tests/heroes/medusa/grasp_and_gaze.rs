@@ -2,7 +2,9 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+};
 
 #[test]
 fn gorgon_grasp_three_volleys_timeline_single_hit_ranks_dot_bkb_gleipnir_and_talents() {
@@ -581,4 +583,100 @@ fn gorgon_grasp_refresher_overlapping_casts_each_strike_target_once() {
             "Two overlapping Gorgon's Grasp bursts (2 * 175) + DoT (~415..450)",
             405..=455,
         ));
+}
+
+#[test]
+#[ignore = "pv3 RED: A strong dispel leaves the stone of Stone Gaze on"]
+fn stone_gaze_petrify_is_removed_by_a_strong_dispel() {
+    let (mut s, [medusa, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MEDUSA).level(18).learn(Ab::STONE_GAZE, 3),
+        Seat::dire(HeroId::PUDGE).east(400).facing(ARENA_WEST),
+    ])
+    .passive()
+    .build();
+    s.hero(medusa).cast(Ab::STONE_GAZE).until_cast();
+    s.advance(2200.ms());
+    // Control: he has watched for two seconds and is stone.
+    s.observe(foe)
+        .has_effect(Ef::STONE_GAZE_STONE)
+        .assert_true();
+    s.strong_dispel_debuffs(foe);
+    s.advance(100.ms());
+    s.observe(foe)
+        .has_effect(Ef::STONE_GAZE_STONE)
+        .assert_false();
+    s.observe(foe).stunned.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Stone Gaze turns nobody to stone twice, however long he watches"]
+fn stone_gaze_petrifies_again_after_two_more_seconds_of_watching() {
+    // The duration talent (8.5 s) leaves time for a second stone: 2.0 s of watching, 2.4 s of
+    // stone, 2.0 s of watching.
+    let (mut s, [medusa, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MEDUSA)
+            .level(25)
+            .learn(Ab::STONE_GAZE, 3)
+            .talent(TalentSlot::of::<7>()),
+        Seat::dire(HeroId::PUDGE).east(400).facing(ARENA_WEST),
+    ])
+    .passive()
+    .build();
+    s.hero(medusa).cast(Ab::STONE_GAZE).until_cast();
+    s.advance(2200.ms());
+    // Control: the first stone comes and wears off.
+    s.observe(foe)
+        .has_effect(Ef::STONE_GAZE_STONE)
+        .assert_true();
+    s.advance(2500.ms());
+    s.observe(foe)
+        .has_effect(Ef::STONE_GAZE_STONE)
+        .assert_false();
+    s.advance(2500.ms());
+    s.observe(foe)
+        .has_effect(Ef::STONE_GAZE_STONE)
+        .assert_true();
+}
+
+/// Lina in Gorgon's Grasp with Medusa behind her is told to cast `spell` at Medusa: whether it
+/// has gone off 0.9 s later, still in the Grasp.
+fn assert_grasp_keeps_her_from_casting_behind(spell: Ab) {
+    let (mut s, [medusa, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MEDUSA)
+            .level(18)
+            .learn(Ab::GORGON_GRASP, 4),
+        Seat::dire(HeroId::LINA)
+            .east(400)
+            .level(18)
+            .learn(Ab::DRAGON_SLAVE, 4)
+            .learn(Ab::LAGUNA_BLADE, 1)
+            .facing(arena_east(900)),
+    ])
+    .passive()
+    .build();
+    s.hero(medusa)
+        .cast_on(Ab::GORGON_GRASP, arena_east(400))
+        .until_cast();
+    s.advance(1300.ms());
+    // Control: she is held.
+    s.observe(foe).rooted.assert_true();
+    if spell == Ab::DRAGON_SLAVE {
+        s.hero(foe).cast_on(spell, ARENA_WEST);
+    } else {
+        s.hero(foe).cast_on(spell, medusa);
+    }
+    s.advance(900.ms());
+    s.observe(foe).ability(spell).cooldown.assert_eq(0.s());
+}
+
+#[test]
+#[ignore = "pv3 RED: Who cannot turn in Gorgon's Grasp casts behind himself as if he faced there"]
+fn gorgon_grasp_keeps_a_hero_from_casting_at_a_point_behind_her() {
+    assert_grasp_keeps_her_from_casting_behind(Ab::DRAGON_SLAVE);
+}
+
+#[test]
+#[ignore = "pv3 RED: Who cannot turn in Gorgon's Grasp casts behind himself as if he faced there"]
+fn gorgon_grasp_keeps_a_hero_from_casting_on_a_foe_behind_her() {
+    assert_grasp_keeps_her_from_casting_behind(Ab::LAGUNA_BLADE);
 }

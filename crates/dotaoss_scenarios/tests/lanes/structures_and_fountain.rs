@@ -1,6 +1,7 @@
 //! Towers, Buildings, Fountain, and Backdoor Protection E2E tests (verified against Dota 2 7.42a).
 
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::rad;
 use std::time::Duration;
 
 use dotaoss_client_sdk::IssuedOrder;
@@ -10,8 +11,8 @@ use dotaoss_proto::{
     HeroId, ItemId, ModifierSpec, Order, ProjectileModel, Team, UnitKind as Uk, Vec2,
 };
 use dotaoss_testkit::{
-    ARENA_EAST, ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, SeatedBuilder,
-    SpawnModifier, SpawnSelector, TestServer, UnitHandle,
+    ARENA_EAST, ARENA_WEST, Checkpoint, DurationExt, Interval, Seat, SeatHandle, SeatedBuilder,
+    SpawnModifier, SpawnSelector, TestServer, UnitHandle, arena_east, fixed,
 };
 
 fn offset(p: Vec2, dx: i32, dy: i32) -> Vec2 {
@@ -1197,4 +1198,71 @@ fn tier4_tower_drops_barracks_reinforcement_armor_when_allied_barracks_falls() {
         Fixed::from_int(41),
         "Tier 4 tower must settle to 21 base + 5*4 = 41 armor once a Dire barracks falls"
     );
+}
+
+fn summon_bear(s: &mut TestServer, druid: SeatHandle, at: i32) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(at)).hold();
+    bear
+}
+
+fn summon_golem(s: &mut TestServer, warlock: SeatHandle, at: i32) -> UnitHandle {
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(at))
+        .until_cast();
+    let golem = s.summoned(warlock, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
+    // The stun of its landing passes first.
+    s.advance(1500.ms());
+    s.unit(golem).at(arena_east(at)).hold();
+    golem
+}
+
+/// 100 and a fifth of Demolish, halved, through 12 armor: 34.9 a blow.
+#[test]
+#[ignore = "pv3 RED: a Spirit Bear deals a building twice what it should"]
+fn spirit_bear_attack_on_a_tower_is_halved() {
+    let (mut s, [druid, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LONE_DRUID).level(18),
+        Seat::dire(HeroId::AXE).east(2500),
+    ])
+    .immortal_structures(false)
+    .immortal_heroes(true)
+    .build();
+    let tower = s.tower(axe, Team::Dire, 1, 1);
+    let at = s.unit_view(tower).pos;
+    let bear = summon_bear(&mut s, druid, 180);
+    s.hero(druid).at(offset(at, -900, 0));
+    s.unit(bear).at(offset(at, -250, 0));
+    // Control: the tower and the attack are those the rule was read with.
+    s.observe(tower).armor.assert_eq(fixed!(12));
+    s.observe(bear).attack_damage.assert_eq(100);
+    let blow = s.checkpoint();
+    s.unit(bear).attack(tower).until_hit_on(tower);
+    s.unit(bear).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(blow, tower)
+        .assert_in(Interval::data("100 * 1.2 * 0.5 / 1.72 = 34.9", 34..=36));
+}
+
+/// A tower protects the creep-heroes of its side with its heroes: +5 armor at the second tier.
+#[test]
+#[ignore = "pv3 RED: a tower's protection leaves out a Warlock's Golem"]
+fn tower_protection_reaches_a_creep_hero() {
+    let (mut s, [warlock, axe]) = TestServer::arena([
+        rad(HeroId::WARLOCK, 6, &[(Ab::CHAOTIC_OFFERING, 1)]),
+        Seat::dire(HeroId::AXE).east(2500),
+    ])
+    .immortal_heroes(true)
+    .build();
+    let tower = s.tower(axe, Team::Radiant, 1, 2);
+    let at = s.unit_view(tower).pos;
+    let golem = summon_golem(&mut s, warlock, 300);
+    let (own, bare) = (s.view(warlock).armor, s.unit_view(golem).armor);
+    s.hero(warlock).at(offset(at, -250, -250));
+    s.unit(golem).at(offset(at, 300, -300)).hold();
+    s.advance(1.s());
+    // Control: the hero who called it has the five.
+    assert_eq!(s.view(warlock).armor, own + fixed!(5));
+    assert_eq!(s.unit_view(golem).armor, bare + fixed!(5));
 }

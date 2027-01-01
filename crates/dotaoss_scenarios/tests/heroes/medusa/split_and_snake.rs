@@ -602,3 +602,120 @@ fn mystic_snake_blocked_by_linkens_jumps_on_to_the_next_enemy() {
         .by_ability(Ab::MYSTIC_SNAKE)
         .assert_gt(0);
 }
+
+#[test]
+#[ignore = "pv3 RED: Mystic Snake brings no mana back from a debuff immune hero"]
+fn mystic_snake_returns_the_mana_of_a_debuff_immune_hero() {
+    let (mut s, [medusa, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MEDUSA)
+            .level(20)
+            .learn(Ab::MYSTIC_SNAKE, 4),
+        Seat::dire(HeroId::LION)
+            .east(400)
+            .level(25)
+            .item("item_black_king_bar"),
+    ])
+    .passive()
+    .build();
+    s.set_mana(medusa, 500);
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.hero(medusa).cast_on(Ab::MYSTIC_SNAKE, foe).until_cast();
+    s.advance(2.s());
+    // 500 less the 125 of the cast, and 15% of his 1,300: as much as without the immunity (581).
+    s.observe(medusa).mana.assert_ge(520);
+}
+
+#[test]
+#[ignore = "pv3 RED: Mystic Snake brings mana back from an image"]
+fn mystic_snake_returns_no_mana_of_an_image() {
+    let (mut s, [medusa, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MEDUSA)
+            .level(20)
+            .learn(Ab::MYSTIC_SNAKE, 1),
+        Seat::dire(HeroId::LION)
+            .east(400)
+            .level(25)
+            .item("item_manta"),
+    ])
+    .passive()
+    .build();
+    s.hero(foe).use_item("item_manta").until_cast();
+    s.advance(300.ms());
+    let images = [s.illusion(foe, 0), s.illusion(foe, 1)];
+    for image in images {
+        s.unit(image).disarm_self(20.s()).hold();
+    }
+    // The one image alone is in reach of the snake.
+    s.unit(images[1]).at(arena_offset(0, 1900)).hold();
+    s.hero(foe).at(arena_offset(0, 2000)).hold();
+    s.advance(100.ms());
+    s.set_mana(medusa, 500);
+    let mark = s.checkpoint();
+    s.hero(medusa)
+        .cast_on(Ab::MYSTIC_SNAKE, images[0])
+        .until_cast();
+    s.advance(3.s());
+    // Control: the image is bitten.
+    s.observe_damage_since(mark, images[0])
+        .by_ability(Ab::MYSTIC_SNAKE)
+        .assert_gt(0);
+    s.observe(medusa).mana.assert_in(Interval::data(
+        "500 less the 80 of the cast and three seconds of her own regeneration",
+        420..=450,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Cold Blooded answers a spell that Linken's Sphere has blocked"]
+fn cold_blooded_stays_ready_when_linkens_sphere_blocks_the_spell() {
+    let (mut s, [medusa, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MEDUSA)
+            .level(20)
+            .learn(Ab::MYSTIC_SNAKE, 4)
+            .learn(Ab::STONE_GAZE, 1)
+            .shard()
+            .item("item_sphere"),
+        Seat::dire(HeroId::LION)
+            .east(400)
+            .level(20)
+            .learn(Ab::HEX, 4),
+    ])
+    .passive()
+    .build();
+    s.hero(foe).cast_on(Ab::HEX, medusa).until_cast();
+    s.advance(200.ms());
+    // Control: the sphere has taken it.
+    s.observe(medusa).hexed.assert_false();
+    s.observe(medusa)
+        .item("item_sphere")
+        .cooldown
+        .assert_gt(1.s());
+    s.observe(medusa)
+        .ability(Ab::COLD_BLOODED)
+        .cooldown
+        .assert_eq(0.s());
+}
+
+#[test]
+#[ignore = "pv3 RED: Split Shot sends its side arrows when Medusa denies"]
+fn split_shot_sends_no_side_arrows_while_medusa_denies_a_creep() {
+    let (mut s, [medusa, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MEDUSA).level(20).learn(Ab::SPLIT_SHOT, 4),
+        Seat::dire(HeroId::LION).east(400).level(25),
+    ])
+    .passive()
+    .build();
+    let own = s.spawn_demo_melee_creep(medusa, Team::Radiant, arena_offset(300, 200));
+    s.unit(own).hold();
+    s.set_unit_hp(own, 100);
+    s.hero(medusa)
+        .cast(Ab::SPLIT_SHOT)
+        .until_effect(medusa, Ef::MEDUSA_SPLIT_SHOT);
+    let mark = s.checkpoint();
+    s.hero(medusa).attack(own);
+    s.advance(2.s());
+    s.hero(medusa).stop();
+    // Control: the creep is denied.
+    s.observe(own).alive.assert_false();
+    s.observe_damage_since(mark, foe).assert_eq(0);
+}

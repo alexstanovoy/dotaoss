@@ -2,7 +2,10 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+    arena_offset,
+};
 
 use super::fx;
 
@@ -204,4 +207,39 @@ fn sadist_grants_a_stack_when_necrophos_denies_an_allied_creep() {
     s.observe(necro)
         .has_effect(Ef::NECROPHOS_SADIST_COUNTER)
         .assert_true();
+}
+
+fn rad(hero: HeroId) -> Seat {
+    Seat::rad(hero).held().no_auto_attack()
+}
+
+fn dire(hero: HeroId) -> Seat {
+    Seat::dire(hero).held().no_auto_attack()
+}
+
+/// The two images of a fresh Manta Style.
+fn manta_images(s: &mut TestServer, owner: SeatHandle) -> [UnitHandle; 2] {
+    s.hero(owner).use_item(ItemId::MANTA).until_cast();
+    s.advance(0.25.s());
+    [s.illusion(owner, 0), s.illusion(owner, 1)]
+}
+
+/// Live: an illusion killed by Necrophos leaves him without a stack, a creep gives one.
+#[test]
+#[ignore = "pv3 RED: Necrophos gains a Sadist stack for killing an illusion"]
+fn sadist_gives_nothing_for_an_illusion() {
+    let (mut s, [necrophos, foe]) = TestServer::arena([
+        rad(HeroId::NECROPHOS).level(10),
+        dire(HeroId::AXE).level(1).east(300).item(ItemId::MANTA),
+    ])
+    .build();
+    let [image, _] = manta_images(&mut s, foe);
+    s.unit(image).at(arena_offset(500, 0)).hold();
+    s.unit(image).set_vitals(Some(10), None);
+    s.hero(necrophos).attack(image);
+    s.advance(1.5.s());
+    s.observe(image).alive.assert_false();
+    s.observe(necrophos)
+        .has_effect(Ef::NECROPHOS_SADIST_COUNTER)
+        .assert_false();
 }

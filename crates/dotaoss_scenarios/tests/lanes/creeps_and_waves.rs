@@ -2,6 +2,7 @@
 //! and creep/tower targeting & aggro E2E tests (verified against Dota 2 7.42a).
 
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::arena_passive;
 use std::collections::{BTreeMap, BTreeSet};
 
 use dotaoss_core::{
@@ -13,7 +14,8 @@ use dotaoss_proto::{
     ModifierSpec, Team, UnitKind as Uk, Vec2,
 };
 use dotaoss_testkit::{
-    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, UnitHandle,
+    ARENA_EAST, ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle,
+    arena_east, fixed,
 };
 
 fn offset(p: Vec2, dx: i32, dy: i32) -> Vec2 {
@@ -1286,5 +1288,136 @@ fn first_creep_wave_spawns_at_horn_when_pregame_ticks_is_zero() {
     assert_eq!(
         runes, 4,
         "opening bounty runes (4) must spawn at the horn when pregame_ticks == 0, got {runes}"
+    );
+}
+
+fn summon_bear(s: &mut TestServer, druid: SeatHandle, at: i32) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(at)).hold();
+    bear
+}
+
+fn rooted_siege_creep(s: &mut TestServer, by: SeatHandle) -> UnitHandle {
+    let siege = s.spawn_demo_lane_creep(
+        by,
+        Team::Dire,
+        Uk::CreepSiege,
+        CreepTier::Mega,
+        arena_east(300),
+    );
+    s.unit(siege).root_self(30.s()).disarm_self(30.s());
+    s.advance(200.ms());
+    siege
+}
+
+/// One blow of `summon`, whose attack is `attack`, takes `expected` off a siege creep of no armor.
+fn assert_blow_on_siege(
+    s: &mut TestServer,
+    owner: SeatHandle,
+    summon: UnitHandle,
+    attack: i32,
+    expected: Interval<i32>,
+) {
+    s.unit(summon).disarm_self(1.s());
+    s.unit(summon).at(arena_east(180)).hold();
+    let siege = rooted_siege_creep(s, owner);
+    s.advance(900.ms());
+    // Control: nothing but the siege creep's answer to the blow is in question.
+    s.observe(siege).armor.assert_eq(fixed!(0));
+    s.observe(summon).attack_damage.assert_eq(attack);
+    let blow = s.checkpoint();
+    s.unit(summon).attack(siege).until_hit_on(siege);
+    s.unit(summon).stop();
+    s.observe_damage_since(blow, siege)
+        .by_attack()
+        .assert_in(expected);
+}
+
+#[test]
+#[ignore = "pv3 RED: a Spirit Bear's attack is not halved by a siege creep as a hero's is"]
+fn spirit_bear_attack_on_a_siege_creep_is_halved() {
+    let (mut s, [druid, _foe]) = arena_passive([
+        Seat::rad(HeroId::LONE_DRUID).offset(0, 500).level(18),
+        Seat::dire(HeroId::AXE).east(2500),
+    ]);
+    let bear = summon_bear(&mut s, druid, 180);
+    assert_blow_on_siege(
+        &mut s,
+        druid,
+        bear,
+        100,
+        Interval::data("half of 100", 50..=51),
+    );
+}
+
+/// A player's summon is a controlled unit, and a siege creep takes 40% off what it deals.
+#[test]
+#[ignore = "pv3 RED: a siege creep takes nothing off the attack of a Beastmaster's boar"]
+fn boar_attack_on_a_siege_creep_is_cut_by_two_fifths() {
+    let (mut s, [master, _foe]) = arena_passive([
+        Seat::rad(HeroId::BEASTMASTER)
+            .offset(0, 500)
+            .level(18)
+            .skills(&[(Ab::SUMMON_RAZORBACK, 4)]),
+        Seat::dire(HeroId::AXE).east(2500),
+    ]);
+    s.hero(master).cast(Ab::SUMMON_RAZORBACK).until_cast();
+    let boar = s.summoned(master, Ab::SUMMON_RAZORBACK, "npc_dota_beastmaster_boar", 0);
+    assert_blow_on_siege(
+        &mut s,
+        master,
+        boar,
+        75,
+        Interval::data("60% of 75", 45..=46),
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: a siege creep takes nothing off the attack of a Lycan's wolf"]
+fn wolf_attack_on_a_siege_creep_is_cut_by_two_fifths() {
+    let (mut s, [lycan, _foe]) = arena_passive([
+        Seat::rad(HeroId::LYCAN)
+            .offset(0, 300)
+            .level(18)
+            .skills(&[(Ab::SUMMON_WOLVES, 1)]),
+        Seat::dire(HeroId::AXE).east(2500),
+    ]);
+    s.hero(lycan).cast(Ab::SUMMON_WOLVES).until_cast();
+    let wolf = s.summoned_by_template(lycan, "npc_dota_lycan_wolf1", 0);
+    let other = s.summoned_by_template(lycan, "npc_dota_lycan_wolf1", 1);
+    s.unit(other).at(arena_east(1500)).hold();
+    assert_blow_on_siege(
+        &mut s,
+        lycan,
+        wolf,
+        22,
+        Interval::data("60% of 20..=24", 12..=15),
+    );
+}
+
+/// A Brewling is a creep-hero and no hero: 70% of its 30..=40 is left.
+#[test]
+#[ignore = "pv3 RED: a siege creep takes nothing off the attack of a Brewling"]
+fn brewling_attack_on_a_siege_creep_is_cut_by_three_tenths() {
+    let (mut s, [brewmaster, _foe]) = arena_passive([
+        Seat::rad(HeroId::BREWMASTER)
+            .level(18)
+            .skills(&[(Ab::PRIMAL_SPLIT, 1)]),
+        Seat::dire(HeroId::AXE).east(2500),
+    ]);
+    s.hero(brewmaster).cast(Ab::PRIMAL_SPLIT).until_cast();
+    s.advance(1200.ms());
+    for other in ["npc_dota_brewmaster_storm_1", "npc_dota_brewmaster_fire_1"] {
+        let other = s.summoned_by_template(brewmaster, other, 0);
+        s.unit(other).disarm_self(20.s());
+    }
+    let earth = s.summoned_by_template(brewmaster, "npc_dota_brewmaster_earth_1", 0);
+    assert_blow_on_siege(
+        &mut s,
+        brewmaster,
+        earth,
+        35,
+        Interval::data("70% of 30..=40", 21..=28),
     );
 }

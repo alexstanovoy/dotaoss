@@ -8,7 +8,7 @@ use dotaoss_proto::{
 };
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
 };
 
 use super::{duel, lina_foe, oracle_base, sven_ally, trio};
@@ -641,4 +641,57 @@ fn false_promise_delays_heartstopper_aura() {
     s.hero(foe).set_vitals(Some(1000), None);
     s.advance(3.s());
     s.observe(foe).hp.assert_eq(1000);
+}
+
+/// Level 20 Sven at 1000 health under a rank 3 False Promise, holding `item`.
+fn promised_sven(item: &str) -> (TestServer, SeatHandle) {
+    let (mut s, [oracle, ally, _]) = TestServer::arena([
+        Seat::rad(HeroId::ORACLE)
+            .level(20)
+            .learn(Ab::FALSE_PROMISE, 3),
+        Seat::rad(HeroId::SVEN).east(300).level(20).item(item),
+        Seat::dire(HeroId::LION).east(1600).level(20),
+    ])
+    .passive()
+    .build();
+    s.hero(ally).set_vitals(Some(1000), Some(100));
+    s.hero(oracle).cast_on(Ab::FALSE_PROMISE, ally).until_cast();
+    (s, ally)
+}
+
+/// The 170 health Soul Ring takes is delayed like any other loss, and settled as the Promise ends.
+#[test]
+#[ignore = "pv3 RED: a health cost is paid at once under False Promise"]
+fn false_promise_delays_the_health_soul_ring_takes() {
+    let (mut s, ally) = promised_sven("item_soul_ring");
+    let before = s.observe(ally).hp;
+    s.hero(ally).use_item("item_soul_ring").until_cast();
+    s.advance(200.ms());
+    (before - s.observe(ally).hp).assert_eq(0);
+}
+
+/// Fire Spirits costs 20 % of the current health: none of it is gone while the Promise lasts.
+#[test]
+#[ignore = "pv3 RED: a health cost is paid at once under False Promise"]
+fn false_promise_delays_the_health_cost_of_fire_spirits() {
+    let (mut s, [oracle, phoenix, _]) = TestServer::arena([
+        Seat::rad(HeroId::ORACLE)
+            .level(20)
+            .learn(Ab::FALSE_PROMISE, 3),
+        Seat::rad(HeroId::PHOENIX)
+            .east(300)
+            .level(20)
+            .learn(Ab::FIRE_SPIRITS, 4),
+        Seat::dire(HeroId::LION).east(2600).level(20),
+    ])
+    .passive()
+    .build();
+    s.hero(phoenix).set_vitals(Some(1000), Some(500));
+    s.hero(oracle)
+        .cast_on(Ab::FALSE_PROMISE, phoenix)
+        .until_cast();
+    let before = s.observe(phoenix).hp;
+    s.hero(phoenix).cast(Ab::FIRE_SPIRITS).until_cast();
+    s.advance(200.ms());
+    (before - s.observe(phoenix).hp).assert_eq(0);
 }

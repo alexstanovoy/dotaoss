@@ -10,9 +10,9 @@ use dotaoss_proto::{
     AbilityId as Ab, CreepTier, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot,
     Team, UnitKind, Vec2,
 };
-use dotaoss_scenarios::helpers::ab_key;
-use dotaoss_testkit::SeatHandle;
+use dotaoss_scenarios::helpers::{ab_key, arena_passive, rad};
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
+use dotaoss_testkit::{SeatHandle, UnitHandle};
 
 const DIRE_FOUNTAIN: Vec2 = Vec2::from_ints(16368, 15808);
 
@@ -1435,4 +1435,75 @@ fn mana_drain_of_a_shard_lion_goes_on_through_its_lotus_orb_reflection() {
     s.advance(1.s());
     s.observe(foe).has_effect(Ef::LION_MANA_DRAIN).assert_true();
     s.observe(lion).debuff_immune.assert_true();
+}
+
+fn summon_bear(s: &mut TestServer, druid: SeatHandle, at: i32) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(at)).hold();
+    bear
+}
+
+/// "Finger of Death only gains damage if the enemy hero dies within 3 seconds": whoever he is.
+#[test]
+#[ignore = "pv3 RED: status resistance shortens the three seconds in which Finger of Death is owed a kill"]
+fn finger_of_death_grace_is_not_shortened_by_status_resistance() {
+    let (mut s, [lion, axe]) = arena_passive([
+        rad(HeroId::LION, 18, &[(Ab::FINGER_OF_DEATH, 3)]),
+        Seat::dire(HeroId::AXE).east(300).level(18).items([
+            "item_heart",
+            "item_heart",
+            "item_sange_and_yasha",
+        ]),
+    ]);
+    s.hero(lion)
+        .cast_on(Ab::FINGER_OF_DEATH, axe)
+        .until_effect(axe, Ef::LION_FINGER_OF_DEATH_DELAY);
+    s.advance(2700.ms());
+    s.observe(axe)
+        .has_effect(Ef::LION_FINGER_OF_DEATH_DELAY)
+        .assert_true();
+    // Control: it does run out.
+    s.advance(600.ms());
+    s.observe(axe)
+        .has_effect(Ef::LION_FINGER_OF_DEATH_DELAY)
+        .assert_false();
+}
+
+/// "Most spells interact with the Spirit Bear in the same way as they do with heroes": its death by
+/// Finger of Death is worth the 20 a hero's is.
+#[test]
+#[ignore = "pv3 RED: Finger of Death gains nothing from a Spirit Bear it kills"]
+fn finger_of_death_gains_from_a_spirit_bear() {
+    let (mut s, [lion, druid, pudge]) = arena_passive([
+        rad(HeroId::LION, 18, &[(Ab::FINGER_OF_DEATH, 3)]),
+        Seat::dire(HeroId::LONE_DRUID).east(900).level(18),
+        Seat::dire(HeroId::PUDGE)
+            .east(500)
+            .level(25)
+            .items(["item_heart"; 4]),
+    ]);
+    let bear = summon_bear(&mut s, druid, 300);
+    // Control: 800 before any kill.
+    let first = s.checkpoint();
+    s.hero(lion)
+        .cast_on(Ab::FINGER_OF_DEATH, pudge)
+        .until_cast();
+    s.advance(600.ms());
+    s.observe_damage_since(first, pudge).assert_eq(541);
+
+    s.hero(lion).refresh_hero(true, true);
+    s.set_hp(bear, 20);
+    s.hero(lion)
+        .cast_on(Ab::FINGER_OF_DEATH, bear)
+        .until_death_of(bear);
+    s.advance(500.ms());
+    s.hero(lion).refresh_hero(true, true);
+    let second = s.checkpoint();
+    s.hero(lion)
+        .cast_on(Ab::FINGER_OF_DEATH, pudge)
+        .until_cast();
+    s.advance(600.ms());
+    s.observe_damage_since(second, pudge)
+        .assert_in(Interval::data("541 * 820 / 800 = 554.5", 554..=555));
 }

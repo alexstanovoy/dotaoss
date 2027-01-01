@@ -6,7 +6,7 @@ use dotaoss_proto::{Fixed, HeroId, ItemId, Vec2};
 use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::ab_key as ab;
 use dotaoss_testkit::{
-    DurationExt, Interval, Seat, SeatHandle, SeatSpec, TestServer, arena_east, effect,
+    DurationExt, Interval, Seat, SeatHandle, SeatSpec, TestServer, arena_east, arena_offset, effect,
 };
 
 const EAST: Vec2 = arena_east(1500);
@@ -1253,4 +1253,103 @@ fn blink_strike_ends_the_push_of_an_allys_force_staff() {
         arena_east(600),
         Interval::data("beside Axe", Fixed::ZERO..=Fixed::from_int(80)),
     );
+}
+
+fn fx(n: i32) -> Fixed {
+    Fixed::from_int(n)
+}
+
+#[test]
+#[ignore = "pv3 RED: A Force Staff cannot take a hero off the Spear of Mars"]
+fn force_staff_takes_a_hero_off_the_spear_of_mars() {
+    let (mut s, [mars, foe, friend]) = TestServer::arena([
+        Seat::rad(HeroId::MARS).level(18).learn(Ab::MARS_SPEAR, 4),
+        Seat::dire(HeroId::PUDGE)
+            .east(200)
+            .level(20)
+            .facing(arena_offset(200, 900)),
+        Seat::dire(HeroId::LINA)
+            .offset(500, 450)
+            .item("item_force_staff"),
+    ])
+    .passive()
+    .build();
+    s.hero(mars)
+        .cast_on(Ab::MARS_SPEAR, arena_east(900))
+        .until_cast();
+    s.advance(400.ms());
+    // Control: he is on the spear.
+    s.observe(foe).stunned.assert_true();
+    s.hero(friend)
+        .use_item_on("item_force_staff", foe)
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(foe).stunned.assert_false();
+    s.advance(1.s());
+    // 1200 is where the spear would have set him down.
+    s.observe(foe).pos.assert_outside(arena_east(1200), fx(400));
+}
+
+#[test]
+#[ignore = "pv3 RED: A Force Staff cannot take a hero off Magnus's Skewer"]
+fn force_staff_takes_a_hero_off_skewer_and_skewer_hurts_him_there() {
+    let (mut s, [magnus, foe, friend]) = TestServer::arena([
+        Seat::rad(HeroId::MAGNATAUR)
+            .east(-400)
+            .level(20)
+            .learn(Ab::SKEWER, 4),
+        Seat::dire(HeroId::PUDGE)
+            .east(-200)
+            .level(25)
+            .facing(arena_offset(-200, 900)),
+        Seat::dire(HeroId::LINA)
+            .offset(100, 450)
+            .item("item_force_staff"),
+    ])
+    .passive()
+    .build();
+    let mark = s.checkpoint();
+    s.hero(magnus)
+        .cast_on(Ab::SKEWER, arena_offset(500, 0))
+        .until_cast();
+    s.advance(300.ms());
+    // Control: he is on the tusk.
+    s.observe(foe).stunned.assert_true();
+    s.hero(friend)
+        .use_item_on("item_force_staff", foe)
+        .until_cast();
+    s.advance(200.ms());
+    // Magnus is still rushing, the hero is free, hurt and slowed.
+    s.observe(foe).stunned.assert_false();
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::SKEWER)
+        .assert_gt(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Horn Toss lands its victim behind Magnus whatever else moves him"]
+fn force_staff_takes_a_hero_out_of_horn_toss() {
+    let (mut s, [magnus, foe, friend]) = TestServer::arena([
+        Seat::rad(HeroId::MAGNATAUR)
+            .level(18)
+            .scepter()
+            .facing(arena_east(500)),
+        Seat::dire(HeroId::PUDGE).east(200).level(20),
+        Seat::dire(HeroId::LINA)
+            .offset(100, 500)
+            .item("item_force_staff"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(magnus).cast(Ab::HORN_TOSS).until_cast();
+    s.advance(200.ms());
+    // Control: he is in the air.
+    s.observe(foe).stunned.assert_true();
+    s.hero(friend)
+        .use_item_on("item_force_staff", foe)
+        .until_cast();
+    s.advance(1500.ms());
+    // The staff throws him 600; the toss would have set him down 175 behind Magnus.
+    s.observe(foe).pos.assert_outside(arena_east(0), fx(400));
 }

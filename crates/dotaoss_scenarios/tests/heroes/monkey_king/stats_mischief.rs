@@ -323,3 +323,37 @@ fn mischief_ends_with_a_basic_dispel() {
         .has_effect(Ef::MISCHIEF_TRANSFORM)
         .assert_false();
 }
+
+fn rad(hero: HeroId) -> Seat {
+    Seat::rad(hero).held().no_auto_attack()
+}
+
+fn dire(hero: HeroId) -> Seat {
+    Seat::dire(hero).held().no_auto_attack()
+}
+
+/// Live: four ticks of the aura leave the disguise on, and a blow of 10 magical damage ends it.
+#[test]
+#[ignore = "pv3 RED: the health Heartstopper Aura takes ends Mischief"]
+fn mischief_outlasts_the_health_loss_of_heartstopper_aura() {
+    let (mut s, [king, necrophos]) = TestServer::arena([
+        rad(HeroId::MONKEY_KING).level(10),
+        dire(HeroId::NECROPHOS)
+            .level(10)
+            .learn(Ab::HEARTSTOPPER_AURA, 4)
+            .east(1500),
+    ])
+    .build();
+    s.hero(king).cast(Ab::MISCHIEF).until_cast();
+    s.advance(0.5.s());
+    let whole = s.observe(king).max_hp.value();
+    s.hero(necrophos).at(arena_east(500)).hold();
+    s.advance(1.5.s());
+    s.observe(king)
+        .has_effect(Ef::NECROPHOS_HEARTSTOPPER_AURA)
+        .assert_true();
+    s.observe(king).hp.assert_lt(whole);
+    s.observe(king)
+        .has_effect(Ef::MISCHIEF_TRANSFORM)
+        .assert_true();
+}

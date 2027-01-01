@@ -1,10 +1,11 @@
 //! Skewer (`magnataur_skewer`), Horn Toss (`magnataur_horn_toss`), and
 //! Reverse Polarity (`magnataur_reverse_polarity`) tests (7.42a build 7029).
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Vec2};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+    arena_offset, offset,
 };
 
 use super::{fx, fxf};
@@ -601,4 +602,146 @@ fn skewer_travel_range_scales_with_aether_lens() {
         arena_east(1300),
         Interval::data("R4 Skewer + Aether Lens travels 1300u", fx(0)..=fx(40)),
     );
+}
+
+/// `mine` at the middle of the arena against a level 10 Lone Druid far off, whose Spirit Bear
+/// stands `dx` to the east.
+fn against_a_bear(mine: Seat, dx: i32) -> (TestServer, [SeatHandle; 2], UnitHandle) {
+    let (mut s, [me, druid]) = TestServer::arena([
+        mine,
+        Seat::dire(HeroId::LONE_DRUID).offset(0, 1300).level(10),
+    ])
+    .passive()
+    .build();
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(dx)).hold();
+    s.advance(100.ms());
+    (s, [me, druid], bear)
+}
+
+#[test]
+#[ignore = "pv3 RED: Skewer passes a Spirit Bear by"]
+fn skewer_drags_and_hurts_a_spirit_bear() {
+    let magnus = Seat::rad(HeroId::MAGNATAUR).level(18).learn(Ab::SKEWER, 4);
+    let (mut s, [magnus, _druid], bear) = against_a_bear(magnus, 200);
+    let mark = s.checkpoint();
+    s.hero(magnus)
+        .cast_on(Ab::SKEWER, arena_east(700))
+        .until_cast();
+    s.advance(1500.ms());
+    s.observe_damage_since(mark, bear)
+        .by_ability(Ab::SKEWER)
+        .assert_gt(0);
+    s.observe(bear).pos.assert_outside(arena_east(200), fx(300));
+}
+
+#[test]
+#[ignore = "pv3 RED: The attributes of Reverse Polarity leave a Spirit Bear out of the count"]
+fn reverse_polarity_attributes_count_a_spirit_bear() {
+    let magnus = Seat::rad(HeroId::MAGNATAUR)
+        .level(25)
+        .learn(Ab::REVERSE_POLARITY, 3)
+        .talent(TalentSlot::of::<3>());
+    let (mut s, [magnus, _druid], bear) = against_a_bear(magnus, 200);
+    s.hero(magnus).cast(Ab::REVERSE_POLARITY).until_cast();
+    s.advance(100.ms());
+    // Control: the bear is caught.
+    s.observe(bear).stunned.assert_true();
+    s.observe(magnus)
+        .has_effect(Ef::MAGNATAUR_RP_STATS)
+        .assert_true();
+}
+
+/// Horn Toss of a Magnus who faces east on a Pudge `dx` east of him, 266 ms after it went off.
+fn horn_toss_hurts_a_foe_at(dx: i32) -> (TestServer, SeatHandle) {
+    let (mut s, [magnus, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MAGNATAUR)
+            .level(18)
+            .scepter()
+            .facing(arena_east(500)),
+        Seat::dire(HeroId::PUDGE).east(dx).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(magnus).cast(Ab::HORN_TOSS).until_cast();
+    s.advance(266.ms());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::HORN_TOSS)
+        .assert_eq(238);
+    (s, foe)
+}
+
+#[test]
+#[ignore = "pv3 RED: Horn Toss does not hurt a foe behind Magnus"]
+fn horn_toss_hurts_a_foe_behind_magnus_without_lifting_him() {
+    let (s, foe) = horn_toss_hurts_a_foe_at(-200);
+    s.observe(foe).stunned.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Horn Toss lifts a foe who stands close behind Magnus"]
+fn horn_toss_leaves_a_foe_close_behind_magnus_on_the_ground() {
+    // Control: he is hurt as one before Magnus is.
+    let (s, foe) = horn_toss_hurts_a_foe_at(-60);
+    s.observe(foe).stunned.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: The Shard's Skewer counts one tree in half a second"]
+fn skewer_with_the_shard_hurts_for_every_tree_it_fells() {
+    let (mut s, [magnus, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MAGNATAUR)
+            .level(20)
+            .learn(Ab::SKEWER, 4)
+            .shard(),
+        Seat::dire(HeroId::SVEN).east(200).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    let (_, tree) = s.nearest_tree(ARENA_WEST);
+    s.hero(magnus).at(offset(tree, -600, 0));
+    s.hero(foe).at(offset(tree, -400, 0)).hold();
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(magnus)
+        .cast_on(Ab::SKEWER, offset(tree, 400, 0))
+        .until_cast();
+    s.advance(800.ms());
+    // Live fells five trees here before the rush ends, at 40 magical damage each, 30 on Sven.
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::SKEWER)
+        .assert_ge(4 * 29);
+}
+
+#[test]
+#[ignore = "pv3 RED: The Shard's Skewer takes a slope that can be walked for a cliff"]
+fn skewer_with_the_shard_over_a_walkable_slope_hits_no_cliff() {
+    let (mut s, [magnus, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MAGNATAUR)
+            .level(20)
+            .learn(Ab::SKEWER, 4)
+            .shard(),
+        Seat::dire(HeroId::PUDGE).east(200).level(20),
+    ])
+    .passive()
+    .build();
+    // The ground changes its height 600 east of here, can be walked all the way and has no tree
+    // within 340.
+    let start = Vec2::from_ints(9468, 2844);
+    s.hero(magnus).at(start);
+    s.hero(foe).at(offset(start, 200, 0)).hold();
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(magnus)
+        .cast_on(Ab::SKEWER, offset(start, 1000, 0))
+        .until_cast();
+    s.advance(1.s());
+    // Control: he is still dragged along, so that Skewer's own damage is to come.
+    s.observe(foe).stunned.assert_true();
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::SKEWER)
+        .assert_eq(0);
 }

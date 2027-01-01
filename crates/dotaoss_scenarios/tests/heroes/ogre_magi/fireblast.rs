@@ -254,3 +254,30 @@ fn fireblast_silenced_cast_rejected() {
         .try_cast_on(Ab::FIREBLAST, foe)
         .expect_any_rejected();
 }
+
+/// A cast is called off at the moment its target cannot be aimed at, though it can be again before
+/// the cast point is over: Manta Style's split dodges a Fireblast in the wind-up.
+#[test]
+#[ignore = "pv3 RED: Manta Style in the wind-up calls Fireblast off (live 0 damage and no mana spent, dotaoss 171)"]
+fn manta_style_calls_off_a_fireblast_in_its_wind_up() {
+    let (mut s, [ogre, foe]) = TestServer::arena([
+        Seat::rad(HeroId::OGRE_MAGI)
+            .level(20)
+            .learn(Ab::FIREBLAST, 4)
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .east(300)
+            .level(20)
+            .item(ItemId::MANTA)
+            .passive(),
+    ])
+    .build();
+    let mark = s.checkpoint();
+    s.hero(ogre).cast_on(Ab::FIREBLAST, foe);
+    s.advance(200.ms());
+    s.hero(foe).use_item(ItemId::MANTA);
+    s.advance(600.ms());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::FIREBLAST)
+        .assert_eq(0);
+}

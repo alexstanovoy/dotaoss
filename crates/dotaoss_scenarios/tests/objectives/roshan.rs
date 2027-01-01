@@ -8,10 +8,11 @@ use dotaoss_core::{
 };
 use dotaoss_proto::{
     AbilityId, ControlKind, DamageKind, EffectId, EntityId, EventKind, Fixed, HeroId, ItemId,
-    MapId, ObjectiveSet, Order, RuneKind, StatusFlags, Target, Team, UnitKind, UnitView, Vec2,
+    MapId, ObjectiveKind, ObjectiveSet, Order, RuneKind, StatusFlags, Target, Team, UnitKind,
+    UnitView, Vec2,
 };
 use dotaoss_testkit::{
-    ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, SeatSpec, TestServer, item,
+    ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, SeatSpec, TestServer, east, item,
 };
 
 use dotaoss_scenarios::helpers::{kill_roshan, pt, respawn_roshan, roshan_pos, spell_fx};
@@ -1865,4 +1866,29 @@ fn roshan_roar_of_retribution_damage_amp_is_undispellable() {
         s.view(rad).has_effect(ROAR_AMP),
         "Roar of Retribution damage amp (`modifier_roshan_revengeroar`) is undispellable"
     );
+}
+
+#[test]
+#[ignore = "pv3 RED: Horn Toss does not stun Roshan, who cannot be lifted"]
+fn horn_toss_stuns_roshan_where_he_stands() {
+    // Live: no flight, the 0.75 s of the landing at once, cut to 0.56 s by his Status Resistance.
+    let (mut s, [magnus, _foe]) = TestServer::builder()
+        .all_vision(true)
+        .rule(|rules| rules.objectives = ObjectiveSet::of(ObjectiveKind::Roshan))
+        .seats([
+            Seat::rad(HeroId::MAGNATAUR).level(18).scepter(),
+            Seat::dire(HeroId::PUDGE).east(800),
+        ])
+        .build();
+    let (roshan, pit) = s.find_roshan_in_pit(magnus);
+    s.hero(magnus).at(east(pit, -150)).face_toward(pit).hold();
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(magnus).cast(AbilityId::HORN_TOSS).until_cast();
+    s.advance(200.ms());
+    // Control: he is hurt by it.
+    s.observe_damage_since(mark, roshan)
+        .by_ability(AbilityId::HORN_TOSS)
+        .assert_gt(0);
+    s.observe(roshan).stunned.assert_true();
 }

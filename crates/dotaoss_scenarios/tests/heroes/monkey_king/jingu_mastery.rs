@@ -5,7 +5,9 @@ use dotaoss_proto::{
     AbilityId as Ab, EffectId as Ef, HeroId, ItemId, StatusFlags, TalentSlot, Team,
 };
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
+use dotaoss_testkit::{
+    DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+};
 
 #[test]
 fn monkey_king_jingu_mastery_rank_sweep_exact_damage_lifesteal_charges_and_creep_penalty() {
@@ -303,6 +305,74 @@ fn monkey_king_jingu_mastery_35s_expiry_and_lost_on_aegis_death() {
     s.advance(300.ms());
     s.observe(mk).alive.assert_false();
     s.observe(mk)
+        .has_effect(Ef::JINGU_MASTERY_BUFF)
+        .assert_false();
+}
+
+fn rad(hero: HeroId) -> Seat {
+    Seat::rad(hero).held().no_auto_attack()
+}
+
+fn dire(hero: HeroId) -> Seat {
+    Seat::dire(hero).held().no_auto_attack()
+}
+
+fn sturdy(hero: HeroId) -> Seat {
+    dire(hero).level(25).items([ItemId::HEART; 2])
+}
+
+fn spirit_bear(s: &mut TestServer, druid: SeatHandle) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0)
+}
+
+/// Live: the third hit leaves a counter of 3 on the bear and the fourth gives the four charges.
+#[test]
+#[ignore = "pv3 RED: hits on a Spirit Bear do not build Jingu Mastery"]
+fn jingu_mastery_counts_hits_on_a_spirit_bear() {
+    let (mut s, [king, druid]) = TestServer::arena([
+        rad(HeroId::MONKEY_KING)
+            .level(10)
+            .learn(Ab::JINGU_MASTERY, 4),
+        sturdy(HeroId::LONE_DRUID).offset(700, 700),
+    ])
+    .build();
+    let bear = spirit_bear(&mut s, druid);
+    s.unit(bear).at(arena_east(200)).hold();
+    s.hero(king).attack(bear).until_hit_on(bear);
+    s.hero(king).hold();
+    s.observe(bear)
+        .has_effect(Ef::JINGU_MASTERY_COUNTER)
+        .assert_true();
+}
+
+/// Live: four denies use the four charges up, as four hits on enemy creeps do.
+#[test]
+#[ignore = "pv3 RED: a deny spends no charge of Jingu Mastery"]
+fn jingu_mastery_charges_are_spent_on_denies() {
+    let (mut s, [king, foe]) = TestServer::arena([
+        rad(HeroId::MONKEY_KING)
+            .level(12)
+            .learn(Ab::JINGU_MASTERY, 4),
+        sturdy(HeroId::AXE).east(200),
+    ])
+    .build();
+    for _ in 0..4 {
+        s.hero(king).attack(foe).until_hit_on(foe);
+    }
+    s.observe(king)
+        .has_effect(Ef::JINGU_MASTERY_BUFF)
+        .assert_true();
+    s.hero(king).hold();
+    s.hero(foe).at(arena_east(1200)).hold();
+    for _ in 0..4 {
+        let creep = s.spawn_demo_melee_creep(king, Team::Radiant, arena_east(200));
+        s.unit(creep).hold().set_vitals(Some(10), None);
+        s.hero(king).attack(creep).until_hit_on(creep);
+        s.hero(king).hold();
+        s.advance(0.3.s());
+    }
+    s.observe(king)
         .has_effect(Ef::JINGU_MASTERY_BUFF)
         .assert_false();
 }

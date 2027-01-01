@@ -9,7 +9,8 @@ use dotaoss_proto::{
 };
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+    arena_offset,
 };
 
 const fn fx(n: i32) -> Fixed {
@@ -1596,4 +1597,109 @@ fn muerta_pierce_the_veil_morbid_mask_uses_spell_lifesteal_creep_and_illusion_ru
         illu_heal <= 10,
         "illusion shot must grant zero lifesteal under Pierce the Veil (dmg={illu_dmg}, heal={illu_heal})"
     );
+}
+
+fn rad(hero: Hero) -> Seat {
+    Seat::rad(hero).held().no_auto_attack()
+}
+
+fn dire(hero: Hero) -> Seat {
+    Seat::dire(hero).held().no_auto_attack()
+}
+
+fn sturdy(hero: Hero) -> Seat {
+    dire(hero).level(25).items([Item::HEART; 2])
+}
+
+fn spirit_bear(s: &mut TestServer, druid: SeatHandle) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0)
+}
+
+/// The two images of a fresh Manta Style.
+fn manta_images(s: &mut TestServer, owner: SeatHandle) -> [UnitHandle; 2] {
+    s.hero(owner).use_item(Item::MANTA).until_cast();
+    s.advance(0.25.s());
+    [s.illusion(owner, 0), s.illusion(owner, 1)]
+}
+
+/// Live: the illusion is struck, wears no fear, and the hero 400 units behind it is struck and feared.
+#[test]
+#[ignore = "pv3 RED: an illusion stops the Dead Shot ricochet"]
+fn dead_shot_ricochet_passes_through_an_illusion() {
+    let (mut s, [muerta, first, decoy, behind]) = TestServer::arena([
+        rad(Hero::MUERTA).level(10).learn(Ab::DEAD_SHOT, 4),
+        sturdy(Hero::AXE).east(400),
+        sturdy(Hero::SVEN).offset(700, 600).item(Item::MANTA),
+        sturdy(Hero::LINA).east(1200),
+    ])
+    .build();
+    let images = manta_images(&mut s, decoy);
+    s.unit(images[0]).at(arena_east(800)).hold();
+    s.unit(images[1]).at(arena_offset(700, 400)).hold();
+    s.hero(decoy).at(arena_offset(700, 600)).hold();
+    let mark = s.checkpoint();
+    s.hero(muerta).cast_on(Ab::DEAD_SHOT, first).until_cast();
+    s.advance(1.s());
+    s.observe_damage_since(mark, behind)
+        .by_ability(Ab::DEAD_SHOT)
+        .assert_gt(0);
+}
+
+/// Live: the bear is struck and feared, and nobody behind it is touched.
+#[test]
+#[ignore = "pv3 RED: the Dead Shot ricochet flies on through a Spirit Bear and does not fear it"]
+fn dead_shot_ricochet_fears_a_spirit_bear() {
+    let (mut s, [muerta, first, druid]) = TestServer::arena([
+        rad(Hero::MUERTA).level(10).learn(Ab::DEAD_SHOT, 4),
+        sturdy(Hero::AXE).east(400),
+        sturdy(Hero::LONE_DRUID).offset(700, 700),
+    ])
+    .build();
+    let bear = spirit_bear(&mut s, druid);
+    s.unit(bear).at(arena_east(800)).hold();
+    s.hero(muerta).cast_on(Ab::DEAD_SHOT, first).until_cast();
+    s.advance(0.7.s());
+    s.observe(bear).has_effect(Ef::DEAD_SHOT_FEAR).assert_true();
+}
+
+/// Live: of 35 swings of an illusion with rank 4, 17 fired the second gun too.
+#[test]
+#[ignore = "pv3 RED: Muerta's illusions never fire the second gun of Gunslinger"]
+fn gunslinger_fires_the_second_gun_of_an_illusion() {
+    let (mut s, [muerta, foe]) = TestServer::arena([
+        rad(Hero::MUERTA)
+            .level(25)
+            .learn(Ab::GUNSLINGER, 4)
+            .item(Item::MANTA)
+            .offset(0, -900),
+        sturdy(Hero::AXE).east(300),
+    ])
+    .build();
+    let images = manta_images(&mut s, muerta);
+    s.hero(muerta).at(arena_offset(0, -900)).hold();
+    s.unit(images[1]).at(arena_offset(0, -1100)).hold();
+    s.unit(images[0]).at(arena_east(0)).hold();
+    let mark = s.checkpoint();
+    s.unit(images[0]).attack(foe);
+    s.advance(15.s());
+    s.observe_damage_since(mark, foe).by_attack().assert_gt(0);
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::GUNSLINGER)
+        .assert_gt(0);
+}
+
+/// Live: an image made under the Veil wears it: ethereal, and 246 damage where a plain one has 123.
+#[test]
+#[ignore = "pv3 RED: Muerta's images made under Pierce the Veil are plain bodies"]
+fn an_image_made_under_pierce_the_veil_wears_it() {
+    let (mut s, [muerta]) = TestServer::arena([rad(Hero::MUERTA)
+        .level(18)
+        .learn(Ab::PIERCE_THE_VEIL, 3)
+        .item(Item::MANTA)])
+    .build();
+    s.hero(muerta).cast(Ab::PIERCE_THE_VEIL).until_cast();
+    s.advance(0.6.s());
+    let [image, _] = manta_images(&mut s, muerta);
+    s.observe(image).ethereal.assert_true();
 }

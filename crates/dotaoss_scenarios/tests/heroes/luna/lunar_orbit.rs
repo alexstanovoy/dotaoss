@@ -4,12 +4,13 @@
 //! physical collision, Gleipnir immunity, revolving glaive t=0 expansion, and IMMEDIATE mid-TP.
 
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, TalentSlot, Vec2,
+    AbilityId as Ab, CreepTier, DamageKind, EffectId as Ef, HeroId, ItemId, TalentSlot, Team,
+    UnitKind, Vec2,
 };
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
-use dotaoss_scenarios::helpers::fx;
+use dotaoss_scenarios::helpers::{arena_passive, fx, rad};
 
 #[test]
 fn lunar_orbit_ranks_1_to_4_dr_shard_undispellable_and_bkb() {
@@ -358,4 +359,76 @@ fn lunar_orbit_refresher_recast_refreshes_rather_than_stacks() {
             "Refresher recast refreshes single Lunar Orbit ring (~325..345)",
             260..=380,
         ));
+}
+
+/// 40% of 143 is 57.2, and a siege creep takes half of what a hero's attack deals.
+#[test]
+#[ignore = "pv3 RED: a glaive of Lunar Orbit deals a siege creep twice what it should"]
+fn lunar_orbit_deals_a_siege_creep_half_as_a_hero_attack_does() {
+    let (mut s, [luna, _foe]) = arena_passive([
+        rad(
+            HeroId::LUNA,
+            18,
+            &[(Ab::LUNAR_ORBIT, 4), (Ab::LUCENT_BEAM, 1)],
+        ),
+        Seat::dire(HeroId::AXE).east(2500),
+    ]);
+    let siege = s.spawn_demo_lane_creep(
+        luna,
+        Team::Dire,
+        UnitKind::CreepSiege,
+        CreepTier::Mega,
+        arena_east(225),
+    );
+    s.unit(siege).root_self(20.s()).disarm_self(20.s());
+    s.advance(100.ms());
+    // Control: Luna's own attack of 143 is halved.
+    s.observe(luna).attack_damage.assert_eq(143);
+    let attack = s.checkpoint();
+    s.hero(luna).attack(siege).until_hit_on(siege);
+    s.hero(luna).stop();
+    s.observe_damage_since(attack, siege)
+        .assert_in(Interval::data("half of 140..=147", 69..=74));
+
+    let orbit = s.checkpoint();
+    s.hero(luna)
+        .cast(Ab::LUNAR_ORBIT)
+        .until_effect(luna, Ef::LUNAR_ORBIT);
+    s.advance(700.ms());
+    s.observe_damage_since(orbit, siege)
+        .assert_in(Interval::data("half of one glaive's 57.2", 28..=30));
+}
+
+#[test]
+#[ignore = "pv3 RED: the glaives of Lunar Orbit heal Luna by her spell lifesteal"]
+fn lunar_orbit_gives_no_spell_lifesteal() {
+    let (mut s, [luna, lina]) = arena_passive([
+        rad(
+            HeroId::LUNA,
+            18,
+            &[(Ab::LUNAR_ORBIT, 4), (Ab::LUCENT_BEAM, 4)],
+        )
+        .item("item_voodoo_mask"),
+        Seat::dire(HeroId::LINA)
+            .east(225)
+            .level(18)
+            .items(["item_heart"; 4]),
+    ]);
+    // Control: Lucent Beam heals by it, more than regeneration could.
+    s.set_hp(luna, 500);
+    s.hero(luna).cast_on(Ab::LUCENT_BEAM, lina).until_cast();
+    s.advance(100.ms());
+    s.observe(luna).hp.assert_ge(520);
+
+    s.set_hp(luna, 500);
+    let orbit = s.checkpoint();
+    s.hero(luna)
+        .cast(Ab::LUNAR_ORBIT)
+        .until_effect(luna, Ef::LUNAR_ORBIT);
+    s.advance(3.s());
+    s.observe_damage_since(orbit, lina).assert_gt(100);
+    s.observe(luna).hp.assert_in(Interval::data(
+        "500 and three seconds of about 6 regeneration",
+        515..=522,
+    ));
 }

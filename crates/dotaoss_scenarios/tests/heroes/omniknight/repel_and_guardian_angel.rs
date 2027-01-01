@@ -3,8 +3,10 @@
 use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east,
+};
 
 use super::omni_passive_vs_pudge;
 
@@ -320,4 +322,81 @@ fn guardian_angel_protects_friendly_summons() {
 
     // Friendly summon (Lycan Wolf) inside Guardian Angel radius also receives Guardian Angel!
     s.observe(wolf).has_effect(Ef::GUARDIAN_ANGEL).assert_true();
+}
+
+/// Repel takes whatever counts as a hero, a Spirit Bear among them.
+#[test]
+#[ignore = "pv3 RED: Repel may be cast on an allied Spirit Bear (dotaoss refuses)"]
+fn repel_protects_an_allied_spirit_bear() {
+    let (mut s, [omni, druid]) = TestServer::arena([
+        Seat::rad(HeroId::OMNIKNIGHT)
+            .level(10)
+            .learn(Ab::REPEL, 1)
+            .passive(),
+        Seat::rad(HeroId::LONE_DRUID).east(300).level(10).passive(),
+    ])
+    .build();
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).hold();
+    s.advance(100.ms());
+    s.hero(omni).try_cast_on(Ab::REPEL, bear).allow_rejected();
+    s.advance(600.ms());
+    s.observe(bear).debuff_immune.assert_true();
+}
+
+/// A Sven under Guardian Angel 300 east, and `attacker`, who is his enemy.
+fn sven_under_guardian_angel(attacker: Seat) -> (TestServer, [SeatHandle; 2]) {
+    let (mut s, [omni, sven, foe]) = TestServer::arena([
+        Seat::rad(HeroId::OMNIKNIGHT)
+            .level(18)
+            .learn(Ab::GUARDIAN_ANGEL, 3)
+            .passive(),
+        Seat::rad(HeroId::SVEN).east(300).level(20).passive(),
+        attacker.level(20).passive(),
+    ])
+    .build();
+    s.hero(omni)
+        .cast(Ab::GUARDIAN_ANGEL)
+        .until_effect(sven, Ef::GUARDIAN_ANGEL);
+    (s, [sven, foe])
+}
+
+/// Guardian Angel takes the physical damage out of an attack, which lands all the same: the pure
+/// damage of Arcane Orb goes through.
+#[test]
+#[ignore = "pv3 RED: Arcane Orb's pure damage passes Guardian Angel (live 78, dotaoss 0)"]
+fn guardian_angel_lets_the_pure_damage_of_arcane_orb_through() {
+    let (mut s, [sven, od]) = sven_under_guardian_angel(
+        Seat::dire(HeroId::OBSIDIAN_DESTROYER)
+            .east(600)
+            .learn(Ab::ARCANE_ORB, 4),
+    );
+    let mark = s.checkpoint();
+    s.hero(od).cast_on(Ab::ARCANE_ORB, sven);
+    s.advance(1500.ms());
+    s.observe(sven).has_effect(Ef::GUARDIAN_ANGEL).assert_true();
+    s.observe_damage_since(mark, sven).by_attack().assert_eq(0);
+    s.observe_damage_since(mark, sven)
+        .by_ability(Ab::ARCANE_ORB)
+        .assert_gt(0);
+}
+
+/// What an attack lays on its target is laid under Guardian Angel too: Desolator takes its 6 armor.
+#[test]
+#[ignore = "pv3 RED: Desolator corrupts a target under Guardian Angel (live 3.97 armor of 9.97, dotaoss 9.97)"]
+fn guardian_angel_lets_desolator_corrupt_its_target() {
+    let (mut s, [sven, axe]) =
+        sven_under_guardian_angel(Seat::dire(HeroId::AXE).east(430).item("item_desolator"));
+    s.observe(sven).armor.assert_in(Interval::data(
+        "his own",
+        Fixed::from_ratio(99, 10)..=Fixed::from_ratio(101, 10),
+    ));
+    s.hero(axe).attack(sven);
+    s.advance(1500.ms());
+    s.observe(sven).has_effect(Ef::GUARDIAN_ANGEL).assert_true();
+    s.observe(sven).armor.assert_in(Interval::data(
+        "less the 6 of Desolator",
+        Fixed::from_ratio(39, 10)..=Fixed::from_ratio(41, 10),
+    ));
 }

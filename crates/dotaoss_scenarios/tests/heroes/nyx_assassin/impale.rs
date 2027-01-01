@@ -214,3 +214,24 @@ fn impale_width_not_widened_by_gleipnir() {
     s.advance(0.45.s());
     s.observe(sven).stunned.assert_false();
 }
+
+/// The spikes leave Nyx forward, so an enemy close behind him stands.
+#[test]
+#[ignore = "pv3 RED: Impale spares an enemy 130 behind Nyx (dotaoss stuns him)"]
+fn impale_spares_an_enemy_behind_nyx() {
+    let (mut s, [nyx, ahead, behind]) = TestServer::arena([
+        Seat::rad(HeroId::NYX_ASSASSIN)
+            .level(10)
+            .learn(Ab::NYX_IMPALE, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(300).passive(),
+        Seat::dire(HeroId::AXE).east(-130).passive(),
+    ])
+    .build();
+    s.hero(nyx)
+        .cast_on(Ab::NYX_IMPALE, arena_east(300))
+        .until_cast();
+    s.advance(600.ms());
+    s.observe(ahead).stunned.assert_true();
+    s.observe(behind).stunned.assert_false();
+}
