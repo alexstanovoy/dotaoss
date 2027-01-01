@@ -1,8 +1,14 @@
 //! Tombstone (E) and Shard Undying Bite (D) scenarios for Undying.
 
-use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_core::NeutralKind;
+use dotaoss_proto::{
+    AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, TalentSlot, Team,
+};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, SeatSpec, TestServer, UnitHandle,
+    arena_east,
+};
 
 use super::{fx, use_bkb};
 
@@ -748,4 +754,208 @@ fn undying_bite_miss_distance_tracks_target_displacement_150u() {
             s.observe_damage_since(mark, foe).total().assert_eq(0);
         }
     }
+}
+
+fn undying() -> dotaoss_testkit::SeatSpec {
+    Seat::rad(HeroId::UNDYING)
+        .level(12)
+        .shard()
+        .held()
+        .no_auto_attack()
+}
+
+/// The bite heals for the damage of the attack it deals, whether a hero or a creep is bitten.
+#[test]
+#[ignore = "pv3 RED: a Zombie Bite on a creep heals for its blow (live 336; dotaoss 0)"]
+fn zombie_bite_heals_undying_for_the_blow_on_a_creep() {
+    let (mut s, [und, _foe]) = TestServer::arena([
+        undying(),
+        Seat::dire(HeroId::LION).east(1500).held().no_auto_attack(),
+    ])
+    .build();
+    let creep = s.spawn_demo_melee_creep(und, Team::Dire, arena_east(200));
+    s.unit(creep).hold();
+    s.set_hp(und, 300);
+    s.advance(100.ms());
+    let before = s.observe(und).hp;
+    s.hero(und).cast_on(Ab::UNDYING_BITE, creep).until_cast();
+    s.advance(500.ms());
+    assert!(s.try_unit_view(creep).is_none_or(|unit| unit.hp == 0));
+    (s.observe(und).hp - before).assert_in(Interval::data(
+        "250 and an attack through 2 armor",
+        250..=340,
+    ));
+}
+
+/// Undying against a Lone Druid whose Spirit Bear stands `dx` east of him.
+fn against_a_spirit_bear(
+    undying: dotaoss_testkit::SeatSpec,
+    dx: i32,
+) -> (TestServer, [SeatHandle; 2], UnitHandle) {
+    let (mut s, [undying, druid]) = TestServer::arena([
+        undying,
+        Seat::dire(HeroId::LONE_DRUID)
+            .level(7)
+            .east(1100)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(dx)).hold();
+    s.advance(100.ms());
+    (s, [undying, druid], bear)
+}
+
+/// A Spirit Bear is turned into a zombie as a hero is.
+#[test]
+#[ignore = "pv3 RED: a bitten Spirit Bear wears the zombie debuff for 3 s (dotaoss: heroes only)"]
+fn zombie_bite_turns_a_spirit_bear_into_a_zombie() {
+    let (mut s, [und, _druid], bear) = against_a_spirit_bear(undying(), 200);
+    let mark = s.checkpoint();
+    s.hero(und).cast_on(Ab::UNDYING_BITE, bear).until_cast();
+    s.advance(500.ms());
+    s.observe_damage_since(mark, bear).total().assert_gt(200);
+    s.observe(bear).has_effect(Ef::UNDYING_BITE).assert_true();
+}
+
+/// An ancient creep is bitten, not killed, and turned into a zombie.
+#[test]
+#[ignore = "pv3 RED: a bitten ancient creep wears the zombie debuff for 3 s (dotaoss: heroes only)"]
+fn zombie_bite_turns_an_ancient_creep_into_a_zombie() {
+    let (mut s, [und, _foe]) = TestServer::arena([
+        undying(),
+        Seat::dire(HeroId::LION).east(1500).held().no_auto_attack(),
+    ])
+    .build();
+    let golem = s.spawn_demo_neutral_at(und, NeutralKind::GraniteGolem, arena_east(200));
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(und).cast_on(Ab::UNDYING_BITE, golem).until_cast();
+    s.advance(500.ms());
+    s.observe_damage_since(mark, golem).total().assert_gt(150);
+    s.observe(golem).has_effect(Ef::UNDYING_BITE).assert_true();
+}
+
+/// The bite is an attack: a disarmed Undying cannot use it.
+#[test]
+#[ignore = "pv3 RED: a disarmed Undying cannot bite (dotaoss bites for 281)"]
+fn zombie_bite_waits_while_undying_is_disarmed() {
+    let (mut s, [und, foe]) = TestServer::arena([
+        undying(),
+        Seat::dire(HeroId::LION).east(250).held().no_auto_attack(),
+    ])
+    .build();
+    s.hero(und).disarm_self(3.s());
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(und)
+        .try_cast_on(Ab::UNDYING_BITE, foe)
+        .allow_rejected();
+    s.advance(700.ms());
+    s.observe_damage_since(mark, foe).total().assert_eq(0);
+    s.observe(und)
+        .ability(Ab::UNDYING_BITE)
+        .cooldown
+        .assert_eq(0.ms());
+    // Control: free to attack again, he bites.
+    s.advance(3.s());
+    s.hero(und).cast_on(Ab::UNDYING_BITE, foe).until_cast();
+    s.advance(700.ms());
+    s.observe_damage_since(mark, foe).total().assert_gt(0);
+}
+
+/// The bite is an attack: whoever is ethereal cannot be bitten.
+#[test]
+#[ignore = "pv3 RED: Zombie Bite cannot be cast on an ethereal hero (dotaoss spends its cooldown)"]
+fn zombie_bite_does_not_reach_an_ethereal_hero() {
+    let (mut s, [und, foe]) = TestServer::arena([
+        undying(),
+        Seat::dire(HeroId::LION)
+            .east(250)
+            .item("item_ghost")
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(foe).use_item("item_ghost").until_cast();
+    s.advance(100.ms());
+    s.hero(und)
+        .try_cast_on(Ab::UNDYING_BITE, foe)
+        .allow_rejected();
+    s.advance(700.ms());
+    s.observe(und)
+        .ability(Ab::UNDYING_BITE)
+        .cooldown
+        .assert_eq(0.ms());
+    // Control: once the Ghost Form is over, he bites.
+    s.advance(4.s());
+    let mark = s.checkpoint();
+    s.hero(und).cast_on(Ab::UNDYING_BITE, foe).until_cast();
+    s.advance(700.ms());
+    s.observe_damage_since(mark, foe).total().assert_gt(0);
+}
+
+/// A hero of the Dire that does only what it is ordered to.
+fn dire(hero: HeroId) -> SeatSpec {
+    Seat::dire(hero).held().no_auto_attack()
+}
+
+/// A bitten creep comes back as a zombie that obeys Undying.
+#[test]
+#[ignore = "pv3 RED: the zombie of a bitten creep takes orders (dotaoss refuses them)"]
+fn zombie_bite_leaves_a_zombie_that_obeys_undying() {
+    let (mut s, [und, _foe]) =
+        TestServer::arena([undying(), dire(HeroId::LION).east(1500)]).build();
+    let creep = s.spawn_demo_melee_creep(und, Team::Dire, arena_east(200));
+    s.unit(creep).hold();
+    s.advance(100.ms());
+    s.hero(und).cast_on(Ab::UNDYING_BITE, creep).until_cast();
+    s.advance(1.s());
+    let zombies = s.summons_of(und);
+    assert_eq!(zombies.len(), 1);
+    s.unit(zombies[0]).move_to(arena_east(700));
+    s.advance(2.s());
+    s.observe(zombies[0]).pos.assert_within(
+        arena_east(700),
+        Interval::data(
+            "walked there",
+            dotaoss_proto::Fixed::ZERO..=dotaoss_proto::Fixed::from_int(60),
+        ),
+    );
+}
+
+/// A hero of the Radiant that does only what it is ordered to.
+fn rad(hero: HeroId) -> SeatSpec {
+    Seat::rad(hero).held().no_auto_attack()
+}
+
+/// The zombies of a Tombstone fall when their target can no longer be seen.
+#[test]
+#[ignore = "pv3 RED: zombies fall within half a second of losing sight of their target (dotaoss keeps them)"]
+fn tombstone_zombies_fall_when_their_target_turns_invisible() {
+    let (mut s, [und, hunter]) = TestServer::arena([
+        rad(HeroId::UNDYING).level(18).learn(Ab::TOMBSTONE, 4),
+        dire(HeroId::BOUNTY_HUNTER)
+            .level(18)
+            .east(700)
+            .learn(Ab::SHADOW_WALK, 4),
+    ])
+    .build();
+    s.hero(und)
+        .cast_on(Ab::TOMBSTONE, arena_east(300))
+        .until_cast();
+    s.advance(1.s());
+    let zombies = |s: &TestServer| {
+        s.summons_of(und)
+            .into_iter()
+            .filter(|&unit| s.unit_view(unit).kind != dotaoss_proto::UnitKind::Ward)
+            .count()
+    };
+    assert_eq!(zombies(&s), 1);
+    s.hero(hunter).cast(Ab::SHADOW_WALK).until_cast();
+    s.advance(1.5.s());
+    s.observe(hunter).invisible.assert_true();
+    assert_eq!(zombies(&s), 0);
 }

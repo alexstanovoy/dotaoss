@@ -1,7 +1,11 @@
 //! Nimbus (D, Scepter) interval, global cast, target selection, talent/Static Field inheritance, and hit count tests.
 
 use super::*;
-use dotaoss_testkit::Interval;
+use dotaoss_proto::{AbilityId as Ab, HeroId};
+use dotaoss_scenarios::Build as _;
+use dotaoss_testkit::{
+    DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+};
 
 #[test]
 fn nimbus_scepter_cost_cooldown_global_range_and_unlearned_bolt() {
@@ -347,4 +351,95 @@ fn nimbus_kill_grants_zero_xp() {
     let _ = s.hero(axe).attack(cloud);
     s.wait_for_death(cloud, 3.s());
     s.observe(axe).xp.assert_eq(0);
+}
+
+/// Lone Druid's Spirit Bear, called and standing beside its master.
+fn call_bear(s: &mut TestServer, druid: SeatHandle) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    s.advance(200.ms());
+    s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0)
+}
+
+/// A Spirit Bear breaks a Nimbus as a melee hero does: two of its eight pips with a blow.
+#[test]
+#[ignore = "pv3 RED: a Spirit Bear breaks a quarter of a pip of a Nimbus with a blow"]
+fn a_spirit_bears_blow_breaks_two_pips_of_a_nimbus() {
+    let (mut s, [zeus, druid]) = TestServer::arena([
+        Seat::rad(HeroId::ZEUS).level(20).scepter().no_auto_attack(),
+        Seat::dire(HeroId::LONE_DRUID)
+            .east(900)
+            .level(20)
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    let bear = call_bear(&mut s, druid);
+    s.hero(zeus).cast_on(Ab::NIMBUS, arena_east(400));
+    s.advance(400.ms());
+    let cloud = s.summoned(zeus, Ab::NIMBUS, "npc_dota_zeus_cloud", 0);
+    s.observe(cloud).hp.assert_eq(32);
+    s.unit(bear).at(arena_east(520));
+    s.unit(bear).attack(cloud);
+    // Time for one blow: the next falls 23 ticks after it.
+    s.advance(700.ms());
+    s.observe(cloud).hp.assert_eq(24);
+}
+
+/// Static Field takes its share of the health a unit has as the spell finds it, under a Nimbus as
+/// anywhere: 4% of 1440 with the first bolt, and 4% of what is left with the second.
+#[test]
+#[ignore = "pv3 RED: under a Nimbus, Static Field is reckoned after the bolt from its second strike on"]
+fn nimbus_static_field_takes_its_share_before_every_bolt() {
+    let (mut s, [zeus, sven]) = TestServer::arena([
+        Seat::rad(HeroId::ZEUS)
+            .level(12)
+            .learn(Ab::LIGHTNING_BOLT, 4)
+            .scepter()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(1150)
+            .level(12)
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(zeus).cast_on(Ab::NIMBUS, arena_east(1000));
+    s.advance(3.s());
+    s.observe_damage(sven)
+        .by_ability(Ab::LIGHTNING_BOLT)
+        .assert_in(Interval::data("two bolts of 380 less 29%", 535..=545));
+    s.observe_damage(sven)
+        .by_ability(Ab::STATIC_FIELD)
+        .assert_in(Interval::data("42 and 33", 73..=77));
+}
+
+/// The 2.5 s of a Nimbus are the cooldown of its bolt: a cloud that has found nobody strikes the
+/// first enemy to come under it at once.
+#[test]
+#[ignore = "pv3 RED: a Nimbus strikes on a beat of 2.5 s and not as an enemy comes under it"]
+fn an_idle_nimbus_strikes_an_enemy_as_he_comes_under_it() {
+    let (mut s, [zeus, sven]) = TestServer::arena([
+        Seat::rad(HeroId::ZEUS)
+            .level(12)
+            .learn(Ab::LIGHTNING_BOLT, 4)
+            .scepter()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(2000)
+            .level(12)
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(zeus).cast_on(Ab::NIMBUS, arena_east(1000));
+    s.advance(1400.ms());
+    s.observe_damage(sven).assert_eq(0);
+    s.hero(sven).at(arena_east(1150));
+    s.advance(400.ms());
+    s.observe_damage(sven)
+        .by_ability(Ab::LIGHTNING_BOLT)
+        .assert_gt(0);
 }

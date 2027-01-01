@@ -1,12 +1,13 @@
 //! Avalanche and Toss rank sweeps, timelines, talents, Shard, and interactions for Tiny.
 
+use dotaoss_core::NeutralKind;
 use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, TalentSlot, Team};
+use dotaoss_proto::{AbilityId as Ab, DemoUnit, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_scenarios::helpers::fountain;
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, ability, arena_east, arena_offset,
 };
 
 use super::fx;
@@ -1010,4 +1011,77 @@ fn toss_nether_swap_mid_air_moves_landing_to_swap_spot() {
     s.observe_damage_since(mk, dest)
         .by_ability(Ab::TINY_TOSS)
         .assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Toss picks up an invisible enemy nobody on Tiny's side sees"]
+fn toss_passes_by_an_invisible_enemy_tiny_does_not_see() {
+    let (mut s, [tiny, lion, sven, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::TINY).level(18).learn(Ab::TINY_TOSS, 4),
+        Seat::dire(HeroId::LION)
+            .offset(0, 130)
+            .item("item_invis_sword"),
+        Seat::rad(HeroId::SVEN).offset(0, -230),
+        Seat::dire(HeroId::PUDGE).east(800).item(ItemId::HEART),
+    ])
+    .passive()
+    .with_fog()
+    .build();
+    s.advance(100.ms());
+    s.hero(lion).use_item("item_invis_sword").until_cast();
+    s.advance(1.s());
+    // Control: he is out of sight, and nearer than the ally.
+    s.observe(lion).invisible.assert_true();
+    s.hero(tiny).cast_on(Ab::TINY_TOSS, pudge).until_cast();
+    s.advance(400.ms());
+    s.observe(sven).stunned.assert_true();
+    s.observe(lion).stunned.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Toss picks up an ancient creep"]
+fn toss_passes_by_an_ancient_creep() {
+    let (mut s, [tiny, sven, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::TINY).level(18).learn(Ab::TINY_TOSS, 4),
+        Seat::rad(HeroId::SVEN).offset(0, -230),
+        Seat::dire(HeroId::PUDGE).east(800).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    let dragon = DemoUnit::Neutral {
+        id: NeutralKind::BlackDragon.id(),
+    };
+    let dragon = s.spawn_unit(tiny, Team::Neutral, dragon, arena_offset(0, 150));
+    s.advance(100.ms());
+    s.hero(tiny).cast_on(Ab::TINY_TOSS, pudge).until_cast();
+    s.advance(400.ms());
+    s.observe(sven).stunned.assert_true();
+    s.observe(dragon).stunned.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Toss picks up the familiars of Visage"]
+fn toss_passes_by_a_familiar() {
+    let familiars = ability("visage_summon_familiars");
+    let (mut s, [tiny, visage, sven, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::TINY).level(18).learn(Ab::TINY_TOSS, 4),
+        Seat::rad(HeroId::VISAGE)
+            .level(6)
+            .learn(familiars, 1)
+            .east(-350),
+        Seat::rad(HeroId::SVEN).offset(0, -260),
+        Seat::dire(HeroId::PUDGE).east(700).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(visage).cast(familiars).until_cast();
+    s.advance(300.ms());
+    let familiar = s.summoned_by_template(visage, "npc_dota_visage_familiar1", 0);
+    s.unit(familiar).at(arena_offset(0, 150)).hold();
+    s.advance(100.ms());
+    s.hero(tiny).cast_on(Ab::TINY_TOSS, pudge).until_cast();
+    s.advance(400.ms());
+    s.observe(sven).stunned.assert_true();
+    s.observe(familiar).stunned.assert_false();
 }

@@ -1,7 +1,9 @@
 //! Paralyzing Cask (`witch_doctor_paralyzing_cask`) and Voodoo Restoration
 //! (`witch_doctor_voodoo_restoration`, Dota 7.42a build 7029).
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team, Vec2};
+use dotaoss_proto::{
+    AbilityId as Ab, CreepTier, EffectId as Ef, HeroId, ItemId, TalentSlot, Team, UnitKind, Vec2,
+};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
@@ -556,4 +558,40 @@ fn paralyzing_cask_blocked_by_linkens_bounces_on_to_the_next_enemy() {
     s.observe_damage(next)
         .by_ability(Ab::PARALYZING_CASK)
         .assert_gt(0);
+}
+
+/// Each bounce waits 0.1 s and then flies at 1,200: over 250 units six of them take 1.85 s.
+#[test]
+#[ignore = "pv3 RED: a Paralyzing Cask leaves for its next target before its 0.1 s are over"]
+fn paralyzing_cask_waits_a_tenth_of_a_second_before_every_bounce() {
+    let (mut s, [wd, foe]) = TestServer::arena([
+        Seat::rad(HeroId::WITCH_DOCTOR)
+            .level(20)
+            .learn(Ab::PARALYZING_CASK, 4)
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(300)
+            .level(20)
+            .no_auto_attack(),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+    let creep = s.spawn_demo_lane_creep(
+        wd,
+        Team::Dire,
+        UnitKind::CreepMelee,
+        CreepTier::Normal,
+        arena_offset(300, 250),
+    );
+    s.hero(wd)
+        .cast_on(Ab::PARALYZING_CASK, foe)
+        .until_damage_on(foe);
+    s.advance(1750.ms());
+    s.observe_damage(creep).assert_eq(120 + 160 + 200);
+    s.observe_damage(foe).assert_in(Interval::data(
+        "the first, third and fifth blow, 100 + 140 + 180 less 30%",
+        290..=296,
+    ));
 }

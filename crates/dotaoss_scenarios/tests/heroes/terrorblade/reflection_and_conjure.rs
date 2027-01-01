@@ -387,3 +387,59 @@ fn reflection_illusion_sets_off_the_aeon_disk_of_the_hero_it_attacks() {
     s.advance(1.4.s());
     s.observe(sven).has_effect(Ef::AEON_DISK_BUFF).assert_true();
 }
+
+#[test]
+#[ignore = "pv3 RED: the image of Reflection stands idle while its victim is in the fog"]
+fn reflection_fights_a_victim_in_the_fog() {
+    let (mut s, [terrorblade, lion]) = TestServer::arena([
+        Seat::rad(HeroId::TERRORBLADE)
+            .level(18)
+            .learn(Ab::REFLECTION, 4),
+        Seat::dire(HeroId::LION).east(1050),
+    ])
+    .passive()
+    .with_fog()
+    .night()
+    .build();
+    s.advance(500.ms());
+    // He sees 800 units by night.
+    let cast = s.checkpoint();
+    s.hero(terrorblade)
+        .cast_on(Ab::REFLECTION, arena_east(690))
+        .until_cast();
+    s.advance(200.ms());
+    // Control: it copies whom he does not see.
+    s.observe(lion)
+        .has_effect(Ef::REFLECTION_SLOW)
+        .assert_true();
+    s.advance(4.s());
+    s.observe_damage_since(cast, lion).total().assert_gt(50);
+}
+
+#[test]
+#[ignore = "pv3 RED: Reflection copies an invisible hero nobody on Terrorblade's side sees"]
+fn reflection_passes_by_an_invisible_hero() {
+    let (mut s, [terrorblade, lion, axe]) = TestServer::arena([
+        Seat::rad(HeroId::TERRORBLADE)
+            .level(18)
+            .learn(Ab::REFLECTION, 4),
+        Seat::dire(HeroId::LION).east(500).item("item_invis_sword"),
+        Seat::dire(HeroId::AXE).offset(500, 200),
+    ])
+    .passive()
+    .with_fog()
+    .build();
+    s.advance(100.ms());
+    s.hero(lion).use_item("item_invis_sword").until_cast();
+    s.advance(1.s());
+    s.observe(lion).invisible.assert_true();
+    s.hero(terrorblade)
+        .cast_on(Ab::REFLECTION, arena_east(500))
+        .until_cast();
+    s.advance(200.ms());
+    // Control: the hero beside him is copied.
+    s.observe(axe).has_effect(Ef::REFLECTION_SLOW).assert_true();
+    s.observe(lion)
+        .has_effect(Ef::REFLECTION_SLOW)
+        .assert_false();
+}

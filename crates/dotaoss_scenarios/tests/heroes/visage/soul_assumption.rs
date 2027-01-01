@@ -5,9 +5,12 @@
 //! Linken's, and Lotus Orb.
 
 use super::{pudge_foe, sven_foe, vis_hero};
+use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId};
 use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
-use dotaoss_testkit::Interval;
+use dotaoss_testkit::{
+    DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+};
 
 /// Ranks 1..4 stack limits (3 / 4 / 5 / 6), exact damage formula (20 + 70*charges),
 /// 0-charge base 20 damage, L10R (-1s CD: 4s -> 3s), L20R (+30/charge -> 100/charge),
@@ -578,4 +581,42 @@ fn soul_assumption_only_primary_bolt_is_blocked_by_linkens() {
         .item(Item::LINKENS_SPHERE)
         .cooldown
         .assert_eq(0.s());
+}
+
+/// Two seats, and the Spirit Bear of an enemy Lone Druid put where the test wants it.
+fn with_spirit_bear(seats: [Seat; 2], bear_at: i32) -> (TestServer, [SeatHandle; 3], UnitHandle) {
+    let [first, second] = seats;
+    let druid = Seat::dire(HeroId::LONE_DRUID)
+        .level(7)
+        .offset(900, 900)
+        .passive();
+    let (mut s, seats) = TestServer::arena([first, second, druid]).build();
+    s.hero(seats[2]).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(seats[2], Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(bear_at)).hold();
+    (s, seats, bear)
+}
+
+#[test]
+#[ignore = "pv3 RED: Soul Assumption gathers nothing from damage dealt to a Spirit Bear"]
+fn soul_assumption_gathers_damage_dealt_to_a_spirit_bear() {
+    let (mut s, [visage, ally, _], bear) = with_spirit_bear(
+        [
+            Seat::rad(HeroId::VISAGE)
+                .level(20)
+                .learn(Ab::SOUL_ASSUMPTION, 4)
+                .passive(),
+            Seat::rad(HeroId::SVEN).offset(-300, 0).passive(),
+        ],
+        300,
+    );
+    s.hero(ally).hit(bear, 250, DamageKind::Pure);
+    s.advance(300.ms());
+    let charges = s
+        .view(visage)
+        .effects
+        .iter()
+        .find(|held| held.id == Ef::VISAGE_SOUL_ASSUMPTION)
+        .and_then(|held| held.stacks);
+    assert_eq!(charges, Some(2));
 }

@@ -3,7 +3,7 @@
 use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, TalentSlot};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
 };
@@ -458,4 +458,37 @@ fn scepter_tree_volley_does_not_cleave_with_battle_fury() {
                 1600..=1860,
             ));
     }
+}
+
+#[test]
+#[ignore = "pv3 RED: a tree thrown at a point flies through the enemies in its way"]
+fn a_tree_thrown_at_a_point_strikes_the_first_enemy_in_its_way() {
+    let (mut s, [tiny, near, far]) = TestServer::arena([
+        Seat::rad(HeroId::TINY)
+            .level(18)
+            .learn(Ab::TINY_TREE_GRAB, 4),
+        Seat::dire(HeroId::LION).east(450).item(ItemId::HEART),
+        Seat::dire(HeroId::LION).east(900).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    let tree = arena_offset(0, 200);
+    s.plant_tree(tiny, tree);
+    s.advance(100.ms());
+    s.hero(tiny).cast_on(Ab::TINY_TREE_GRAB, tree).until_cast();
+    s.advance(200.ms());
+    // Control: he holds it.
+    s.observe(tiny).has_effect(Ef::TINY_TREE_GRAB).assert_true();
+    let throw = s.checkpoint();
+    s.hero(tiny)
+        .cast_on(Ab::TINY_TOSS_TREE, arena_east(900))
+        .until_cast();
+    s.advance(1500.ms());
+    s.observe_damage_since(throw, near)
+        .total()
+        .assert_in(Interval::data(
+            "135 of Tiny and 40 through 3 armor",
+            143..=153,
+        ));
+    s.observe_damage_since(throw, far).total().assert_eq(0);
 }

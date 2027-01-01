@@ -10,7 +10,8 @@
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+    arena_offset,
 };
 
 #[test]
@@ -364,4 +365,70 @@ fn wave_of_terror_reduces_base_attack_damage_only_not_bonus_damage() {
         "Sacred Relic Pudge after -25% base-only Wave (~203)",
         201..=205,
     ));
+}
+
+/// Two seats, and the Spirit Bear of an enemy Lone Druid put where the test wants it.
+fn with_spirit_bear(seats: [Seat; 2], bear_at: i32) -> (TestServer, [SeatHandle; 3], UnitHandle) {
+    let [first, second] = seats;
+    let druid = Seat::dire(HeroId::LONE_DRUID)
+        .level(7)
+        .offset(900, 900)
+        .passive();
+    let (mut s, seats) = TestServer::arena([first, second, druid]).build();
+    s.hero(seats[2]).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(seats[2], Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(bear_at)).hold();
+    (s, seats, bear)
+}
+
+/// Lets a Wave of Terror with its stealing talent go through `victim`, 500 units away, and tells
+/// whether it stole anything.
+fn wave_steals_from(s: &mut TestServer, vengeful: SeatHandle, victim: UnitHandle) -> bool {
+    s.unit(victim).at(arena_east(500)).hold();
+    let mark = s.checkpoint();
+    s.hero(vengeful)
+        .cast_on(Ab::WAVE_OF_TERROR, arena_east(600))
+        .until_cast();
+    s.advance(600.ms());
+    s.observe_damage_since(mark, victim)
+        .by_ability(Ab::WAVE_OF_TERROR)
+        .assert_ge(1);
+    s.observe(vengeful)
+        .has_effect(Ef::WAVE_OF_TERROR_BUFF)
+        .into_inner()
+}
+
+/// Vengeful Spirit whose Wave of Terror steals.
+fn stealing_vengeful_spirit() -> Seat {
+    Seat::rad(HeroId::VENGEFUL_SPIRIT)
+        .level(25)
+        .learn(Ab::WAVE_OF_TERROR, 4)
+        .talent(TalentSlot::of::<5>())
+        .passive()
+}
+
+#[test]
+#[ignore = "pv3 RED: Wave of Terror steals nothing from a Spirit Bear"]
+fn wave_of_terror_steals_from_a_spirit_bear() {
+    let (mut s, [vengeful, _, _], bear) = with_spirit_bear(
+        [
+            stealing_vengeful_spirit(),
+            Seat::rad(HeroId::SVEN).offset(-300, 0).passive(),
+        ],
+        500,
+    );
+    assert!(wave_steals_from(&mut s, vengeful, bear));
+}
+
+#[test]
+#[ignore = "pv3 RED: Wave of Terror steals from an image"]
+fn wave_of_terror_steals_nothing_from_an_image() {
+    let (mut s, [vengeful, axe]) = TestServer::arena([
+        stealing_vengeful_spirit(),
+        Seat::dire(HeroId::AXE).level(20).offset(900, 900).passive(),
+    ])
+    .build();
+    let image = s.spawn_manta_illusions(axe)[0];
+    s.hero(axe).at(arena_offset(900, 900)).hold();
+    assert!(!wave_steals_from(&mut s, vengeful, image));
 }

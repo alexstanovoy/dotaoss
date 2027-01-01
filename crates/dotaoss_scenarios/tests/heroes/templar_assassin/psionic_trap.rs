@@ -243,3 +243,34 @@ fn templar_assassin_trap_spring_during_tp_scroll_ignores_channel() {
     s.advance(3.0.s());
     s.observe(ta).pos.assert_outside(ARENA_WEST, fx(1000));
 }
+
+#[test]
+#[ignore = "pv3 RED: status resistance shortens the slow of Psionic Trap and takes its last beat"]
+fn psionic_trap_slows_for_its_whole_time_through_status_resistance() {
+    let (mut s, [assassin, sven]) = TestServer::arena([
+        Seat::rad(HeroId::TEMPLAR_ASSASSIN)
+            .level(18)
+            .learn(Ab::PSIONIC_TRAP, 3)
+            .scepter(),
+        Seat::dire(HeroId::SVEN)
+            .east(300)
+            .items(["item_sange_and_yasha", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(assassin)
+        .cast_on(Ab::PSIONIC_TRAP, arena_east(300))
+        .until_cast();
+    s.advance(4500.ms());
+    s.hero(assassin).cast(Ab::PSIONIC_TRAP_SPRING).until_cast();
+    s.advance(2300.ms());
+    s.observe(sven).silenced.assert_true();
+    s.advance(500.ms());
+    // Control: 16 % of status resistance makes 2.52 s of a silence of 3.
+    s.observe(sven).silenced.assert_false();
+    s.advance(1800.ms());
+    s.observe(sven)
+        .has_effect(Ef::PSIONIC_TRAP_SLOW)
+        .assert_true();
+}

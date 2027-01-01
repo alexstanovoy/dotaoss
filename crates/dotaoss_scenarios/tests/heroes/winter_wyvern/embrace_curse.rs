@@ -3,7 +3,7 @@
 use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, TalentSlot, Team};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, Inflictor, ItemId, TalentSlot, Team};
 use dotaoss_scenarios::helpers::fountain;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
@@ -573,4 +573,76 @@ fn winters_curse_taunt_ends_early_when_ally_leaves_radius_or_cursed_dies() {
     s.observe(taunted)
         .has_effect(Ef::WINTERS_CURSE_TAUNT)
         .assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Cold Embrace heals by the health it was cast on"]
+fn cold_embrace_heals_by_the_max_health_its_ally_has_at_each_beat() {
+    let (mut s, [wyvern, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::WINTER_WYVERN)
+            .level(7)
+            .learn(Ab::COLD_EMBRACE, 4),
+        Seat::rad(HeroId::AXE).level(10).east(300),
+        Seat::dire(HeroId::SVEN).east(1500),
+    ])
+    .passive()
+    .build();
+    s.set_hp(ally, 100);
+    s.hero(wyvern).cast_on(Ab::COLD_EMBRACE, ally).until_cast();
+    s.advance(1.0.s());
+    s.hero(ally).item(ItemId::HEART);
+    s.advance(100.ms());
+    let max_hp = s.view(ally).max_hp;
+    let armed = s.checkpoint();
+    s.advance(1.0.s());
+    let beat = f64::from(56) / 4.0 + f64::from(max_hp) * 0.045 / 4.0;
+    let healed = s.healed_on(wyvern, ally, armed);
+    Interval::data(
+        "four beats of a quarter of 56 and 4.5% of the max health with the Heart",
+        (4.0 * beat) as i32 - 4..=(4.0 * beat) as i32 + 1,
+    )
+    .assert_contains(healed, "healed after the Heart");
+}
+
+#[test]
+#[ignore = "pv3 RED: a Spirit Bear prolongs the curse as a creep"]
+fn winters_curse_lasts_a_heros_time_longer_for_a_spirit_bear() {
+    let bear_ability = dotaoss_core::ABILITIES
+        .iter()
+        .find(|ability| ability.key == "lone_druid_spirit_bear")
+        .map(|ability| ability.id)
+        .unwrap();
+    let (mut s, [wyvern, cursed, druid]) = TestServer::arena([
+        Seat::rad(HeroId::WINTER_WYVERN)
+            .level(6)
+            .learn(Ab::WINTERS_CURSE, 1),
+        Seat::dire(HeroId::SVEN)
+            .east(500)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LONE_DRUID)
+            .level(7)
+            .max_abilities()
+            .offset(900, 900),
+    ])
+    .passive()
+    .build();
+    s.hero(druid).cast(bear_ability).until_cast();
+    let bear = s.wait_spawn(druid, "Spirit Bear", |unit| {
+        unit.summoned_by == Some(Inflictor::Ability(bear_ability))
+    });
+    s.unit(bear).at(arena_east(700)).hold();
+    s.advance(300.ms());
+    s.hero(wyvern)
+        .cast_on(Ab::WINTERS_CURSE, cursed)
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(bear)
+        .has_effect(Ef::WINTERS_CURSE_TAUNT)
+        .assert_true();
+    assert_eq!(
+        s.view(cursed).effect_duration(Ef::WINTERS_CURSE_AURA),
+        Some(3.5.s()),
+        "two seconds and one and a half for the bear"
+    );
 }

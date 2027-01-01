@@ -4,8 +4,12 @@
 
 mod dotaoss_only;
 
+use dotaoss_proto::{
+    AbilityId as Ab, AttackTarget, EffectId as Ef, HeroId, Inflictor, ItemId, Order,
+};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
-use dotaoss_testkit::{Interval, fixed};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, fixed};
 
 fn me() -> Seat {
     Seat::rad(Hero::WEAVER)
@@ -1692,4 +1696,229 @@ fn weaver_geminate_attack_bonus_strike_reports_geminate_inflictor() {
             "Geminate bonus strike inflictor damage (~110)",
             90..=135,
         ));
+}
+
+#[test]
+#[ignore = "pv3 RED: a thread that holds slows only once"]
+fn a_thread_of_fate_that_holds_slows_again_every_six_seconds() {
+    let (mut s, [weaver, foe]) = TestServer::arena([
+        Seat::rad(HeroId::WEAVER).level(6),
+        Seat::dire(HeroId::SVEN)
+            .east(350)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(weaver).attack(foe);
+    s.wait_effect(foe, Ef::SHUKUCHI_SLOW);
+    s.wait_effect_end(foe, Ef::SHUKUCHI_SLOW);
+    // Weaver's attacks keep the thread; the slow comes back six seconds after the first.
+    s.advance(5.0.s());
+    s.observe(foe)
+        .has_effect(Ef::THREADS_OF_FATE_ESTABLISHED)
+        .assert_true();
+    s.wait_for_effect(foe, Ef::SHUKUCHI_SLOW, 1.5.s());
+}
+
+#[test]
+#[ignore = "pv3 RED: a dispel leaves a thread being tied alone"]
+fn a_dispel_undoes_a_thread_of_fate_still_being_tied() {
+    let (mut s, [weaver, foe]) = TestServer::arena([
+        Seat::rad(HeroId::WEAVER).level(6),
+        Seat::dire(HeroId::SVEN)
+            .east(350)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(weaver).attack(foe).until_hit();
+    s.hero(weaver).stop();
+    // The thread is tied 1.25 seconds after the hit.
+    s.advance(500.ms());
+    s.basic_dispel_debuffs(foe);
+    s.advance(900.ms());
+    s.observe(foe).has_effect(Ef::SHUKUCHI_SLOW).assert_false();
+    s.observe(foe)
+        .has_effect(Ef::THREADS_OF_FATE_ESTABLISHED)
+        .assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Weaver's illusion ties no thread"]
+fn an_illusion_of_weaver_ties_a_thread_of_fate_of_its_own() {
+    let (mut s, [weaver, foe]) = TestServer::arena([
+        Seat::rad(HeroId::WEAVER).level(6).item("item_manta"),
+        Seat::dire(HeroId::SVEN)
+            .east(350)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    let image = s.spawn_manta_illusions(weaver)[0];
+    let ordered = s.checkpoint();
+    s.unit(image).attack(foe);
+    s.advance(3.0.s());
+    // Control: the illusion's attacks land.
+    s.observe_damage_since(ordered, foe)
+        .by_attack()
+        .assert_gt(0);
+    s.observe(foe)
+        .has_effect(Ef::THREADS_OF_FATE_ESTABLISHED)
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: status resistance shortens the thread"]
+fn a_resisting_hero_is_held_by_a_thread_of_fate_for_its_whole_six_seconds() {
+    let (mut s, [weaver, foe]) = TestServer::arena([
+        Seat::rad(HeroId::WEAVER).level(6),
+        Seat::dire(HeroId::SVEN).east(350).items([ItemId::HEART; 2]),
+    ])
+    .passive()
+    .build();
+    s.set_status_resist(foe, 5000, 30.0.s());
+    s.hero(weaver).attack(foe).until_hit().stop();
+    s.wait_effect(foe, Ef::THREADS_OF_FATE_ESTABLISHED);
+    s.advance(5.0.s());
+    s.observe(foe)
+        .has_effect(Ef::THREADS_OF_FATE_ESTABLISHED)
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Weaver ties no thread to a Spirit Bear"]
+fn a_thread_of_fate_is_tied_to_a_spirit_bear_as_to_a_hero() {
+    let bear_ability = dotaoss_core::ABILITIES
+        .iter()
+        .find(|ability| ability.key == "lone_druid_spirit_bear")
+        .map(|ability| ability.id)
+        .unwrap();
+    let (mut s, [weaver, druid]) = TestServer::arena([
+        Seat::rad(HeroId::WEAVER).level(6),
+        Seat::dire(HeroId::LONE_DRUID)
+            .level(7)
+            .max_abilities()
+            .offset(1200, 1200),
+    ])
+    .passive()
+    .build();
+    s.hero(druid).cast(bear_ability).until_cast();
+    let bear = s.wait_spawn(druid, "Spirit Bear", |unit| {
+        unit.summoned_by == Some(Inflictor::Ability(bear_ability))
+    });
+    s.unit(bear).at(arena_east(350)).hold();
+    s.hero(weaver).attack(bear).until_hit().stop();
+    s.advance(2.5.s());
+    s.observe(bear)
+        .has_effect(Ef::THREADS_OF_FATE_ESTABLISHED)
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: an ally hurts a beetle in full health"]
+fn an_ally_cannot_strike_a_healthy_swarm_beetle() {
+    let (mut s, [weaver, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::WEAVER).level(18).learn(Ab::THE_SWARM, 4),
+        Seat::rad(HeroId::SVEN).level(18).offset(300, 200),
+        Seat::dire(HeroId::SVEN)
+            .level(20)
+            .east(400)
+            .items([ItemId::HEART; 2]),
+    ])
+    .passive()
+    .build();
+    s.hero(weaver)
+        .cast_on(Ab::THE_SWARM, arena_east(900))
+        .until_cast();
+    s.advance(1.0.s());
+    let beetle = s.summoned(weaver, Ab::THE_SWARM, "npc_dota_weaver_swarm", 0);
+    let full = s.unit_view(beetle).hp;
+    assert_eq!(full, s.unit_view(beetle).max_hp);
+    s.hero(ally)
+        .try_order(Order::Attack {
+            target: AttackTarget::Unit(beetle.id()),
+        })
+        .allow_rejected();
+    s.advance(2.0.s());
+    assert_eq!(s.unit_view(beetle).hp, full);
+}
+
+#[test]
+#[ignore = "pv3 RED: a beetle is worth nothing"]
+fn killing_a_swarm_beetle_pays_its_bounty() {
+    let (mut s, [weaver, _host, killer]) = TestServer::arena([
+        Seat::dire(HeroId::WEAVER).level(18).learn(Ab::THE_SWARM, 4),
+        Seat::rad(HeroId::SVEN)
+            .level(10)
+            .east(400)
+            .items([ItemId::HEART; 2]),
+        Seat::rad(HeroId::SVEN).level(20).offset(460, 100),
+    ])
+    .passive()
+    .build();
+    s.hero(weaver)
+        .cast_on(Ab::THE_SWARM, arena_east(900))
+        .until_cast();
+    s.advance(1.0.s());
+    let beetle = s.summoned(weaver, Ab::THE_SWARM, "npc_dota_weaver_swarm", 0);
+    let before = s.player(killer).gold();
+    s.hero(killer).attack(beetle);
+    s.wait_until(10.0.s(), "the beetle dies", |s| {
+        s.try_unit_view(beetle).is_none_or(|unit| unit.hp <= 0)
+    });
+    s.advance(200.ms());
+    let after = s.player(killer).gold();
+    assert!(after >= before + 32, "32 to 34 gold: {before} to {after}");
+}
+
+#[test]
+#[ignore = "pv3 RED: the swarm sees nothing until it latches on"]
+fn a_flying_swarm_shows_an_enemy_before_it_reaches_him() {
+    let (mut s, [weaver, foe]) = TestServer::arena([
+        Seat::rad(HeroId::WEAVER).level(18).learn(Ab::THE_SWARM, 4),
+        Seat::dire(HeroId::SVEN).east(1800).item(ItemId::HEART),
+    ])
+    .with_fog()
+    .passive()
+    .night()
+    .build();
+    s.advance(200.ms());
+    assert!(!s.can_see_seat(weaver, foe));
+    s.hero(weaver)
+        .cast_on(Ab::THE_SWARM, arena_east(900))
+        .until_cast();
+    s.wait_until(4.0.s(), "the swarm shows him", |s| {
+        s.can_see_seat(weaver, foe)
+    });
+    // It flies 750 a second and sees over 300 around: he is in sight well before it is on him.
+    s.observe(foe)
+        .has_effect(Ef::WEAVER_SWARM_DEBUFF)
+        .assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: the burn of Radiance does not hold a thread"]
+fn radiance_holds_an_established_thread_of_fate() {
+    let (mut s, [weaver, foe]) = TestServer::arena([
+        Seat::rad(HeroId::WEAVER).level(18).item("item_radiance"),
+        Seat::dire(HeroId::SVEN)
+            .level(20)
+            .east(400)
+            .items([ItemId::HEART; 2]),
+    ])
+    .passive()
+    .build();
+    s.hero(weaver).attack(foe).until_hit().stop();
+    s.wait_effect(foe, Ef::THREADS_OF_FATE_ESTABLISHED);
+    let held = s.checkpoint();
+    s.advance(9.0.s());
+    // Control: the burn went on and he struck no more.
+    s.observe_damage_since(held, foe).by_attack().assert_eq(0);
+    s.observe_damage_since(held, foe).assert_gt(0);
+    s.observe(foe)
+        .has_effect(Ef::THREADS_OF_FATE_ESTABLISHED)
+        .assert_true();
 }

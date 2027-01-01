@@ -1,8 +1,12 @@
 //! Walrus Kick (Scepter, F) damage, knockback, vector targeting, landing AoE, BKB, creep CD, Linken's/Lotus, dispels.
 
 use super::*;
-use dotaoss_proto::fixed;
-use dotaoss_testkit::{Interval, arena_offset};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, Vec2, fixed};
+use dotaoss_scenarios::Build as _;
+use dotaoss_testkit::{
+    DurationExt, Interval, Seat, SeatHandle, SeatSpec, TestServer, UnitHandle, arena_east,
+    arena_offset,
+};
 
 #[test]
 fn walrus_kick_scepter_damage_knockback_air_stun_cost_and_spell_amp() {
@@ -314,4 +318,94 @@ fn walrus_kick_accepts_vector_target_with_scepter() {
     s.hero(tusk)
         .cast_vector(AbilityId::WALRUS_KICK, axe, north)
         .until_cast_within(2.s());
+}
+
+/// A hero of the Radiant that does only what it is ordered to.
+fn quiet_rad(hero: HeroId) -> SeatSpec {
+    Seat::rad(hero).held().no_auto_attack()
+}
+
+/// A hero of the Dire that does only what it is ordered to.
+fn quiet_dire(hero: HeroId) -> SeatSpec {
+    Seat::dire(hero).held().no_auto_attack()
+}
+
+/// Status Resistance shortens no flight: a kicked hero is stunned for the whole second.
+#[test]
+#[ignore = "pv3 RED: Status Resistance does not shorten the flight of Walrus Kick (live 1 s at 50%; dotaoss 0.5 s)"]
+fn walrus_kick_keeps_a_status_resistant_hero_in_the_air_for_a_second() {
+    let (mut s, [tusk, foe]) = TestServer::arena([
+        quiet_rad(HeroId::TUSK).level(18).scepter(),
+        quiet_dire(HeroId::PUDGE)
+            .level(18)
+            .east(150)
+            .item(ItemId::HEART),
+    ])
+    .build();
+    s.set_status_resist(foe, 5_000, 30.s());
+    s.hero(tusk)
+        .cast_on(Ab::WALRUS_KICK, foe)
+        .until_effect(foe, Ef::TUSK_WALRUS_KICK_AIR);
+    s.advance(800.ms());
+    s.observe(foe)
+        .has_effect(Ef::TUSK_WALRUS_KICK_AIR)
+        .assert_true();
+}
+
+/// Summons the Spirit Bear of `druid` and stands it at `at`.
+fn spirit_bear(s: &mut TestServer, druid: SeatHandle, at: Vec2) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(at).hold();
+    bear
+}
+
+/// Kicking a Spirit Bear costs the whole cooldown, as kicking a hero does.
+#[test]
+#[ignore = "pv3 RED: a kick at a Spirit Bear costs the whole 12 s (dotaoss 6 s)"]
+fn walrus_kick_on_a_spirit_bear_is_not_refunded_like_a_creep() {
+    let (mut s, [tusk, druid]) = TestServer::arena([
+        quiet_rad(HeroId::TUSK).level(18).scepter(),
+        quiet_dire(HeroId::LONE_DRUID).level(7).east(1100),
+    ])
+    .build();
+    let bear = spirit_bear(&mut s, druid, arena_east(150));
+    s.hero(tusk).cast_on(Ab::WALRUS_KICK, bear).until_cast();
+    s.observe(tusk)
+        .ability(Ab::WALRUS_KICK)
+        .cooldown
+        .assert_in(Interval::data("12 s", 11.8.s()..=12.s()));
+}
+
+/// A kick hurts Roshan and leaves him where he stands.
+#[test]
+fn walrus_kick_does_not_move_roshan() {
+    let (mut s, [tusk, _foe]) = TestServer::arena([
+        quiet_rad(HeroId::TUSK)
+            .level(18)
+            .scepter()
+            .items([ItemId::HEART; 4]),
+        quiet_dire(HeroId::AXE).east(1500),
+    ])
+    .build();
+    let (roshan, at) = s.find_roshan_in_pit(tusk);
+    let mark = s.checkpoint();
+    // The first kick takes his spell block.
+    for _ in 0..2 {
+        s.hero(tusk)
+            .refresh_hero(true, true)
+            .cast_on(Ab::WALRUS_KICK, roshan)
+            .until_cast();
+        s.advance(1.2.s());
+    }
+    s.observe_damage_since(mark, roshan)
+        .by(Ab::WALRUS_KICK)
+        .assert_gt(200);
+    s.observe(roshan).pos.assert_within(
+        at,
+        Interval::data(
+            "steps of his own",
+            dotaoss_proto::Fixed::ZERO..=dotaoss_proto::Fixed::from_int(250),
+        ),
+    );
 }

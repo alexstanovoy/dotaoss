@@ -717,3 +717,22 @@ fn vengeful_spirit_vanguard_carried_for_forms_uses_ranged_block() {
         "Vanguard carried_for_forms(melee=true, ranged=true) must use ranged block ({ranged:?}), got {both:?}"
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: the images of Vengeful Spirit's killer are free of Retribution"]
+fn retribution_goes_over_to_the_images_of_the_killer() {
+    let (mut s, [vengeful, killer]) = TestServer::arena([
+        Seat::rad(HeroId::VENGEFUL_SPIRIT).level(20).passive(),
+        Seat::dire(HeroId::AXE).level(20).east(300).passive(),
+    ])
+    .build();
+    s.kill_credited(killer, vengeful);
+    s.advance(200.ms());
+    s.observe(killer)
+        .has_effect(Ef::RETRIBUTION_TRACKER)
+        .assert_true();
+    let image = s.spawn_manta_illusions(killer)[0];
+    s.observe(image)
+        .has_effect(Ef::RETRIBUTION_TRACKER)
+        .assert_true();
+}

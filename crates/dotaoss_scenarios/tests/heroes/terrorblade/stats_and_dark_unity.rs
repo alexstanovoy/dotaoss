@@ -4,7 +4,7 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
 use super::{fx, tb_passive_vs_pudge};
 
@@ -197,4 +197,46 @@ fn dark_unity_conjure_manta_distance_gleipnir_linger_and_break() {
     s.observe_unit(manta_ill)
         .has_effect(Ef::DARK_UNITY)
         .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Dark Unity lingers half a second on an illusion that left its reach"]
+fn dark_unity_leaves_an_illusion_as_soon_as_it_is_out_of_reach() {
+    let (mut s, [terrorblade, lion]) = TestServer::arena([
+        Seat::rad(HeroId::TERRORBLADE)
+            .level(18)
+            .learn(Ab::CONJURE_IMAGE, 4),
+        Seat::dire(HeroId::LION)
+            .east(-200)
+            .level(25)
+            .items([ItemId::HEART, ItemId::HEART]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(terrorblade).cast(Ab::CONJURE_IMAGE).until_cast();
+    s.advance(200.ms());
+    let image = s.illusion(terrorblade, 0);
+    s.unit(image).at(arena_offset(-200, 120)).hold();
+    s.advance(500.ms());
+    let near = s.checkpoint();
+    s.unit(image).attack(lion).until_hit_on(lion);
+    s.unit(image).hold();
+    // Control: beside him it strikes 60 % harder.
+    s.observe_damage_since(near, lion)
+        .total()
+        .assert_in(Interval::data(
+            "40 % of 117..=123 * 1.6 through 8.5 armor",
+            46..=53,
+        ));
+    s.advance(1.s());
+    s.hero(terrorblade).at(arena_east(1400)).hold();
+    let away = s.checkpoint();
+    s.unit(image).attack(lion).until_hit_on(lion);
+    s.observe_damage_since(away, lion)
+        .total()
+        .assert_in(Interval::data(
+            "40 % of 117..=123 through 8.5 armor",
+            28..=33,
+        ));
 }

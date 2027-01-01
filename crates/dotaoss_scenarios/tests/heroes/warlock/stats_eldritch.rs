@@ -1,8 +1,11 @@
 //! Base stats, fractional growth, and Eldritch Summoning innate tests for Warlock.
 
-use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, ItemId};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, Team, Vec2};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+    arena_offset, dist_units,
+};
 
 use super::fx;
 
@@ -165,4 +168,223 @@ fn warlock_eldritch_summoning_not_suppressed_by_break() {
             "Under Break: L1 Minor Imp still spawns and deals 15 dmg in Dota 7029 (dotaoss: 0)",
             14..=16,
         ));
+}
+
+/// The living Minor Imps of `warlock`.
+fn imps(s: &TestServer, warlock: SeatHandle) -> Vec<UnitHandle> {
+    s.find_units(warlock, |unit| {
+        unit.hp > 0
+            && unit.summoned_by == Some(dotaoss_proto::Inflictor::Ability(Ab::ELDRITCH_SUMMONING))
+    })
+}
+
+#[test]
+#[ignore = "pv3 RED: no more than eight imps stand at once"]
+fn every_creep_of_a_big_camp_dying_in_upheaval_raises_its_imp() {
+    let (mut s, [warlock, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK).level(12).learn(Ab::UPHEAVAL, 4),
+        Seat::dire(HeroId::SVEN).east(2500),
+    ])
+    .passive()
+    .build();
+    let creeps: Vec<_> = (0..12)
+        .map(|at| {
+            let spot = arena_offset(150 + 100 * (at % 4), 120 * (at / 4) - 120);
+            s.spawn_demo_melee_creep(warlock, Team::Dire, spot)
+        })
+        .collect();
+    s.hero(warlock)
+        .cast_on(Ab::UPHEAVAL, arena_east(300))
+        .until_cast();
+    s.advance(300.ms());
+    for &creep in &creeps {
+        s.observe(creep).has_effect(Ef::UPHEAVAL).assert_true();
+    }
+    for &creep in &creeps {
+        s.kill_credited(warlock, creep);
+    }
+    s.advance(100.ms());
+    assert_eq!(imps(&s, warlock).len(), 12);
+}
+
+/// Kills a fresh enemy creep at `(dx, dy)` under Shadow Word, which raises one Minor Imp there.
+fn raise_imp(s: &mut TestServer, warlock: SeatHandle, dx: i32, dy: i32) -> UnitHandle {
+    let creep = s.spawn_demo_melee_creep(warlock, Team::Dire, arena_offset(dx, dy));
+    s.hero(warlock)
+        .refresh_hero(true, true)
+        .cast_on(Ab::SHADOW_WORD, creep)
+        .until_cast();
+    s.advance(100.ms());
+    s.kill_credited(warlock, creep);
+    s.wait_spawn(warlock, "Minor Imp", |unit| {
+        unit.summoned_by == Some(dotaoss_proto::Inflictor::Ability(Ab::ELDRITCH_SUMMONING))
+    })
+}
+
+#[test]
+#[ignore = "pv3 RED: an imp passes a near creep by for a farther hero"]
+fn an_imp_goes_for_the_nearest_enemy_be_it_a_creep() {
+    let (mut s, [warlock, hero]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK)
+            .level(12)
+            .learn(Ab::SHADOW_WORD, 4),
+        Seat::dire(HeroId::SVEN)
+            .offset(550, 620)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    let creep = s.spawn_demo_melee_creep(warlock, Team::Dire, arena_offset(550, -400));
+    let imp = raise_imp(&mut s, warlock, 550, 0);
+    s.advance(0.7.s());
+    let at = s.unit_view(imp).pos;
+    assert!(
+        at.y < arena_offset(0, -100).y,
+        "the imp goes to the creep 400 units south, not to the hero 620 units north: {at:?}"
+    );
+    let _ = (creep, hero);
+}
+
+#[test]
+#[ignore = "pv3 RED: an imp heeds no Fatal Bonds"]
+fn an_imp_favors_a_fatally_bonded_hero_over_a_nearer_one() {
+    let (mut s, [warlock, bonded, free]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK)
+            .level(12)
+            .learn(Ab::SHADOW_WORD, 4)
+            .learn(Ab::FATAL_BONDS, 4),
+        Seat::dire(HeroId::SVEN)
+            .offset(550, 600)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::AXE).offset(0, 2500).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(warlock)
+        .cast_on(Ab::FATAL_BONDS, bonded)
+        .until_effect(bonded, Ef::FATAL_BONDS);
+    s.observe(free).has_effect(Ef::FATAL_BONDS).assert_false();
+    s.hero(free).at(arena_offset(550, -500)).hold();
+    let imp = raise_imp(&mut s, warlock, 550, 0);
+    s.advance(0.6.s());
+    let at = s.unit_view(imp).pos;
+    assert!(
+        at.y > arena_offset(0, 100).y,
+        "the imp goes to the bonded hero 600 units north, not to the free one 500 south: {at:?}"
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: an imp explodes the moment it dies"]
+fn an_imp_explodes_three_tenths_of_a_second_after_it_dies() {
+    let (mut s, [warlock, foe]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK)
+            .level(12)
+            .learn(Ab::SHADOW_WORD, 4),
+        Seat::dire(HeroId::SVEN)
+            .offset(550, 600)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    let imp = raise_imp(&mut s, warlock, 550, 0);
+    let mark = s.checkpoint();
+    s.wait_death(imp);
+    s.advance(200.ms());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::ELDRITCH_SUMMONING)
+        .assert_eq(0);
+    s.advance(300.ms());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::ELDRITCH_SUMMONING)
+        .assert_gt(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: an imp an ally kills does not explode"]
+fn an_imp_denied_by_an_ally_explodes() {
+    let (mut s, [warlock, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK)
+            .level(12)
+            .learn(Ab::SHADOW_WORD, 4),
+        Seat::rad(HeroId::AXE).offset(-300, 300),
+        Seat::dire(HeroId::SVEN)
+            .offset(550, 300)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    let imp = raise_imp(&mut s, warlock, 550, 0);
+    let mark = s.checkpoint();
+    s.kill_credited(ally, imp);
+    s.advance(0.6.s());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::ELDRITCH_SUMMONING)
+        .assert_gt(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: a Minor Imp stands beside a tower and does nothing"]
+fn a_minor_imp_with_no_prey_marches_on_an_enemy_tower() {
+    let (mut s, [warlock, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK)
+            .level(18)
+            .learn(Ab::SHADOW_WORD, 4),
+        Seat::dire(HeroId::SVEN).east(-3000),
+    ])
+    .passive()
+    .build();
+    let tower = s.nearest_tower(warlock, Team::Dire, arena_east(0));
+    let tower_pos = s.unit_view(tower).pos;
+    s.hero(warlock)
+        .at(tower_pos + Vec2::from_ints(-1500, 0))
+        .stop();
+    let creep =
+        s.spawn_demo_melee_creep(warlock, Team::Dire, tower_pos + Vec2::from_ints(-1000, 0));
+    s.hero(warlock).cast_on(Ab::SHADOW_WORD, creep).until_cast();
+    s.advance(100.ms());
+    s.kill_credited(warlock, creep);
+    s.advance(200.ms());
+    let imp = imps(&s, warlock)[0];
+    let before = dist_units(s.unit_view(imp).pos, tower_pos);
+    assert!(before > 500, "the imp starts {before} from the tower");
+    s.advance(1.0.s());
+    let after = dist_units(s.unit_view(imp).pos, tower_pos);
+    assert!(
+        after + 200 < before,
+        "{before} to {after} units from the tower in a second"
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: a Spirit Bear takes a creep's half of the blast"]
+fn a_minor_imp_hurts_a_spirit_bear_as_much_as_a_hero() {
+    let bear_ability = dotaoss_core::ABILITIES
+        .iter()
+        .find(|ability| ability.key == "lone_druid_spirit_bear")
+        .map(|ability| ability.id)
+        .unwrap();
+    let (mut s, [warlock, druid]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK)
+            .level(18)
+            .learn(Ab::SHADOW_WORD, 4),
+        Seat::dire(HeroId::LONE_DRUID)
+            .level(7)
+            .max_abilities()
+            .offset(2000, 2000),
+    ])
+    .passive()
+    .build();
+    s.hero(druid).cast(bear_ability).until_cast();
+    let bear = s.wait_spawn(druid, "Spirit Bear", |unit| {
+        unit.summoned_by == Some(dotaoss_proto::Inflictor::Ability(bear_ability))
+    });
+    s.unit(bear).at(arena_offset(600, 0)).hold();
+    let raised = s.checkpoint();
+    raise_imp(&mut s, warlock, 400, 0);
+    s.advance(3.0.s());
+    // 140 at level 18, a quarter of it resisted; a creep takes half of that.
+    s.observe_damage_since(raised, bear)
+        .by_ability(Ab::ELDRITCH_SUMMONING)
+        .assert_gt(80);
 }

@@ -214,3 +214,80 @@ fn second_shrink_ray_takes_9_percent_of_what_the_first_left() {
         1424..=1425,
     ));
 }
+
+fn shrunk_pudge(rank: u8) -> (TestServer, [dotaoss_testkit::SeatHandle; 2]) {
+    let (mut s, [tinker, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::TINKER)
+            .level(18)
+            .learn(Ab::LASER, rank)
+            .scepter(),
+        Seat::dire(HeroId::PUDGE)
+            .east(400)
+            .items([ItemId::HEART, ItemId::HEART]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(tinker).cast_on(Ab::LASER, pudge).until_cast();
+    (s, [tinker, pudge])
+}
+
+#[test]
+#[ignore = "pv3 RED: Shrink Ray lasts 15 s whatever the rank of Laser"]
+fn shrink_ray_lasts_as_long_as_the_blind_of_its_laser() {
+    // A rank 1 Laser blinds for 3 s, a rank 4 one for 4.5.
+    let (mut s, [_, pudge]) = shrunk_pudge(1);
+    s.advance(2700.ms());
+    // Control: he is shrunk by 9 % of 2300.
+    s.observe(pudge).max_hp.assert_eq(2093);
+    s.advance(600.ms());
+    s.observe(pudge).max_hp.assert_eq(2300);
+}
+
+#[test]
+#[ignore = "pv3 RED: a second Shrink Ray renews the first"]
+fn each_shrink_ray_runs_out_by_itself() {
+    let (mut s, [tinker, pudge]) = shrunk_pudge(4);
+    s.advance(1.s());
+    s.hero(tinker).refresh_hero(true, true);
+    s.hero(tinker).cast_on(Ab::LASER, pudge).until_cast();
+    s.advance(1.s());
+    // Control: 9 % of 2300, then 9 % of the 2093 left.
+    s.observe(pudge).max_hp.assert_eq(1904);
+    // The first is 4.5 s old at 2.1 s from here, the second 1.4 s later.
+    s.advance(2800.ms());
+    s.observe(pudge).max_hp.assert_eq(2111);
+}
+
+#[test]
+#[ignore = "pv3 RED: the explosion of Laser strikes an invisible enemy nobody sees"]
+fn laser_explosion_passes_by_an_invisible_enemy_nobody_sees() {
+    let (mut s, [tinker, target, beside, unseen]) = TestServer::arena([
+        Seat::rad(HeroId::TINKER)
+            .level(25)
+            .learn(Ab::LASER, 4)
+            .talent(TalentSlot::of::<7>()),
+        Seat::dire(HeroId::AXE).east(400).item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE)
+            .offset(400, 200)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN)
+            .offset(400, -200)
+            .items(["item_invis_sword", "item_heart"]),
+    ])
+    .passive()
+    .with_fog()
+    .build();
+    s.advance(100.ms());
+    s.hero(unseen).use_item("item_invis_sword").until_cast();
+    s.advance(1.s());
+    s.observe(unseen).invisible.assert_true();
+    let laser = s.checkpoint();
+    s.hero(tinker).cast_on(Ab::LASER, target).until_cast();
+    s.advance(200.ms());
+    // Control: an enemy in plain sight, as far from the target, takes the explosion.
+    s.observe_damage_since(laser, beside)
+        .by_ability(Ab::LASER)
+        .assert_in(Interval::data("all of 300", 299..=301));
+    s.observe_damage_since(laser, unseen).total().assert_eq(0);
+}

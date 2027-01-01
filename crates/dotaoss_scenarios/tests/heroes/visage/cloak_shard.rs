@@ -5,10 +5,10 @@
 //! 125 mana, 65s CD, 0.55s delay, 6s invuln, 25% max HP heal, BKB, Gleipnir).
 
 use super::{pudge_foe, sven_foe, vis_hero};
-use dotaoss_proto::DamageKind;
+use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, Team};
 use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
-use dotaoss_testkit::Interval;
+use dotaoss_testkit::{DurationExt, Interval, Seat, SeatHandle, TestServer, arena_offset};
 
 /// Ranks 1..4 4-layer DR (32/48/64/80% on R4 Bane Brain Sap 300 Pure -> 204/156/108/60),
 /// shedding layers (60 -> 120 at 3 layers -> 180 at 2 layers), base R4 recovery (4s) vs
@@ -585,4 +585,68 @@ fn gravekeepers_cloak_checks_minimum_damage_after_barriers() {
     s.observe_damage_since(m_sap2, vis)
         .by(Ab::BRAIN_SAP)
         .assert_eq(36);
+}
+
+/// Visage in his whole cloak beside an enemy Axe.
+fn cloaked_visage(foe_item: &str) -> (TestServer, [SeatHandle; 2]) {
+    let (mut s, seats) = TestServer::arena([
+        Seat::rad(HeroId::VISAGE)
+            .level(20)
+            .learn(Ab::GRAVEKEEPERS_CLOAK, 4)
+            .items([ItemId::HEART; 2])
+            .passive(),
+        Seat::dire(HeroId::AXE)
+            .level(20)
+            .item(ItemId::HEART)
+            .item(foe_item)
+            .east(300)
+            .passive(),
+    ])
+    .build();
+    s.advance(500.ms());
+    (s, seats)
+}
+
+#[test]
+#[ignore = "pv3 RED: Gravekeeper's Cloak softens the blows of lane creeps"]
+fn gravekeepers_cloak_leaves_the_damage_of_a_lane_creep_whole() {
+    let (mut s, [visage, _axe]) = cloaked_visage("item_branches");
+    let creep = s.spawn_demo_melee_creep(visage, Team::Dire, arena_offset(300, 300));
+    let mark = s.checkpoint();
+    s.unit(creep).hit(visage, 100, DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe_damage_since(mark, visage).total().assert_eq(100);
+}
+
+#[test]
+#[ignore = "pv3 RED: Gravekeeper's Cloak softens what Visage does to himself"]
+fn gravekeepers_cloak_leaves_self_inflicted_damage_whole() {
+    let (mut s, [visage, _axe]) = cloaked_visage("item_branches");
+    let mark = s.checkpoint();
+    s.hero(visage).hit(visage, 100, DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe_damage_since(mark, visage).total().assert_eq(100);
+}
+
+#[test]
+#[ignore = "pv3 RED: Gravekeeper's Cloak keeps its layer when the damage is returned"]
+fn gravekeepers_cloak_loses_a_layer_to_blade_mail() {
+    let (mut s, [visage, axe]) = cloaked_visage("item_blade_mail");
+    let layers = |s: &TestServer| {
+        s.view(visage)
+            .effects
+            .iter()
+            .find(|held| held.id == Ef::GRAVEKEEPERS_CLOAK)
+            .and_then(|held| held.stacks)
+    };
+    assert_eq!(layers(&s), Some(4));
+    s.hero(axe).use_item("item_blade_mail").until_cast();
+    let mark = s.checkpoint();
+    s.hero(visage).hit(axe, 400, DamageKind::Physical);
+    s.advance(100.ms());
+    // A whole cloak lets a fifth through, so this much came back with 40 or more before it.
+    s.observe_damage_since(mark, visage)
+        .by_item("item_blade_mail")
+        .assert_ge(8);
+    assert_eq!(layers(&s), Some(3));
 }

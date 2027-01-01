@@ -11,9 +11,12 @@
 mod dotaoss_only;
 mod legacy_non_vscript;
 
-use dotaoss_proto::{ControlKind, EffectId as Ef, HeroId, ItemId};
+use dotaoss_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, HeroId, ItemId};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+    arena_offset,
+};
 
 /// Passive stats (`+25` INT = `+300` mana & `+3.125%` MR, `+20` dmg, `+70` AS), active Soul Rend
 /// (`150` mana, `15s` CD, `5s` Silence, True Strike piercing Butterfly 35% evasion, `+50` magical
@@ -323,4 +326,114 @@ fn bloodthorn_magic_rider_scales_with_spell_amplification() {
             "Kaya + Timeless (+16%) amplifies Bloodthorn +50 proc to 42.34",
             42..=43,
         ));
+}
+
+/// Lone Druid's Spirit Bear, called and standing beside its master.
+fn call_bear(s: &mut TestServer, druid: SeatHandle) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    s.advance(200.ms());
+    s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0)
+}
+
+/// A Spirit Bear's blow sets off the 50 damage of a hero's blow, not the 20 of a creep's.
+#[test]
+#[ignore = "pv3 RED: Soul Rend answers a Spirit Bear's blow with the damage for a creep"]
+fn soul_rend_answers_the_blow_of_a_spirit_bear_as_a_heros() {
+    let (mut s, [lina, druid, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(20)
+            .item("item_bloodthorn")
+            .no_auto_attack(),
+        Seat::rad(HeroId::LONE_DRUID)
+            .at(arena_offset(400, 200))
+            .level(20)
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .east(400)
+            .level(20)
+            .item("item_heart")
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    let bear = call_bear(&mut s, druid);
+    s.hero(lina).use_item_on("item_bloodthorn", axe);
+    s.advance(100.ms());
+    s.unit(bear).attack(axe).until_hit_on(axe);
+    s.advance(100.ms());
+    s.observe_damage(axe)
+        .by_item("item_bloodthorn")
+        .assert_in(Interval::data("50 less Axe's 29% or so", 33..=38));
+}
+
+/// The damage Soul Rend adds to a blow is dealt by whoever laid it: it feeds their lifesteal.
+#[test]
+#[ignore = "pv3 RED: the damage of Soul Rend is dealt by the attacker, not by its caster"]
+fn soul_rend_damage_on_an_allys_blow_is_its_casters() {
+    let (mut s, [lina, sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(20)
+            .items(["item_bloodthorn", "item_bloodstone"])
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN).east(270).level(20).no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .east(400)
+            .level(20)
+            .item("item_heart")
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.set_hp(lina, 500);
+    s.hero(lina).use_item("item_bloodstone");
+    s.hero(lina).use_item_on("item_bloodthorn", axe);
+    s.advance(100.ms());
+    s.hero(sven).attack(axe).until_hit_on(axe);
+    s.hero(sven).hold();
+    s.advance(100.ms());
+    s.observe_damage(axe)
+        .by_item("item_bloodthorn")
+        .assert_in(Interval::data("50 less Axe's 29% or so", 33..=39));
+    s.observe(lina).hp.assert_in(Interval::data(
+        "70% of that, and under a second of 5 health a second",
+        523..=535,
+    ));
+}
+
+/// The 50 damage of Soul Rend is no part of the blow that draws it: an illusion's draws it whole.
+#[test]
+#[ignore = "pv3 RED: Soul Rend answers an illusion's blow with a third of its damage"]
+fn soul_rend_answers_the_blow_of_an_illusion_in_full() {
+    let (mut s, [lina, sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .at(arena_offset(0, 300))
+            .level(20)
+            .item("item_bloodthorn")
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN)
+            .level(20)
+            .item("item_manta")
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .east(400)
+            .level(20)
+            .item("item_heart")
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(sven).use_item("item_manta");
+    s.advance(500.ms());
+    let image = s.illusion(sven, 0);
+    s.unit(image).at(arena_east(270));
+    s.hero(lina).use_item_on("item_bloodthorn", axe);
+    s.advance(100.ms());
+    s.unit(image).attack(axe).until_hit_on(axe);
+    s.unit(image).stop();
+    s.observe_damage(axe)
+        .by_item("item_bloodthorn")
+        .assert_gt(30);
 }

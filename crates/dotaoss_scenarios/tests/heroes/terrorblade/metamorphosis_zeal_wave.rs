@@ -435,3 +435,109 @@ fn terror_wave_with_unlearned_metamorphosis_does_not_grant_r1_metamorphosis() {
     s.advance(200.ms());
     s.observe(tb).has_effect(Ef::METAMORPHOSIS).assert_false();
 }
+
+#[test]
+#[ignore = "pv3 RED: Terrorblade walks and fights through his transformation"]
+fn metamorphosis_stuns_terrorblade_while_he_transforms() {
+    let (mut s, [terrorblade, _lion]) = TestServer::arena([
+        Seat::rad(HeroId::TERRORBLADE)
+            .level(18)
+            .learn(Ab::METAMORPHOSIS, 3),
+        Seat::dire(HeroId::LION).east(1300),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(terrorblade).cast(Ab::METAMORPHOSIS).until_cast();
+    // The transformation takes 0.35 s.
+    s.advance(200.ms());
+    s.observe(terrorblade).stunned.assert_true();
+    s.advance(400.ms());
+    // Control: past it he is free.
+    s.observe(terrorblade).stunned.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Terror Wave replaces what is left of Metamorphosis, or adds nothing to it"]
+fn terror_wave_adds_its_fifteen_seconds_to_a_running_metamorphosis() {
+    let (mut s, [terrorblade, _lion]) = TestServer::arena([
+        Seat::rad(HeroId::TERRORBLADE)
+            .level(18)
+            .learn(Ab::METAMORPHOSIS, 1)
+            .scepter(),
+        Seat::dire(HeroId::LION).east(1500),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(terrorblade).cast(Ab::METAMORPHOSIS).until_cast();
+    s.advance(2.s());
+    s.hero(terrorblade).cast(Ab::TERROR_WAVE).until_cast();
+    // 35 s of rank 1 and the 15 of Terror Wave, some 2 s of them gone.
+    s.advance(31.s());
+    // Control: rank 1 alone still runs.
+    s.observe(terrorblade)
+        .has_effect(Ef::METAMORPHOSIS)
+        .assert_true();
+    s.advance(14.s());
+    s.observe(terrorblade)
+        .has_effect(Ef::METAMORPHOSIS)
+        .assert_true();
+    s.advance(5.s());
+    s.observe(terrorblade)
+        .has_effect(Ef::METAMORPHOSIS)
+        .assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Metamorphosis lingers half a second on an illusion that left its aura"]
+fn metamorphosis_leaves_an_illusion_as_soon_as_it_is_out_of_reach() {
+    let (mut s, [terrorblade, _lion]) = TestServer::arena([
+        Seat::rad(HeroId::TERRORBLADE)
+            .level(18)
+            .skills(&[(Ab::METAMORPHOSIS, 3), (Ab::CONJURE_IMAGE, 4)]),
+        Seat::dire(HeroId::LION).east(1500),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(terrorblade).cast(Ab::CONJURE_IMAGE).until_cast();
+    s.advance(200.ms());
+    let image = s.illusion(terrorblade, 0);
+    s.unit(image).hold();
+    s.hero(terrorblade).cast(Ab::METAMORPHOSIS).until_cast();
+    s.advance(1.s());
+    // Control: beside him it has his form.
+    s.observe(image).has_effect(Ef::METAMORPHOSIS).assert_true();
+    s.unit(image).at(arena_east(1350)).hold();
+    s.advance(133.ms());
+    s.observe(image)
+        .has_effect(Ef::METAMORPHOSIS)
+        .assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Demon Zeal lingers half a second on an illusion that left its aura"]
+fn demon_zeal_leaves_an_illusion_as_soon_as_it_is_out_of_reach() {
+    let (mut s, [terrorblade, _lion]) = TestServer::arena([
+        Seat::rad(HeroId::TERRORBLADE)
+            .level(18)
+            .learn(Ab::CONJURE_IMAGE, 4)
+            .shard(),
+        Seat::dire(HeroId::LION).east(1500),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(terrorblade).cast(Ab::CONJURE_IMAGE).until_cast();
+    s.advance(200.ms());
+    let image = s.illusion(terrorblade, 0);
+    s.unit(image).hold();
+    s.hero(terrorblade).cast(Ab::DEMON_ZEAL).until_cast();
+    s.advance(1.s());
+    // Control: beside him it is zealous.
+    s.observe(image).has_effect(Ef::DEMON_ZEAL).assert_true();
+    s.unit(image).at(arena_east(1350)).hold();
+    s.advance(133.ms());
+    s.observe(image).has_effect(Ef::DEMON_ZEAL).assert_false();
+}

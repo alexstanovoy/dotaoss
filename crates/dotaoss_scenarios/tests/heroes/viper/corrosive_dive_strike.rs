@@ -4,7 +4,7 @@
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
 };
 
 use super::fx;
@@ -484,4 +484,84 @@ fn viper_manta_illusion_inherits_corrosive_skin_magic_resistance() {
             && ill_mr <= real_mr + Fixed::from_ratio(1, 100),
         "Viper Manta illusion must inherit Corrosive Skin passive MR (real={real_mr}, ill={ill_mr})"
     );
+}
+
+#[test]
+#[ignore = "pv3 RED: Corrosive Skin lets an attack a barrier soaked up go unanswered"]
+fn corrosive_skin_answers_an_attack_a_barrier_soaks_up() {
+    let (mut s, [viper, axe]) = TestServer::arena([
+        Seat::rad(HeroId::VIPER)
+            .level(10)
+            .learn(Ab::CORROSIVE_SKIN, 4)
+            .item("item_pavise")
+            .passive(),
+        Seat::dire(HeroId::AXE).level(1).east(150).passive(),
+    ])
+    .build();
+    s.hero(viper).use_item_on("item_pavise", viper).until_cast();
+    let mark = s.checkpoint();
+    s.hero(axe).attack(viper).until_hit_on(viper);
+    s.hero(axe).hold();
+    s.advance(100.ms());
+    s.observe_damage_since(mark, viper).total().assert_eq(0);
+    s.observe(axe)
+        .has_effect(Ef::VIPER_CORROSIVE_SKIN_SLOW)
+        .assert_true();
+}
+
+/// Viper with his Corrosive Skin, and two enemies of his: an Axe and a Venomancer.
+fn corrosive_viper() -> (TestServer, [SeatHandle; 3]) {
+    TestServer::arena([
+        Seat::rad(HeroId::VIPER)
+            .level(10)
+            .learn(Ab::CORROSIVE_SKIN, 4)
+            .item(ItemId::HEART)
+            .passive(),
+        Seat::dire(HeroId::AXE)
+            .level(10)
+            .item(ItemId::HEART)
+            .item("item_blade_mail")
+            .east(300)
+            .passive(),
+        Seat::dire(HeroId::VENOMANCER)
+            .level(10)
+            .offset(450, 200)
+            .passive(),
+    ])
+    .build()
+}
+
+#[test]
+#[ignore = "pv3 RED: Corrosive Skin answers the damage Blade Mail returns"]
+fn corrosive_skin_lets_returned_damage_go_unanswered() {
+    let (mut s, [viper, axe, _]) = corrosive_viper();
+    s.hero(axe).use_item("item_blade_mail").until_cast();
+    let mark = s.checkpoint();
+    s.hero(viper).attack(axe).until_hit_on(axe);
+    s.hero(viper).hold();
+    s.advance(100.ms());
+    s.observe_damage_since(mark, viper).total().assert_ge(1);
+    s.observe(axe)
+        .has_effect(Ef::VIPER_CORROSIVE_SKIN_SLOW)
+        .assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: every beat of Poison Sting starts Corrosive Skin anew"]
+fn corrosive_skin_runs_out_while_poison_sting_burns_on() {
+    let (mut s, [viper, _, venomancer]) = corrosive_viper();
+    s.hero(venomancer).attack(viper).until_hit_on(viper);
+    s.hero(venomancer).hold();
+    s.advance(100.ms());
+    s.observe(venomancer)
+        .has_effect(Ef::VIPER_CORROSIVE_SKIN_SLOW)
+        .assert_true();
+    // The attack's own four seconds are over, and the sting has beaten four times.
+    s.advance(4.4.s());
+    s.observe(viper)
+        .has_effect(Ef::VENOMANCER_POISON_STING)
+        .assert_true();
+    s.observe(venomancer)
+        .has_effect(Ef::VIPER_CORROSIVE_SKIN_SLOW)
+        .assert_false();
 }

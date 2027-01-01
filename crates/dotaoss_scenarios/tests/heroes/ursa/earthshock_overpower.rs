@@ -3,7 +3,7 @@
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, item,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset, item,
 };
 
 use super::fx;
@@ -334,4 +334,61 @@ fn overpower_ranks_mana_cd_slow_resist_missed_charge_basic_dispel_and_l25l() {
             "L25L 9-charge Overpower total damage (~540)",
             480..=610,
         ));
+}
+
+/// Ursa facing east with Earthshock, an enemy beside his path and an enemy who disables him.
+fn hopping_ursa() -> (TestServer, [SeatHandle; 2]) {
+    let (mut s, [ursa, foe]) = TestServer::arena([
+        Seat::rad(HeroId::URSA)
+            .level(7)
+            .learn(Ab::EARTHSHOCK, 4)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::PUDGE)
+            .at(arena_offset(100, 250))
+            .level(7)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(ursa)
+        .at(ARENA_WEST)
+        .face_toward(arena_east(1000))
+        .hold();
+    s.advance(100.ms());
+    (s, [ursa, foe])
+}
+
+/// A stun does not stop the leap: Ursa flies on and slams the ground where it ends.
+#[test]
+#[ignore = "pv3 RED: a stun does not stop the hop or the slam of Earthshock (live 173 of 260; dotaoss 0)"]
+fn earthshock_lands_and_slams_although_ursa_is_stunned_in_the_air() {
+    let (mut s, [ursa, foe]) = hopping_ursa();
+    let mark = s.checkpoint();
+    s.hero(ursa).cast(Ab::EARTHSHOCK).until_cast();
+    s.hero(foe).stun(ursa, 1.s());
+    s.observe(ursa).stunned.assert_true();
+    s.advance(500.ms());
+    s.observe_damage_since(mark, foe)
+        .by(Ab::EARTHSHOCK)
+        .assert_in(Interval::data("260 magical on Pudge", 180..=200));
+}
+
+/// A root ends the leap where it catches Ursa, and he slams the ground there.
+#[test]
+#[ignore = "pv3 RED: a root ends the hop of Earthshock with its slam (live slams 1 tick later; dotaoss flies on)"]
+fn earthshock_slams_where_a_root_ends_the_hop() {
+    let (mut s, [ursa, foe]) = hopping_ursa();
+    let mark = s.checkpoint();
+    s.hero(ursa).cast(Ab::EARTHSHOCK).until_cast();
+    s.advance(67.ms());
+    s.hero(ursa).root_self(1.s());
+    s.advance(67.ms());
+    s.observe_damage_since(mark, foe)
+        .by(Ab::EARTHSHOCK)
+        .assert_in(Interval::data("260 magical on Pudge", 180..=200));
+    s.advance(400.ms());
+    s.observe(ursa)
+        .pos
+        .assert_outside(arena_east(250), dotaoss_proto::Fixed::from_int(100));
 }

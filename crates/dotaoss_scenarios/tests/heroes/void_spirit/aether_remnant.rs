@@ -3,7 +3,10 @@
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, TalentSlot};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_offset};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+    arena_offset,
+};
 
 #[test]
 fn void_spirit_aether_remnant_rank_sweep_l15l_bkb_and_silence() {
@@ -183,4 +186,43 @@ fn dotaoss_bug_void_spirit_aether_remnant_pull_wrongly_sets_stunned() {
     let _ = s.hero(axe).move_to(arena_offset(40, -160));
     s.wait_for_damage_on(vs, axe, 4.s());
     s.observe(axe).stunned.assert_false();
+}
+
+/// Two seats, and the Spirit Bear of an enemy Lone Druid put where the test wants it.
+fn with_spirit_bear(seats: [Seat; 2], bear_at: i32) -> (TestServer, [SeatHandle; 3], UnitHandle) {
+    let [first, second] = seats;
+    let druid = Seat::dire(HeroId::LONE_DRUID)
+        .level(7)
+        .offset(900, 900)
+        .passive();
+    let (mut s, seats) = TestServer::arena([first, second, druid]).build();
+    s.hero(seats[2]).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(seats[2], Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(bear_at)).hold();
+    (s, seats, bear)
+}
+
+#[test]
+#[ignore = "pv3 RED: a Shard's Aether Remnant burns a Spirit Bear like a creep"]
+fn aether_remnant_with_a_shard_is_set_off_by_a_spirit_bear() {
+    let (mut s, [void, _, _], bear) = with_spirit_bear(
+        [
+            Seat::rad(HeroId::VOID_SPIRIT)
+                .level(20)
+                .learn(Ab::AETHER_REMNANT, 4)
+                .shard()
+                .passive(),
+            Seat::dire(HeroId::AXE).offset(-900, 900).passive(),
+        ],
+        500,
+    );
+    let mark = s.checkpoint();
+    s.hero(void)
+        .cast_vector(Ab::AETHER_REMNANT, arena_east(300), arena_east(600))
+        .until_cast();
+    s.advance(1.5.s());
+    // The impact's 240 at the bear's own resistance, where a creep's burn starts with 60.
+    s.observe_damage_since(mark, bear)
+        .by_ability(Ab::AETHER_REMNANT)
+        .assert_ge(150);
 }

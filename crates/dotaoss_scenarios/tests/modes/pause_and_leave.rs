@@ -1,5 +1,6 @@
 //! Deterministic host-tick Pause, Disconnect Grace, Abandon, and Leave rules (Dota 7029).
 
+use dotaoss_core::{DEMO_ID, map_of, preset_rules};
 use dotaoss_proto::{
     HeroId, MatchLeave, Order, PAUSE_RESUME_TICKS, Pick, RejectReason, RulePreset, SlotId, Team,
     Vec2,
@@ -439,4 +440,51 @@ fn host_abandoned_pre_spawn_cancels_abandoned_blocks_say_and_both_team_abandon_e
         .outcome()
         .expect("simultaneous both-team abandon ends match");
     assert_eq!(draw.winner, None);
+}
+
+/// Steps the match through a pause of `by` and the countdown that ends it.
+fn pause_and_resume(m: &mut Match, by: SlotId) {
+    submit(m, by, MatchCommand::Match(MatchAction::Pause)).expect("a pause left");
+    for _ in 0..PAUSE_MIN_TICKS {
+        m.step();
+    }
+    submit(m, by, MatchCommand::Match(MatchAction::Unpause)).expect("the pausing side resumes");
+    for _ in 0..PAUSE_RESUME_TICKS {
+        m.step();
+    }
+}
+
+#[test]
+#[ignore = "pv3 RED: a player may pause as often as the cooldown allows"]
+fn a_player_may_pause_three_times_a_match() {
+    let seats = [
+        (Team::Radiant, HeroId::AXE),
+        (Team::Dire, HeroId::SVEN),
+        (Team::Radiant, HeroId::PUDGE),
+    ];
+    let picks = seats.iter().enumerate().map(|(index, &(team, hero))| Pick {
+        slot: SlotId::new(index as u8).expect("slot"),
+        team,
+        hero,
+    });
+    let mut setup = base_setup(RulePreset::Default, DraftSetup::Fixed(picks.collect()));
+    // Fifteen minutes of cooldowns pass faster on a map without lanes and camps.
+    setup.map = DEMO_ID;
+    setup.rules = preset_rules(map_of(DEMO_ID), RulePreset::Default);
+    let mut m =
+        Match::new_with(&dotaoss_world::KITS, &setup, &MatchSecrets::from_seed(23)).expect("match");
+    m.step();
+    // With a teammate gone a player may pause before the third minute too.
+    m.host(HostFact::Disconnected(SlotId::of::<0>()));
+    let pauser = SlotId::of::<2>();
+    for _ in 0..3 {
+        pause_and_resume(&mut m, pauser);
+        for _ in 0..PAUSE_COOLDOWN_TICKS {
+            m.step();
+        }
+    }
+    assert_eq!(
+        submit(&mut m, pauser, MatchCommand::Match(MatchAction::Pause)),
+        Err(SubmitError::Order(RejectReason::NotReady))
+    );
 }

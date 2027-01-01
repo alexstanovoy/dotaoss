@@ -2,7 +2,9 @@
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, TalentSlot};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, offset,
+};
 
 use super::fx;
 
@@ -456,4 +458,57 @@ fn venomancer_noxious_plague_takes_the_debuffs_of_a_host_that_dies() {
     s.observe(pudge)
         .has_effect(Ef::VENOMANCER_VENOMOUS_GALE)
         .assert_true();
+}
+
+/// Venomancer, the first host of his Plague, and another enemy within its spread.
+fn plague_trio() -> (TestServer, [SeatHandle; 3]) {
+    TestServer::arena([
+        Seat::rad(HeroId::VENOMANCER)
+            .level(20)
+            .learn(Ab::NOXIOUS_PLAGUE, 3)
+            .passive(),
+        Seat::dire(HeroId::AXE)
+            .level(20)
+            .item(ItemId::HEART)
+            .east(500)
+            .passive(),
+        Seat::dire(HeroId::LION)
+            .level(20)
+            .item(ItemId::HEART)
+            .offset(700, 300)
+            .passive(),
+    ])
+    .build()
+}
+
+#[test]
+#[ignore = "pv3 RED: the first spread of Noxious Plague strikes nobody without a Scepter"]
+fn noxious_plague_strikes_with_its_impact_on_the_first_spread() {
+    let (mut s, [venomancer, host, next]) = plague_trio();
+    s.hero(venomancer)
+        .cast_on(Ab::NOXIOUS_PLAGUE, host)
+        .until_effect(host, Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY);
+    let mark = s.checkpoint();
+    s.wait_for_effect(next, Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY, 5.s());
+    // The impact's 250 and a beat of 1% of his health, against a beat of some 18 alone.
+    s.observe_damage_since(mark, next)
+        .by_ability(Ab::NOXIOUS_PLAGUE)
+        .assert_ge(150);
+}
+
+#[test]
+#[ignore = "pv3 RED: Noxious Plague never returns to a host it has left"]
+fn noxious_plague_returns_to_its_first_host_on_the_second_spread() {
+    let (mut s, [venomancer, host, next]) = plague_trio();
+    s.hero(venomancer)
+        .cast_on(Ab::NOXIOUS_PLAGUE, host)
+        .until_effect(host, Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY);
+    s.wait_for_effect(next, Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY, 5.s());
+    // Four seconds on the second host, then the flight back.
+    s.advance(500.ms());
+    let mark = s.checkpoint();
+    s.advance(5.s());
+    s.observe_damage_since(mark, host)
+        .by_ability(Ab::NOXIOUS_PLAGUE)
+        .assert_ge(1);
 }

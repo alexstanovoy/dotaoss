@@ -1,8 +1,11 @@
 //! Lightning Bolt (W) rank sweep, ground search, True Sight, talents, Linken's/Lotus, and status interactions.
 
 use super::*;
+use dotaoss_proto::{AbilityId as Ab, ControlKind, CreepTier, HeroId, Team, UnitKind, Vec2};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::Interval;
+use dotaoss_testkit::{
+    DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east, arena_offset,
+};
 
 #[test]
 fn lightning_bolt_rank_sweep_damage_mana_cooldown_and_cast_range() {
@@ -391,4 +394,58 @@ fn lightning_bolt_ground_cast_blocked_by_linkens_still_grants_true_sight() {
         .assert_in(Interval::data("Linken's 14s CD", 13.4.s()..=14.0.s()));
     // True Sight at the cast spot still reveals the invisible hero.
     s.observe_visible(z, foe).assert_true();
+}
+
+/// Lone Druid's Spirit Bear, called and standing beside its master.
+fn call_bear(s: &mut TestServer, druid: SeatHandle) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    s.advance(200.ms());
+    s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0)
+}
+
+/// `me` against Lone Druid, who stays far off while his Spirit Bear stands disarmed at `spot`.
+fn against_a_bear(me: Seat, spot: Vec2) -> (TestServer, SeatHandle, UnitHandle) {
+    let (mut s, [me, druid]) = TestServer::arena([
+        me,
+        Seat::dire(HeroId::LONE_DRUID)
+            .at(arena_offset(0, 2200))
+            .level(20)
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    let bear = call_bear(&mut s, druid);
+    s.hero(me).control(bear, ControlKind::Disarm, 30.s());
+    s.unit(bear).at(spot);
+    s.advance(200.ms());
+    (s, me, bear)
+}
+
+fn melee_creep(s: &mut TestServer, seat: SeatHandle, spot: Vec2) -> UnitHandle {
+    s.spawn_demo_lane_creep(
+        seat,
+        Team::Dire,
+        UnitKind::CreepMelee,
+        CreepTier::Normal,
+        spot,
+    )
+}
+
+/// Cast on the ground, the bolt goes to the nearest enemy hero, which a Spirit Bear counts as.
+#[test]
+#[ignore = "pv3 RED: a Lightning Bolt cast on the ground takes a Spirit Bear for a creep"]
+fn lightning_bolt_on_the_ground_strikes_a_spirit_bear_before_a_nearer_creep() {
+    let zeus = Seat::rad(HeroId::ZEUS)
+        .level(20)
+        .learn(Ab::LIGHTNING_BOLT, 4)
+        .no_auto_attack();
+    let (mut s, zeus, bear) = against_a_bear(zeus, arena_east(650));
+    let creep = melee_creep(&mut s, zeus, arena_east(450));
+    s.advance(200.ms());
+    s.hero(zeus)
+        .cast_on(Ab::LIGHTNING_BOLT, arena_offset(450, 100));
+    s.advance(700.ms());
+    s.observe_damage(bear).assert_gt(0);
+    s.observe_damage(creep).assert_eq(0);
 }

@@ -1,8 +1,12 @@
 //! Venomous Gale (Q) and Snakebite (W) scenarios for Venomancer.
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
+use dotaoss_scenarios::helpers::summons;
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    offset,
+};
 
 use super::{fx, use_bkb, veno_passive_vs_axe};
 
@@ -441,4 +445,107 @@ fn venomancer_lotus_reflected_rank_four_snakebite_attack_trigger_uses_rank_four_
             "Reflected R4 Snakebite attack trigger deals R4 base dmg (~103), not R1 (~42)",
             84..=120,
         ));
+}
+
+/// Venomancer, a Lina he can bite 600 units away, and an ally for her to shoot at.
+fn snakebite_trio(ally: Seat) -> (TestServer, [SeatHandle; 3]) {
+    TestServer::arena([
+        Seat::rad(HeroId::VENOMANCER)
+            .level(10)
+            .learn(Ab::SNAKEBITE, 4)
+            .passive(),
+        Seat::dire(HeroId::LINA)
+            .level(10)
+            .item(ItemId::HEART)
+            .east(600)
+            .passive(),
+        ally,
+    ])
+    .build()
+}
+
+/// Bites `victim` and tells what the bite itself dealt.
+fn bite(s: &mut TestServer, venomancer: SeatHandle, victim: SeatHandle) -> i32 {
+    let mark = s.checkpoint();
+    s.hero(venomancer)
+        .cast_on(Ab::SNAKEBITE, victim)
+        .until_effect(victim, Ef::VENOMANCER_SNAKEBITE);
+    s.observe_damage_since(mark, victim)
+        .by_ability(Ab::SNAKEBITE)
+        .total()
+        .into_inner()
+}
+
+#[test]
+#[ignore = "pv3 RED: Snakebite does not punish an attack that misses"]
+fn snakebite_punishes_an_attack_that_misses() {
+    let (mut s, [venomancer, lina, runner]) = snakebite_trio(
+        Seat::rad(HeroId::WINDRUNNER)
+            .level(10)
+            .learn(Ab::WINDRUN, 4)
+            .offset(0, 300)
+            .passive(),
+    );
+    s.hero(runner).cast(Ab::WINDRUN).until_cast();
+    let bitten = bite(&mut s, venomancer, lina);
+
+    let mark = s.checkpoint();
+    s.hero(lina).attack(runner);
+    s.advance(1.2.s());
+    s.hero(lina).stop();
+    // Two beats of the poison come to a third of a bite, so only a second bite reaches this.
+    s.observe_damage_since(mark, lina)
+        .by_ability(Ab::SNAKEBITE)
+        .assert_ge(bitten);
+}
+
+#[test]
+#[ignore = "pv3 RED: Snakebite does not punish an attack on the bitten hero's own creep"]
+fn snakebite_punishes_an_attack_on_an_own_creep() {
+    let (mut s, [venomancer, lina, _]) =
+        snakebite_trio(Seat::rad(HeroId::SVEN).offset(0, 900).passive());
+    let creep = s.spawn_demo_melee_creep(lina, Team::Dire, arena_offset(600, 200));
+    s.set_unit_hp(creep, 60);
+    let bitten = bite(&mut s, venomancer, lina);
+
+    let mark = s.checkpoint();
+    s.hero(lina).attack(creep);
+    s.advance(1.2.s());
+    s.hero(lina).stop();
+    s.observe_damage_since(mark, lina)
+        .by_ability(Ab::SNAKEBITE)
+        .assert_ge(bitten);
+}
+
+#[test]
+#[ignore = "pv3 RED: the Shard's wards of Venomous Gale stand in a fixed row on the map"]
+fn venomous_gale_shard_wards_stand_on_both_sides_of_its_path() {
+    let (mut s, [venomancer, _axe]) = TestServer::arena([
+        Seat::rad(HeroId::VENOMANCER)
+            .level(10)
+            .learn(Ab::VENOMOUS_GALE, 4)
+            .learn(Ab::PLAGUE_WARD, 1)
+            .shard()
+            .passive(),
+        Seat::dire(HeroId::AXE).level(10).east(400).passive(),
+    ])
+    .build();
+    s.hero(venomancer)
+        .cast_on(Ab::VENOMOUS_GALE, arena_east(500))
+        .until_cast();
+    s.advance(600.ms());
+
+    let mut across: Vec<i32> = summons(&s, venomancer, Ab::PLAGUE_WARD)
+        .into_iter()
+        .map(|ward| (s.unit_view(ward).pos.y - arena_east(0).y).to_int())
+        .collect();
+    across.sort_unstable();
+    let [below, above] = across[..] else {
+        panic!("a Shard's Gale leaves two wards at the hero it hits, not {across:?}");
+    };
+    // 50 units off the victim, 80 degrees to either side of the way the Gale flew.
+    Interval::data("50 * sin 80 degrees below the path", -55..=-44)
+        .assert_contains(below, "the lower ward");
+    Interval::data("50 * sin 80 degrees above the path", 44..=55)
+        .assert_contains(above, "the upper ward");
 }

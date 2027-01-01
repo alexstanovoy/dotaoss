@@ -6,9 +6,12 @@
 //! death persistence, and Ancient flags.
 
 use super::{pudge_foe, sven_foe, vis_hero};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId};
 use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
-use dotaoss_testkit::Interval;
+use dotaoss_testkit::{
+    DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+};
 use std::time::Duration;
 
 /// Innate Silent as the Grave: 50 mana, CD = 45.5 - 0.5*lvl (45.0s at L1, 36.5s at L18, 33.0s at L25),
@@ -604,4 +607,87 @@ fn silent_as_the_grave_damage_is_taken_off_by_a_basic_dispel() {
     s.observe(visage)
         .has_effect(Ef::SILENT_AS_THE_GRAVE_BONUS)
         .assert_false();
+}
+
+/// Visage with his Shard, and one of his familiars 600 units east of him.
+fn visage_with_a_familiar() -> (TestServer, SeatHandle, UnitHandle) {
+    let (mut s, [visage]) = TestServer::arena([Seat::rad(HeroId::VISAGE)
+        .level(20)
+        .learn(Ab::SUMMON_FAMILIARS, 3)
+        .learn(Ab::GRAVEKEEPERS_CLOAK, 4)
+        .shard()
+        .passive()])
+    .build();
+    s.hero(visage).cast(Ab::SUMMON_FAMILIARS).until_cast();
+    let familiar = s.summoned(visage, Ab::SUMMON_FAMILIARS, "npc_dota_visage_familiar3", 0);
+    s.unit(familiar).at(arena_east(600)).hold();
+    s.advance(100.ms());
+    (s, visage, familiar)
+}
+
+#[test]
+#[ignore = "pv3 RED: a familiar flies on while it turns to stone"]
+fn stone_form_holds_a_familiar_over_the_spot_it_will_strike() {
+    let (mut s, _visage, familiar) = visage_with_a_familiar();
+    s.unit(familiar)
+        .cast(Ab::SUMMON_FAMILIARS_STONE_FORM)
+        .until_cast();
+    s.unit(familiar).move_to(arena_east(1200));
+    s.advance(400.ms());
+    assert_eq!(s.unit_view(familiar).pos, arena_east(600));
+}
+
+#[test]
+#[ignore = "pv3 RED: Visage walks on while he turns to stone"]
+fn stone_form_holds_visage_where_he_cast_it() {
+    let (mut s, visage, _familiar) = visage_with_a_familiar();
+    let stood = s.view(visage).pos;
+    s.hero(visage).cast(Ab::GRAVEKEEPERS_CLOAK).until_cast();
+    s.hero(visage).move_to(arena_east(-800));
+    s.advance(400.ms());
+    assert_eq!(s.view(visage).pos, stood);
+}
+
+#[test]
+#[ignore = "pv3 RED: Visage flies on after ordering a familiar to turn to stone"]
+fn silent_as_the_grave_ends_when_visage_orders_a_stone_form() {
+    let (mut s, visage, _familiar) = visage_with_a_familiar();
+    s.hero(visage).cast(Ab::SILENT_AS_THE_GRAVE).until_cast();
+    s.advance(300.ms());
+    s.observe(visage)
+        .has_effect(Ef::SILENT_AS_THE_GRAVE)
+        .assert_true();
+    s.hero(visage).cast(Ab::STONE_FORM_SELF_CAST).until_cast();
+    s.advance(100.ms());
+    s.observe(visage)
+        .has_effect(Ef::SILENT_AS_THE_GRAVE)
+        .assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: a familiar fights on while it is being recalled"]
+fn a_recalled_familiar_cannot_attack() {
+    let (mut s, [visage, axe]) = TestServer::arena([
+        Seat::rad(HeroId::VISAGE)
+            .level(20)
+            .learn(Ab::SUMMON_FAMILIARS, 3)
+            .passive(),
+        Seat::dire(HeroId::AXE).level(20).east(700).passive(),
+    ])
+    .build();
+    s.hero(visage).cast(Ab::SUMMON_FAMILIARS).until_cast();
+    let familiar = s.summoned(visage, Ab::SUMMON_FAMILIARS, "npc_dota_visage_familiar3", 0);
+    s.unit(familiar).at(arena_east(600)).hold();
+    s.advance(100.ms());
+    // Control: left alone it strikes him.
+    s.unit(familiar).attack(axe).until_hit_on(axe);
+    s.unit(familiar).hold();
+    s.advance(1.s());
+    s.unit(familiar)
+        .cast(Ab::SUMMON_FAMILIARS_RECALL)
+        .until_cast();
+    let mark = s.checkpoint();
+    s.unit(familiar).attack(axe);
+    s.advance(3.s());
+    s.observe_damage_since(mark, axe).total().assert_eq(0);
 }

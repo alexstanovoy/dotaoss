@@ -260,3 +260,46 @@ fn vengeful_spirit_retribution_treads_and_scepter_illusion_vision() {
         Some(Fixed::from_int(1800))
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: the aura of an image of Vengeful Spirit reaches nobody"]
+fn vengeance_aura_of_a_manta_image_reaches_real_allies() {
+    let (mut s, [vengeful, ally]) = TestServer::arena([
+        Seat::rad(HeroId::VENGEFUL_SPIRIT)
+            .level(20)
+            .learn(Ab::VENGEANCE_AURA, 4)
+            .item(ItemId::MANTA)
+            .passive(),
+        Seat::rad(HeroId::JUGGERNAUT)
+            .level(10)
+            .offset(300, 0)
+            .passive(),
+    ])
+    .build();
+    let image = s.spawn_manta_illusions(vengeful)[0];
+    s.unit(image).at(arena_offset(200, 150)).hold();
+    s.hero(vengeful).at(arena_offset(300, -2600)).hold();
+    s.advance(1.5.s());
+    s.observe(ally).has_effect(Ef::VENGEANCE_AURA).assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Vengeful Spirit's own share of her aura is cut to whole percents"]
+fn vengeance_aura_gives_its_carrier_a_quarter_more_to_the_fraction() {
+    let carrier = |rank: u8| {
+        let mut seat = Seat::rad(HeroId::VENGEFUL_SPIRIT)
+            .level(30)
+            .items([ItemId::BUTTERFLY; 3])
+            .passive();
+        if rank > 0 {
+            seat = seat.learn(Ab::VENGEANCE_AURA, rank);
+        }
+        let (mut s, [vengeful]) = TestServer::arena([seat]).build();
+        s.advance(1.s());
+        s.observe(vengeful).attack_damage.into_inner()
+    };
+    // 225 damage of her own, 12.5%, 18.75%, 25% and 31.25% of it.
+    let bare = carrier(0);
+    let gained = [1, 2, 3, 4].map(|rank| carrier(rank) - bare);
+    assert_eq!(gained, [28, 42, 56, 70]);
+}

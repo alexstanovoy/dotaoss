@@ -311,3 +311,29 @@ fn boots_of_bearing_combined_from_a_drum_on_cooldown_inherits_the_shared_janggo_
             43.7.s()..=44.s(),
         ));
 }
+
+/// The radius of Boots of Bearing is marked as one an AoE bonus widens: a Gleipnir adds its 60 to
+/// the aura as to the active, whichever of the two items was bought first.
+#[test]
+#[ignore = "pv3 RED: the aura of Boots of Bearing keeps the radius it had as they were put on"]
+fn boots_of_bearing_aura_widens_with_a_gleipnir_picked_up_later() {
+    let (mut s, [carrier, edge, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(20)
+            .item("item_boots_of_bearing")
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN).east(1245).no_auto_attack(),
+        Seat::dire(HeroId::LION).east(-1500).no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(1.s());
+    s.observe(edge)
+        .has_effect(Ef::BOOTS_OF_BEARING_AURA)
+        .assert_false();
+    s.hero(carrier).item("item_gungir");
+    s.advance(1.s());
+    s.observe(edge)
+        .has_effect(Ef::BOOTS_OF_BEARING_AURA)
+        .assert_true();
+}

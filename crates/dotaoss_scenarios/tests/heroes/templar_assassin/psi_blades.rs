@@ -307,3 +307,35 @@ fn psi_blades_rank1_scales_pure_spill_while_meld_bonus_stays_full_physical() {
             164..=176,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: Psi Blades spill over half of attack_spill_width"]
+fn psi_blades_spill_reaches_ninety_units_to_either_side() {
+    let (mut s, [assassin, front, inside, outside]) = TestServer::arena([
+        Seat::rad(HeroId::TEMPLAR_ASSASSIN)
+            .level(7)
+            .learn(Ab::PSI_BLADES, 4),
+        Seat::dire(HeroId::LION).east(300).item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN).offset(600, 80).item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN)
+            .offset(840, 125)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    let shot = s.checkpoint();
+    s.hero(assassin).attack(front).until_hit_on(front);
+    s.hero(assassin).hold();
+    s.advance(200.ms());
+    // Control: past the width nothing is spilt.
+    s.observe_damage_since(shot, outside)
+        .by_ability(Ab::PSI_BLADES)
+        .assert_eq(0);
+    s.observe_damage_since(shot, inside)
+        .by_ability(Ab::PSI_BLADES)
+        .assert_in(Interval::data(
+            "all of a blow of 71..=76 through 3 armor, 80 units off the line",
+            60..=65,
+        ));
+}

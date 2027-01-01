@@ -18,9 +18,10 @@
 //! Aegis), an `IMMEDIATE` Windrun order dropped mid-TP Scroll, and the multi-TP channel penalty
 //! counting the hero's own repeat TP.
 
+use core::time::Duration;
 use dotaoss_proto::{
-    AbilityId as Ab, EffectId as Ef, Fixed, HeroId as Hero, ItemId as Item, StatusFlags,
-    TalentSlot, Team, Vec2,
+    AbilityId as Ab, EffectId as Ef, Fixed, HeroId as Hero, ItemId as Item, RejectReason,
+    StatusFlags, TalentSlot, Team, UnitTemplateId, Vec2,
 };
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
@@ -1643,4 +1644,206 @@ fn focus_fire_sent_back_by_lotus_orb_makes_its_holder_shoot_back() {
     s.advance(1.5.s());
     s.observe(foe).has_effect(Ef::FOCUSFIRE).assert_true();
     s.observe_damage(runner).by_attack().assert_gt(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Windranger shoots a second enemy beside her focus"]
+fn focus_fire_leaves_no_attacks_for_another_enemy_while_its_target_is_in_reach() {
+    let (mut s, [windranger, focus, other]) = TestServer::arena([
+        Seat::rad(Hero::WINDRUNNER)
+            .level(18)
+            .learn(Ab::FOCUSFIRE, 3),
+        Seat::dire(Hero::SVEN)
+            .east(400)
+            .item(Item::HEART)
+            .item(Item::HEART),
+        Seat::dire(Hero::AXE)
+            .offset(200, 300)
+            .item(Item::HEART)
+            .item(Item::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(windranger)
+        .cast_on(Ab::FOCUSFIRE, focus)
+        .until_cast();
+    s.hero(windranger).attack(other);
+    let ordered = s.checkpoint();
+    s.advance(4.0.s());
+    s.observe_damage_since(ordered, focus)
+        .by_attack()
+        .assert_gt(0);
+    s.observe_damage_since(ordered, other)
+        .by_attack()
+        .assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: an illusion's death cuts the cooldown"]
+fn an_illusions_death_leaves_the_focus_fire_cooldown_as_it_was() {
+    let (mut s, [windranger, foe]) = TestServer::arena([
+        Seat::rad(Hero::WINDRUNNER)
+            .level(25)
+            .learn(Ab::FOCUSFIRE, 3)
+            .talent(TalentSlot::of::<6>()),
+        Seat::dire(Hero::SVEN).level(10).item("item_manta"),
+    ])
+    .passive()
+    .build();
+    let illusion = s.spawn_manta_illusions(foe)[0];
+    s.hero(foe).at(arena_offset(1500, 1500));
+    s.unit(illusion).at(arena_east(450)).hold();
+    s.advance(100.ms());
+    s.hero(windranger)
+        .cast_on(Ab::FOCUSFIRE, illusion)
+        .until_cast();
+    s.advance(300.ms());
+    let before = s.view(windranger).ability_cooldown_remaining(Ab::FOCUSFIRE);
+    s.kill_credited(windranger, illusion);
+    s.advance(100.ms());
+    let after = s.view(windranger).ability_cooldown_remaining(Ab::FOCUSFIRE);
+    assert!(
+        after + 1.0.s() > before,
+        "only a hero's death cuts it: {before:?} to {after:?}"
+    );
+}
+
+/// How long the first arrow of Focus Fire takes from the bow to a Pudge 590 units away.
+fn focus_fire_flight(item: Option<&str>) -> Duration {
+    let archer = Seat::rad(Hero::WINDRUNNER)
+        .level(18)
+        .learn(Ab::FOCUSFIRE, 3);
+    let (mut s, [windranger, foe]) = TestServer::arena([
+        match item {
+            Some(item) => archer.item(item),
+            None => archer,
+        },
+        Seat::dire(Hero::PUDGE)
+            .level(30)
+            .east(590)
+            .items([Item::HEART; 2]),
+    ])
+    .passive()
+    .build();
+    s.hero(windranger).cast_on(Ab::FOCUSFIRE, foe).until_cast();
+    let cast = s.checkpoint();
+    s.wait_until(2.0.s(), "an arrow in the air", |s| {
+        !s.view_of(windranger).projectiles.is_empty()
+    });
+    let loosed = s.game_time();
+    s.wait_until(2.0.s(), "the arrow lands", |s| {
+        s.events_for(windranger).damaged(foe).since(cast).any()
+    });
+    s.game_time() - loosed
+}
+
+#[test]
+#[ignore = "pv3 RED: Witch Blade leaves the arrows as slow as they were"]
+fn focus_fire_arrows_fly_faster_with_a_witch_blade() {
+    let plain = focus_fire_flight(None);
+    let bladed = focus_fire_flight(Some("item_witch_blade"));
+    // 1250 and 1550 units a second over 590 units.
+    assert!(
+        bladed + 50.ms() < plain,
+        "{bladed:?} with the blade and {plain:?} without"
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Tailwind waits for the arrow to land"]
+fn a_tailwind_stack_comes_as_the_arrow_leaves_the_bow() {
+    let (mut s, [windranger, foe]) = TestServer::arena([
+        Seat::rad(Hero::WINDRUNNER).level(18).scepter(),
+        Seat::dire(Hero::SVEN).east(590).item(Item::HEART),
+    ])
+    .passive()
+    .build();
+    let ordered = s.checkpoint();
+    s.hero(windranger).attack(foe).until_launched();
+    s.advance(100.ms());
+    // Control: the arrow is still in the air.
+    s.observe_damage_since(ordered, foe).assert_eq(0);
+    s.observe(windranger).has_effect(Ef::TAILWIND).assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Focus Fire ignores the faster base attack time"]
+fn focus_fire_shoots_faster_with_a_manic_enhancement() {
+    let manic = Item::from_key("item_enhancement_manic").unwrap();
+    let (mut s, [windranger, foe]) = TestServer::arena([
+        Seat::rad(Hero::WINDRUNNER)
+            .level(18)
+            .learn(Ab::FOCUSFIRE, 3)
+            .neutral(4, "item_safety_bubble", Some(manic)),
+        Seat::dire(Hero::PUDGE)
+            .level(30)
+            .east(450)
+            .items([Item::HEART; 6]),
+    ])
+    .passive()
+    .build();
+    s.hero(windranger)
+        .cast_on(Ab::FOCUSFIRE, foe)
+        .until_effect(windranger, Ef::FOCUSFIRE);
+    s.advance(1.0.s());
+    let steady = s.checkpoint();
+    s.advance(6.0.s());
+    let hits = s.events_for(windranger).damaged(foe).since(steady).count();
+    // 26 without the enhancement and 32 with its 18% off the base attack time.
+    assert!(hits >= 30, "{hits} arrows in six seconds");
+}
+
+#[test]
+#[ignore = "pv3 RED: the sight along the arrow's way lingers"]
+fn powershots_sight_goes_with_the_arrow_and_does_not_linger() {
+    let (mut s, [windranger, foe]) = TestServer::arena([
+        Seat::rad(Hero::WINDRUNNER)
+            .level(18)
+            .learn(Ab::POWERSHOT, 4),
+        Seat::dire(Hero::SVEN).offset(1500, 300),
+    ])
+    .with_fog()
+    .passive()
+    .night()
+    .build();
+    s.advance(200.ms());
+    assert!(!s.can_see_seat(windranger, foe));
+    s.hero(windranger).cast_on(Ab::POWERSHOT, arena_east(2400));
+    s.wait_until(3.0.s(), "the arrow shows him", |s| {
+        s.can_see_seat(windranger, foe)
+    });
+    // 400 around an arrow that flies 3000 a second: past him in a third of a second.
+    s.advance(1.0.s());
+    assert!(
+        !s.can_see_seat(windranger, foe),
+        "still seen a second later"
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Focus Fire takes a Serpent Ward"]
+fn focus_fire_cannot_be_cast_on_a_serpent_ward() {
+    let (mut s, [windranger, shaman]) = TestServer::arena([
+        Seat::rad(Hero::WINDRUNNER)
+            .level(18)
+            .learn(Ab::FOCUSFIRE, 3),
+        Seat::dire(Hero::SHADOW_SHAMAN)
+            .level(18)
+            .learn(Ab::MASS_SERPENT_WARD, 3)
+            .offset(500, 400),
+    ])
+    .passive()
+    .build();
+    s.hero(shaman)
+        .cast_on(Ab::MASS_SERPENT_WARD, arena_east(450))
+        .until_cast();
+    s.advance(500.ms());
+    let ward = s.find_units(windranger, |unit| {
+        unit.template
+            .and_then(UnitTemplateId::key)
+            .is_some_and(|key| key.contains("shaman_ward"))
+    })[0];
+    s.hero(windranger)
+        .try_cast_on(Ab::FOCUSFIRE, ward)
+        .expect_rejected(RejectReason::WrongTargetKind);
 }

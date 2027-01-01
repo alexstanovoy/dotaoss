@@ -1,8 +1,12 @@
 //! Snowball (W) + Launch Snowball rank sweep, ally boarding, talents, Linken's/Lotus, BKB, root/leash, and dispels.
 
 use super::*;
+use dotaoss_core::NeutralKind;
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, Team};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{Interval, arena_offset};
+use dotaoss_testkit::{
+    DurationExt, Interval, Seat, SeatSpec, TestServer, arena_east, arena_offset,
+};
 
 #[test]
 fn snowball_rank_sweep_damage_mana_cooldown_and_talents() {
@@ -581,4 +585,93 @@ fn snowball_impact_overrides_queued_move_move_stop_and_hold_orders_matching_live
     let impact_pos = s3.view(t3).pos;
     s3.advance(1.5.s());
     s3.observe(t3).pos.assert_eq(impact_pos);
+}
+
+/// A hero of the Radiant that does only what it is ordered to.
+fn quiet_rad(hero: HeroId) -> SeatSpec {
+    Seat::rad(hero).held().no_auto_attack()
+}
+
+/// A hero of the Dire that does only what it is ordered to.
+fn quiet_dire(hero: HeroId) -> SeatSpec {
+    Seat::dire(hero).held().no_auto_attack()
+}
+
+/// The snowball destroys the trees it rolls over.
+#[test]
+#[ignore = "pv3 RED: the snowball destroys the trees it rolls over (dotaoss leaves them)"]
+fn snowball_fells_the_trees_in_its_way() {
+    let (mut s, [tusk, foe]) = TestServer::arena([
+        quiet_rad(HeroId::TUSK).level(7).learn(Ab::SNOWBALL, 4),
+        quiet_dire(HeroId::PUDGE).level(7).east(900),
+    ])
+    .build();
+    s.plant_tree(tusk, arena_east(400));
+    s.plant_tree(tusk, arena_offset(550, 60));
+    s.advance(100.ms());
+    assert_eq!(s.view_of(tusk).planted_trees.len(), 2);
+    s.hero(tusk)
+        .cast_on(Ab::SNOWBALL, foe)
+        .until_effect(tusk, Ef::TUSK_SNOWBALL_MOVEMENT);
+    s.hero(tusk).cast(Ab::LAUNCH_SNOWBALL).until_damage_on(foe);
+    assert_eq!(s.view_of(tusk).planted_trees.len(), 0);
+}
+
+/// The snowball carries the units Tusk controls, as its tooltip says.
+#[test]
+#[ignore = "pv3 RED: the snowball carries the units Tusk controls (dotaoss: heroes only)"]
+fn snowball_carries_a_creep_tusk_controls() {
+    let (mut s, [tusk, foe]) = TestServer::arena([
+        quiet_rad(HeroId::TUSK)
+            .level(7)
+            .learn(Ab::SNOWBALL, 4)
+            .item(ItemId::HELM_OF_THE_DOMINATOR),
+        quiet_dire(HeroId::PUDGE).level(7).east(900),
+    ])
+    .build();
+    let creep = s.spawn_demo_neutral_at(tusk, NeutralKind::CentaurKhan, arena_offset(0, 150));
+    s.hero(tusk)
+        .use_item_on(ItemId::HELM_OF_THE_DOMINATOR, creep)
+        .until_cast();
+    s.unit(creep).hold();
+    s.advance(100.ms());
+    assert_eq!(s.unit_view(creep).team, Team::Radiant, "Tusk controls it");
+    s.hero(tusk)
+        .cast_on(Ab::SNOWBALL, foe)
+        .until_effect(tusk, Ef::TUSK_SNOWBALL_MOVEMENT);
+    let _ = s.hero(tusk).attack(creep);
+    s.advance(200.ms());
+    s.observe(creep)
+        .has_effect(Ef::TUSK_SNOWBALL_MOVEMENT)
+        .assert_true();
+}
+
+/// Allies add to the damage and the stun of the snowball, not to its speed.
+#[test]
+#[ignore = "pv3 RED: allies inside do not speed the snowball up (live 650 a second with two; dotaoss 750)"]
+fn snowball_rolls_no_faster_with_allies_inside() {
+    let roll = |riders: usize| {
+        let (mut s, [tusk, foe, sven, lina]) = TestServer::arena([
+            quiet_rad(HeroId::TUSK).level(7).learn(Ab::SNOWBALL, 4),
+            quiet_dire(HeroId::PUDGE).level(7).east(1100),
+            quiet_rad(HeroId::SVEN).at(arena_offset(0, 120)),
+            quiet_rad(HeroId::LINA).at(arena_offset(0, -120)),
+        ])
+        .build();
+        s.hero(tusk)
+            .cast_on(Ab::SNOWBALL, foe)
+            .until_effect(tusk, Ef::TUSK_SNOWBALL_MOVEMENT);
+        for ally in [sven, lina].into_iter().take(riders) {
+            let _ = s.hero(tusk).attack(ally);
+            s.advance(100.ms());
+            s.observe(ally).invulnerable.assert_true();
+        }
+        s.hero(tusk).cast(Ab::LAUNCH_SNOWBALL).until_cast();
+        let launched = s.game_time();
+        s.wait_for_damage_on(tusk, foe, 3.s());
+        s.game_time() - launched
+    };
+    let (alone, full) = (roll(0), roll(2));
+    Interval::data("a tick either way", alone - 34.ms()..=alone + 34.ms())
+        .assert_contains(full, "the roll with two allies");
 }

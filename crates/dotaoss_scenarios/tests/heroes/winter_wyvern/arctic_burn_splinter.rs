@@ -3,10 +3,10 @@
 use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, TalentSlot, Team};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_scenarios::helpers::fountain;
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
 };
 
 use super::fx;
@@ -747,4 +747,90 @@ fn splinter_blast_targets_ancient_black_dragon_and_shatters_onto_neighbors() {
             "Ancient Black Dragon primary shatters onto neighbor",
             222..=236,
         ));
+}
+
+/// Winter Wyvern with a rank of Arctic Burn and a Sven 550 units away.
+fn wyvern_and_sven() -> (TestServer, [SeatHandle; 2]) {
+    TestServer::arena([
+        Seat::rad(HeroId::WINTER_WYVERN)
+            .level(7)
+            .learn(Ab::ARCTIC_BURN, 1),
+        Seat::dire(HeroId::SVEN)
+            .east(550)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build()
+}
+
+#[test]
+#[ignore = "pv3 RED: an attack from before the flight burns"]
+fn arctic_burn_does_not_burn_with_an_attack_launched_before_it() {
+    let (mut s, [wyvern, foe]) = wyvern_and_sven();
+    s.hero(wyvern)
+        .at(arena_east(100))
+        .attack(foe)
+        .until_launched();
+    let launched = s.checkpoint();
+    s.hero(wyvern).cast(Ab::ARCTIC_BURN);
+    s.hero(wyvern).stop();
+    s.advance(600.ms());
+    // Control: the attack landed, in the flight.
+    s.observe(wyvern)
+        .has_effect(Ef::ARCTIC_BURN_FLIGHT)
+        .assert_true();
+    s.observe_damage_since(launched, foe)
+        .by_attack()
+        .assert_gt(0);
+    s.observe(foe)
+        .has_effect(Ef::ARCTIC_BURN_SLOW)
+        .assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: an attack from the flight burns no more once the flight is over"]
+fn arctic_burn_burns_with_an_attack_launched_in_it_that_lands_after_it() {
+    let (mut s, [wyvern, foe]) = wyvern_and_sven();
+    s.hero(wyvern).cast(Ab::ARCTIC_BURN).until_cast();
+    s.wait_until(8.s(), "the flight nears its end", |s| {
+        s.view(wyvern)
+            .effect_remaining(Ef::ARCTIC_BURN_FLIGHT)
+            .is_some_and(|left| left <= 350.ms())
+    });
+    s.hero(wyvern).attack(foe).until_launched();
+    s.observe(wyvern)
+        .has_effect(Ef::ARCTIC_BURN_FLIGHT)
+        .assert_true();
+    s.wait_effect_end(wyvern, Ef::ARCTIC_BURN_FLIGHT);
+    s.hero(wyvern).stop();
+    let ended = s.checkpoint();
+    s.advance(400.ms());
+    // Control: the attack landed, after the flight.
+    s.observe_damage_since(ended, foe).by_attack().assert_gt(0);
+    s.observe(foe)
+        .has_effect(Ef::ARCTIC_BURN_SLOW)
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: the burn of a nearly dead creep is cut to nothing"]
+fn arctic_burn_still_hurts_a_creep_with_little_health_left() {
+    let (mut s, [wyvern, sven]) = wyvern_and_sven();
+    s.hero(sven).at(arena_east(3000));
+    let creep = s.spawn_demo_melee_creep(wyvern, Team::Dire, arena_east(450));
+    s.hero(wyvern).cast(Ab::ARCTIC_BURN).until_cast();
+    s.hero(wyvern).attack(creep).until_hit();
+    s.hero(wyvern).stop();
+    s.wait_effect(creep, Ef::ARCTIC_BURN_SLOW);
+    s.set_unit_hp(creep, 30);
+    let low = s.checkpoint();
+    s.advance(1.5.s());
+    // Control: it still burns.
+    s.observe(creep)
+        .has_effect(Ef::ARCTIC_BURN_SLOW)
+        .assert_true();
+    s.observe_damage_since(low, creep)
+        .by_ability(Ab::ARCTIC_BURN)
+        .assert_gt(0);
 }

@@ -1,8 +1,10 @@
 //! Fatal Bonds (Q) and Shadow Word (W, incl. `unwired.txt` `tick_interval` audit) tests for Warlock.
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, TalentSlot};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+};
 
 use super::fx;
 
@@ -472,4 +474,39 @@ fn warlock_fatal_bonds_cast_twice_stacks_independently() {
     s.observe_damage_since(m2, sven)
         .by_ability(Ab::FATAL_BONDS)
         .assert_eq(96);
+}
+
+#[test]
+#[ignore = "pv3 RED: damage a barrier takes is not shared"]
+fn fatal_bonds_share_the_damage_a_barrier_takes_for_its_bearer() {
+    let (mut s, [warlock, shielded, bonded]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK)
+            .level(7)
+            .learn(Ab::FATAL_BONDS, 4),
+        Seat::dire(HeroId::AXE)
+            .east(400)
+            .item(ItemId::HEART)
+            .item("item_pipe"),
+        Seat::dire(HeroId::SVEN)
+            .offset(400, 300)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(warlock)
+        .cast_on(Ab::FATAL_BONDS, shielded)
+        .until_effect(bonded, Ef::FATAL_BONDS);
+    // Out of the Pipe's reach while it is used.
+    s.hero(bonded).at(arena_offset(400, 1900)).hold();
+    s.hero(shielded).use_item("item_pipe").until_cast();
+    s.hero(bonded).at(arena_offset(400, 300)).hold();
+    s.advance(100.ms());
+    let struck = s.checkpoint();
+    s.hit(warlock, shielded, 200, DamageKind::Magical);
+    s.advance(100.ms());
+    // Control: the barrier takes all of it.
+    s.observe_damage_since(struck, shielded).assert_eq(0);
+    s.observe_damage_since(struck, bonded)
+        .by_ability(Ab::FATAL_BONDS)
+        .assert_gt(0);
 }

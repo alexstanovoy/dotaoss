@@ -1,8 +1,9 @@
 //! Base stats, level growth, L15R HP talent, and Bitter Chill innate tests for Tusk.
 
 use super::*;
-use dotaoss_proto::fixed;
-use dotaoss_testkit::Interval;
+use dotaoss_proto::{EffectId as Ef, HeroId, ItemId, fixed};
+use dotaoss_scenarios::Build as _;
+use dotaoss_testkit::{DurationExt, Interval, Seat, SeatSpec, TestServer, arena_east};
 
 #[test]
 fn base_stats_l1_growth_and_l15_hp_talent() {
@@ -173,4 +174,34 @@ fn bitter_chill_aura_lingers_half_a_second_after_leaving_radius() {
     s.observe(foe)
         .has_effect(Ef::TUSK_BITTER_CHILL_SLOW)
         .assert_false();
+}
+
+/// A hero of the Radiant that does only what it is ordered to.
+fn quiet_rad(hero: HeroId) -> SeatSpec {
+    Seat::rad(hero).held().no_auto_attack()
+}
+
+/// A hero of the Dire that does only what it is ordered to.
+fn quiet_dire(hero: HeroId) -> SeatSpec {
+    Seat::dire(hero).held().no_auto_attack()
+}
+
+/// An image of Tusk chills the heroes about it as he does.
+#[test]
+#[ignore = "pv3 RED: an illusion of Tusk spreads Bitter Chill (live attack speed 168 to 81; dotaoss leaves it)"]
+fn bitter_chill_slows_the_attacks_of_a_hero_beside_an_illusion_of_tusk() {
+    let (mut s, [tusk, foe]) = TestServer::arena([
+        quiet_rad(HeroId::TUSK).level(25).item(ItemId::MANTA),
+        quiet_dire(HeroId::AXE).level(25).east(300),
+    ])
+    .build();
+    let images = s.spawn_manta_illusions(tusk);
+    for &image in &images {
+        s.unit(image).hold();
+    }
+    s.hero(tusk).at(arena_east(-1500)).hold();
+    s.advance(1.s());
+    s.observe(foe)
+        .has_effect(Ef::TUSK_BITTER_CHILL_SLOW)
+        .assert_true();
 }

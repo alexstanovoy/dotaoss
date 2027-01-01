@@ -222,3 +222,33 @@ fn tidehunter_gush_unit_target_bkb_midflight_deals_reduced_magic_damage() {
     s.observe(foe).has_effect(Ef::TIDEHUNTER_GUSH).assert_true();
     s.observe(foe).move_speed.assert_eq(fx(290));
 }
+
+#[test]
+#[ignore = "pv3 RED: the wave of Scepter Gush is a flat front instead of a circle of 260 units"]
+fn scepter_gush_strikes_as_the_edge_of_its_wave_arrives() {
+    let (mut s, [tidehunter, sven, axe]) = TestServer::arena([
+        Seat::rad(HeroId::TIDEHUNTER)
+            .level(18)
+            .learn(Ab::GUSH, 4)
+            .scepter(),
+        Seat::dire(HeroId::SVEN).east(600),
+        Seat::dire(HeroId::AXE).east(1400),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    let wave = s.checkpoint();
+    s.hero(tidehunter)
+        .cast_on(Ab::GUSH, arena_east(500))
+        .until_cast();
+    // 1500 a second: the middle of the wave is 450 units out, its edge 710.
+    s.advance(300.ms());
+    // Control: it is nowhere near the other.
+    s.observe_damage_since(wave, axe).total().assert_eq(0);
+    s.observe_damage_since(wave, sven)
+        .total()
+        .assert_in(Interval::data(
+            "280 through 27 % magic resistance",
+            203..=206,
+        ));
+}

@@ -4,7 +4,10 @@ use dotaoss_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, TalentSlot, Vec2,
 };
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, SeatSpec, TestServer, UnitHandle,
+    arena_east,
+};
 
 use super::fx;
 
@@ -247,4 +250,104 @@ fn undying_manta_illusion_inherits_flesh_golem_form() {
         "Undying Flesh Golem illusion must inherit Flesh Golem max HP (real={real_hp}, ill={})",
         s.unit_view(ill).max_hp
     );
+}
+
+/// Status Resistance shortens the bite and Decay but not the plague of the Flesh Golem.
+#[test]
+#[ignore = "pv3 RED: Status Resistance does not shorten the plague of Flesh Golem (live 3 s at 50%; dotaoss 1.5 s)"]
+fn flesh_golem_plague_lasts_its_whole_time_under_status_resistance() {
+    let (mut s, [und, foe]) = TestServer::arena([
+        Seat::rad(HeroId::UNDYING)
+            .level(18)
+            .learn(Ab::FLESH_GOLEM, 3)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .east(130)
+            .level(18)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.set_status_resist(foe, 5_000, 30.s());
+    s.hero(und).cast(Ab::FLESH_GOLEM).until_cast();
+    s.hero(und).attack(foe).until_hit_on(foe);
+    s.hero(und).stop();
+    s.advance(2.s());
+    s.observe(foe)
+        .has_effect(Ef::FLESH_GOLEM_PLAGUE)
+        .assert_true();
+}
+
+/// A hero of the Radiant that does only what it is ordered to.
+fn rad(hero: HeroId) -> SeatSpec {
+    Seat::rad(hero).held().no_auto_attack()
+}
+
+/// A hero of the Dire that does only what it is ordered to.
+fn dire(hero: HeroId) -> SeatSpec {
+    Seat::dire(hero).held().no_auto_attack()
+}
+
+/// Roshan's flesh raises no zombie.
+#[test]
+#[ignore = "pv3 RED: an attack of the Flesh Golem on Roshan raises no zombie (dotaoss 1)"]
+fn flesh_golem_raises_no_zombie_from_roshan() {
+    let (mut s, [und, _foe]) = TestServer::arena([
+        rad(HeroId::UNDYING)
+            .level(18)
+            .skills(&[(Ab::FLESH_GOLEM, 3), (Ab::TOMBSTONE, 4)])
+            .items([ItemId::HEART; 4]),
+        dire(HeroId::AXE).east(1500),
+    ])
+    .build();
+    let (roshan, _) = s.find_roshan_in_pit(und);
+    s.hero(und).cast(Ab::FLESH_GOLEM).until_cast();
+    s.hero(und).attack(roshan).until_hit_on(roshan);
+    s.advance(100.ms());
+    s.observe(roshan)
+        .has_effect(Ef::FLESH_GOLEM_PLAGUE)
+        .assert_true();
+    assert_eq!(s.summons_of(und).len(), 0);
+}
+
+/// Undying against a Lone Druid whose Spirit Bear stands `dx` east of him.
+fn against_a_spirit_bear(
+    undying: dotaoss_testkit::SeatSpec,
+    dx: i32,
+) -> (TestServer, [SeatHandle; 2], UnitHandle) {
+    let (mut s, [undying, druid]) = TestServer::arena([
+        undying,
+        Seat::dire(HeroId::LONE_DRUID)
+            .level(7)
+            .east(1100)
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(dx)).hold();
+    s.advance(100.ms());
+    (s, [undying, druid], bear)
+}
+
+#[test]
+fn flesh_golem_raises_a_zombie_beside_a_spirit_bear() {
+    let (mut s, [und, _druid], bear) = against_a_spirit_bear(
+        Seat::rad(HeroId::UNDYING)
+            .level(18)
+            .skills(&[(Ab::FLESH_GOLEM, 3), (Ab::TOMBSTONE, 4)])
+            .held()
+            .no_auto_attack(),
+        130,
+    );
+    s.hero(und)
+        .at(ARENA_WEST)
+        .cast(Ab::FLESH_GOLEM)
+        .until_cast();
+    s.hero(und).attack(bear).until_hit_on(bear);
+    s.hero(und).stop();
+    s.advance(100.ms());
+    assert_eq!(s.summons_of(und).len(), 1);
 }

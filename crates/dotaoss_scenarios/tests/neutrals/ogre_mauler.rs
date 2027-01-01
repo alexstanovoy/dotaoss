@@ -2,7 +2,7 @@
 //! (`npc_dota_neutral_ogre_mauler`) and Ogre Smash! (`ogre_bruiser_ogre_smash`).
 
 use dotaoss_core::{NeutralAbility, NeutralKind};
-use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, Team};
+use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, ItemId, Team};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
@@ -220,4 +220,29 @@ fn ogre_mauler_doom_devour_smash_uses_1_4s_player_cast_point() {
     s.observe_damage_since(m, near_foe)
         .by_ability(NeutralAbility::OgreSmash.id())
         .assert_in(Interval::data("Doom Ogre Smash lands by +1.8s", 220..=240));
+}
+
+#[test]
+#[ignore = "pv3 RED: the smash asks for the centre of whom it strikes"]
+fn ogre_smash_strikes_a_hero_whose_edge_it_reaches() {
+    let (mut s, [lion, near, far]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(20).offset(-500, 500),
+        Seat::dire(HeroId::SVEN).east(250).items([ItemId::HEART; 2]),
+        Seat::dire(HeroId::SVEN).east(415).items([ItemId::HEART; 2]),
+    ])
+    .passive()
+    .build();
+    let mauler = s.dominate_neutral(lion, NeutralKind::OgreMauler, arena_east(0));
+    s.unit(mauler).at(arena_east(0)).hold();
+    s.hero(near).at(arena_east(250)).hold();
+    s.hero(far).at(arena_east(415)).hold();
+    s.advance(200.ms());
+    let ordered = s.checkpoint();
+    s.unit(mauler)
+        .cast_on(NeutralAbility::OgreSmash.id(), arena_east(300))
+        .until_cast();
+    s.advance(200.ms());
+    s.observe_damage_since(ordered, near).assert_gt(0);
+    // It strikes 200 around a spot 200 ahead: his centre is 15 past that, his edge is not.
+    s.observe_damage_since(ordered, far).assert_gt(0);
 }

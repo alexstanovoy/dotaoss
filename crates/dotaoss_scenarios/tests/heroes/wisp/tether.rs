@@ -4,9 +4,12 @@
 //! transfer at full Io pools, beam slow & outside-beam boundary, Shard +120 DPS & 50% damage-to-heal
 //! incl. BKB, 1.0s break lockout CD, active Tether CD, and L25R 50% ally-attack instant attack.
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId};
+use dotaoss_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, Fixed, HeroId, ItemId};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+    arena_offset, offset,
+};
 
 use super::fx;
 
@@ -535,4 +538,134 @@ fn wisp_l25r_tether_attack_travels_as_ranged_projectile_not_instant() {
             "control: 0.95s after Sven hits, Io projectile has landed",
             220..=285,
         ));
+}
+
+fn tethered_io(io: Seat, ally: Seat, foe: Seat) -> (TestServer, [SeatHandle; 3]) {
+    let (mut s, [io, ally, foe]) =
+        TestServer::arena([io.level(20).learn(Ab::WISP_TETHER, 4), ally, foe])
+            .passive()
+            .build();
+    s.advance(200.ms());
+    s.hero(io).cast_on(Ab::WISP_TETHER, ally).until_cast();
+    s.advance(200.ms());
+    (s, [io, ally, foe])
+}
+
+/// The mana a Soul Ring gives Io is mana he restores: 115% of its 170 goes down the Tether.
+#[test]
+#[ignore = "pv3 RED: the mana of a Soul Ring does not go down the Tether"]
+fn tether_passes_on_the_mana_of_a_soul_ring() {
+    let (mut s, [io, ally, _foe]) = tethered_io(
+        Seat::rad(HeroId::WISP)
+            .item("item_soul_ring")
+            .no_auto_attack(),
+        Seat::rad(HeroId::SVEN).east(300).level(20).no_auto_attack(),
+        Seat::dire(HeroId::LION).east(1500).no_auto_attack(),
+    );
+    s.set_mana(io, 300);
+    s.set_mana(ally, 100);
+    s.hero(io).use_item("item_soul_ring");
+    s.advance(200.ms());
+    s.observe(ally).mana.assert_in(Interval::data(
+        "100 + 115% of 170, and a fifth of a second of both heroes' regeneration",
+        294..=299,
+    ));
+}
+
+/// Io takes on the speed of his ally, and a slow on himself still slows him.
+#[test]
+#[ignore = "pv3 RED: a slow on Io does nothing while he is tethered"]
+fn a_slow_on_a_tethered_io_slows_him() {
+    let (mut s, [io, ally, foe]) = tethered_io(
+        Seat::rad(HeroId::WISP).no_auto_attack(),
+        Seat::rad(HeroId::SVEN)
+            .at(arena_offset(0, 300))
+            .level(20)
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(400)
+            .item("item_diffusal_blade")
+            .no_auto_attack(),
+    );
+    s.observe(io).move_speed.assert_eq(fx(364));
+    s.hero(foe).use_item_on("item_diffusal_blade", io);
+    s.advance(200.ms());
+    s.observe(ally).move_speed.assert_eq(fx(364));
+    s.observe(io).move_speed.assert_lt(fx(200));
+}
+
+/// Lone Druid's Spirit Bear, called and standing beside its master.
+fn call_bear(s: &mut TestServer, druid: SeatHandle) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    s.advance(200.ms());
+    s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0)
+}
+
+/// Io of level 25, whose talent has him strike whom the ally at the other end of his Tether does.
+fn striking_io() -> Seat {
+    Seat::rad(HeroId::WISP)
+        .level(25)
+        .learn(Ab::WISP_TETHER, 4)
+        .talent("special_bonus_unique_wisp_4")
+        .no_auto_attack()
+}
+
+/// The blow of a tethered Spirit Bear has Io strike along, as a hero's does.
+#[test]
+#[ignore = "pv3 RED: Io does not strike along with a tethered Spirit Bear"]
+fn io_strikes_along_with_a_tethered_spirit_bear() {
+    let (mut s, [io, druid, axe]) = TestServer::arena([
+        striking_io(),
+        Seat::rad(HeroId::LONE_DRUID)
+            .at(arena_offset(0, 600))
+            .level(20)
+            .no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .east(500)
+            .level(25)
+            .item("item_heart")
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    let bear = call_bear(&mut s, druid);
+    s.unit(bear).at(arena_east(370));
+    s.advance(200.ms());
+    s.hero(io).cast_on(Ab::WISP_TETHER, bear);
+    s.advance(300.ms());
+    s.unit(bear).attack(axe);
+    s.advance(3.s());
+    s.observe_damage(axe)
+        .by_ability(Ab::WISP_TETHER)
+        .assert_gt(0);
+}
+
+/// An Io who cannot act cannot attack either, whomever his ally strikes.
+#[test]
+#[ignore = "pv3 RED: a stunned Io strikes along with his tethered ally"]
+fn a_stunned_io_does_not_strike_along_with_his_ally() {
+    let (mut s, [io, sven, axe]) = TestServer::arena([
+        striking_io(),
+        Seat::rad(HeroId::SVEN).east(370).level(20).no_auto_attack(),
+        Seat::dire(HeroId::AXE)
+            .east(500)
+            .level(25)
+            .item("item_heart")
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(io).cast_on(Ab::WISP_TETHER, sven);
+    s.advance(300.ms());
+    s.hero(axe).control(io, ControlKind::Stun, 3.s());
+    s.advance(100.ms());
+    s.hero(sven).attack(axe).until_hit_on(axe);
+    s.hero(sven).hold();
+    s.advance(1.s());
+    s.observe(io).stunned.assert_true();
+    s.observe_damage(axe)
+        .by_ability(Ab::WISP_TETHER)
+        .assert_eq(0);
 }

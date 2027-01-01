@@ -403,3 +403,30 @@ fn battle_fury_cleaves_a_siege_creep_for_half() {
     // A melee creep's 2 armor leave it 0.89 of the share the siege creep, with none, is due.
     s.observe_damage_since(mark, siege).assert_lt(60);
 }
+
+/// Both widths of Battle Fury's cleave are marked as ones an AoE bonus widens: 360 at the far end,
+/// 420 with a Gleipnir, whichever of the two was bought first.
+#[test]
+#[ignore = "pv3 RED: Battle Fury keeps the cleave widths it had as it was picked up"]
+fn battle_fury_cleaves_wider_with_a_gleipnir_picked_up_later() {
+    let (mut s, [pudge, front, wide]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE).item("item_bfury").no_auto_attack(),
+        Seat::dire(HeroId::LINA).east(120).no_auto_attack(),
+        Seat::dire(HeroId::LINA)
+            .at(arena_offset(300, 280))
+            .no_auto_attack(),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(pudge).attack(front).until_hit_on(front);
+    s.hero(pudge).hold();
+    s.advance(100.ms());
+    s.observe_damage(wide).by_item("item_bfury").assert_eq(0);
+    s.hero(pudge).item("item_gungir");
+    s.hero(pudge).attack(front).until_hit_on(front);
+    s.hero(pudge).hold();
+    s.advance(100.ms());
+    s.observe_damage(wide).by_item("item_bfury").assert_gt(0);
+}

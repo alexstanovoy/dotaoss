@@ -1,9 +1,9 @@
 //! Walrus PUNCH! (R) rank sweep, crit formula, talents, autocast, True Strike, BKB, ethereal, cleave, and dispels.
 
 use super::*;
-use dotaoss_proto::fixed;
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, fixed};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::Interval;
+use dotaoss_testkit::{DurationExt, Interval, Seat, SeatSpec, TestServer};
 
 #[test]
 fn walrus_punch_rank_sweep_crit_formula_mana_cooldown_and_no_removed_slow() {
@@ -338,4 +338,90 @@ fn dotaoss_bug_walrus_punch_spends_mana_after_the_attack_windup() {
     let _ = s.hero(tusk).cast_on(Ab::WALRUS_PUNCH, axe);
     s.advance(100.ms());
     s.observe(tusk).mana.assert_eq(200);
+}
+
+/// A hero of the Radiant that does only what it is ordered to.
+fn quiet_rad(hero: HeroId) -> SeatSpec {
+    Seat::rad(hero).held().no_auto_attack()
+}
+
+/// A hero of the Dire that does only what it is ordered to.
+fn quiet_dire(hero: HeroId) -> SeatSpec {
+    Seat::dire(hero).held().no_auto_attack()
+}
+
+/// Status Resistance shortens no flight: a punched hero falls after the whole second.
+#[test]
+#[ignore = "pv3 RED: Status Resistance does not shorten the flight of Walrus PUNCH! (live 1 s at 50%; dotaoss 0.5 s)"]
+fn walrus_punch_keeps_a_status_resistant_hero_in_the_air_for_a_second() {
+    let (mut s, [tusk, foe]) = TestServer::arena([
+        quiet_rad(HeroId::TUSK).level(18).learn(Ab::WALRUS_PUNCH, 3),
+        quiet_dire(HeroId::PUDGE)
+            .level(18)
+            .east(120)
+            .item(ItemId::HEART),
+    ])
+    .build();
+    s.set_status_resist(foe, 5_000, 30.s());
+    s.hero(tusk)
+        .cast_on(Ab::WALRUS_PUNCH, foe)
+        .until_effect(foe, Ef::TUSK_WALRUS_PUNCH_AIR);
+    s.advance(800.ms());
+    s.observe(foe)
+        .has_effect(Ef::TUSK_WALRUS_PUNCH_AIR)
+        .assert_true();
+    s.observe(foe).stunned.assert_true();
+}
+
+/// How many of the procs in `outcomes` came within `span` attacks of the one before.
+fn procs_soon_after_another(outcomes: &[bool], span: usize) -> usize {
+    let at: Vec<usize> = (0..outcomes.len()).filter(|&i| outcomes[i]).collect();
+    at.windows(2)
+        .filter(|pair| pair[1] - pair[0] <= span)
+        .count()
+}
+
+/// The 12% punch grows likelier with every attack that did not carry it, so it seldom comes twice
+/// within three attacks: 12% of the time, and not 32% as with an even roll.
+#[test]
+#[ignore = "pv3 RED: the 12% punch is pseudo-random (live 12 in 100 within three attacks of another; dotaoss rolls evenly)"]
+fn walrus_punch_talent_rolls_with_the_pseudo_random_distribution() {
+    let (mut s, [tusk, foe]) = TestServer::arena([
+        quiet_rad(HeroId::TUSK)
+            .level(25)
+            .learn(Ab::WALRUS_PUNCH, 3)
+            .talent("special_bonus_unique_tusk_4")
+            .items(["item_moon_shard"; 5]),
+        quiet_dire(HeroId::PUDGE)
+            .level(30)
+            .east(120)
+            .items([ItemId::HEART; 6]),
+    ])
+    .build();
+    let punched: Vec<bool> = s
+        .sample_hero_swings(tusk, foe, 900)
+        .iter()
+        .map(|swing| swing.critical)
+        .collect();
+    let procs = punched.iter().filter(|&&punch| punch).count();
+    Interval::data("12% of 900", 80..=136).assert_contains(procs, "punches");
+    Interval::data("12% of 108 with room for chance", 0..=procs * 22 / 100)
+        .assert_contains(procs_soon_after_another(&punched, 3), "soon after another");
+}
+
+#[test]
+fn walrus_punch_lifts_roshan() {
+    let (mut s, [tusk, _foe]) = TestServer::arena([
+        quiet_rad(HeroId::TUSK)
+            .level(18)
+            .learn(Ab::WALRUS_PUNCH, 3)
+            .items([ItemId::HEART; 4]),
+        quiet_dire(HeroId::AXE).east(1500),
+    ])
+    .build();
+    let (roshan, _) = s.find_roshan_in_pit(tusk);
+    s.hero(tusk)
+        .cast_on(Ab::WALRUS_PUNCH, roshan)
+        .until_effect(roshan, Ef::TUSK_WALRUS_PUNCH_AIR);
+    s.observe(roshan).stunned.assert_true();
 }

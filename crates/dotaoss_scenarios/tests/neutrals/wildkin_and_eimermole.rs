@@ -3,10 +3,10 @@
 //! Linken's, Lotus Orb, and client-view tooltips.
 
 use dotaoss_core::{Laying, NeutralAbility, NeutralKind, effect_stat};
-use dotaoss_proto::DemoUnit;
+use dotaoss_proto::{DemoUnit, HeroId, ItemId, Team};
 use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
-use dotaoss_testkit::{Interval, offset};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, dist_units, offset};
 
 const WILDKIN_TOUGHNESS_AURA: Ef = Ef(39);
 const EIMERMOLE_MINERS: Ef = Ef(128);
@@ -388,4 +388,81 @@ mod dotaoss_only {
             "expected modifier_enraged_wildkin_hurricane on target during push, got {keys:?}"
         );
     }
+}
+
+#[test]
+#[ignore = "pv3 RED: the push breaks a town portal"]
+fn hurricane_pushes_a_hero_without_breaking_his_town_portal() {
+    let (mut s, [lion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(7),
+        Seat::dire(HeroId::SVEN)
+            .east(400)
+            .item(ItemId::HEART)
+            .item("item_tpscroll"),
+    ])
+    .passive()
+    .build();
+    let ripper = s.dominate_neutral(lion, NeutralKind::EnragedWildkin, arena_east(80));
+    s.hero(foe).refresh_hero(true, true);
+    let home = s.fountain_stand_pos(Team::Dire);
+    s.hero(foe).use_item_on("item_tpscroll", home);
+    s.advance(700.ms());
+    assert!(s.view(foe).is_channeling());
+    let stood = s.view(foe).pos;
+    s.unit(ripper)
+        .cast_on(NeutralAbility::Hurricane.id(), foe)
+        .until_cast();
+    s.advance(700.ms());
+    // Control: he was pushed.
+    assert!(dist_units(stood, s.view(foe).pos) > 300);
+    assert!(s.view(foe).is_channeling(), "he still reads the scroll");
+}
+
+#[test]
+#[ignore = "pv3 RED: the slam asks for the centre of whom it strikes"]
+fn miners_slam_strikes_a_hero_whose_edge_it_reaches() {
+    let (mut s, [lion, near, far]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(20).offset(-500, 500),
+        Seat::dire(HeroId::SVEN).east(300).items([ItemId::HEART; 2]),
+        Seat::dire(HeroId::SVEN).east(612).items([ItemId::HEART; 2]),
+    ])
+    .passive()
+    .build();
+    let foreman = s.dominate_neutral(lion, NeutralKind::EimermoleForeman, arena_east(0));
+    s.unit(foreman).at(arena_east(0)).hold();
+    s.hero(near).at(arena_east(300)).hold();
+    s.hero(far).at(arena_east(612)).hold();
+    s.advance(200.ms());
+    let ordered = s.checkpoint();
+    s.unit(foreman)
+        .cast_on(NeutralAbility::MinersSlam.id(), arena_east(300))
+        .until_cast();
+    s.advance(1.5.s());
+    s.observe_damage_since(ordered, near).assert_gt(0);
+    // It strikes 300 around a spot 300 ahead: his centre is 12 past that, his edge is not.
+    s.observe_damage_since(ordered, far).assert_gt(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: the push moves a debuff immune hero"]
+fn hurricane_does_not_move_a_hero_under_black_king_bar() {
+    let (mut s, [lion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(20).offset(-500, 500),
+        Seat::dire(HeroId::SVEN)
+            .level(20)
+            .east(450)
+            .item(ItemId::HEART)
+            .item("item_black_king_bar"),
+    ])
+    .passive()
+    .build();
+    let ripper = s.dominate_neutral(lion, NeutralKind::EnragedWildkin, arena_east(120));
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+    let stood = s.view(foe).pos;
+    s.unit(ripper)
+        .cast_on(NeutralAbility::Hurricane.id(), foe)
+        .until_cast();
+    s.advance(1.0.s());
+    assert!(dist_units(stood, s.view(foe).pos) < 50);
 }

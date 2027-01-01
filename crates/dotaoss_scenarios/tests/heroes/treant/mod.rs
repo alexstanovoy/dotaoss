@@ -5,9 +5,10 @@
 mod dotaoss_only;
 
 use dotaoss_core::NeutralKind;
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId};
 use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
-use dotaoss_testkit::{Interval, arena_offset, fixed};
+use dotaoss_testkit::{DurationExt, Interval, Seat, SeatSpec, TestServer, arena_offset, fixed};
 
 fn me() -> Seat {
     Seat::rad(Hero::TREANT)
@@ -1340,4 +1341,36 @@ fn treant_leech_seed_pulses_continue_after_basic_dispel_removes_root() {
         "Leech Seed pulses continue after basic dispel removes root (~170 HP)",
         140..=190,
     ));
+}
+
+/// A hero of the Radiant that does only what it is ordered to.
+fn rad(hero: HeroId) -> SeatSpec {
+    Seat::rad(hero).held().no_auto_attack()
+}
+
+/// A hero of the Dire that does only what it is ordered to.
+fn dire(hero: HeroId) -> SeatSpec {
+    Seat::dire(hero).held().no_auto_attack()
+}
+
+/// Overgrowth roots what Treant's side sees: an invisible hero in its reach goes free.
+#[test]
+#[ignore = "pv3 RED: Overgrowth does not root an unseen invisible hero (dotaoss does)"]
+fn overgrowth_passes_an_unseen_invisible_hero_by() {
+    let (mut s, [treant, seen, unseen]) = TestServer::arena([
+        rad(HeroId::TREANT).level(18).learn(Ab::OVERGROWTH, 3),
+        dire(HeroId::AXE).level(7).east(400),
+        dire(HeroId::BOUNTY_HUNTER)
+            .level(7)
+            .at(arena_offset(0, 400))
+            .learn(Ab::SHADOW_WALK, 4),
+    ])
+    .build();
+    s.hero(unseen).cast(Ab::SHADOW_WALK).until_cast();
+    s.advance(1.5.s());
+    s.observe(unseen).invisible.assert_true();
+    s.hero(treant).cast(Ab::OVERGROWTH).until_cast();
+    s.advance(100.ms());
+    s.observe(seen).has_effect(Ef::OVERGROWTH).assert_true();
+    s.observe(unseen).has_effect(Ef::OVERGROWTH).assert_false();
 }

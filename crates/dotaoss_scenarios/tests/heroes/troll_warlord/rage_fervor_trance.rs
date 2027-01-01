@@ -4,10 +4,13 @@ use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{
-    AbilityId as Ab, ControlKind, DamageKind as Dk, EffectId as Ef, Fixed, HeroId, ItemId,
-    TalentSlot,
+    AbilityId as Ab, ControlKind, DamageKind as Dk, EffectId as Ef, EventKind, Fixed, HeroId,
+    Inflictor, ItemId, TalentSlot, Vec2,
 };
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_offset};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, SeatSpec, TestServer, UnitHandle,
+    arena_east, arena_offset,
+};
 
 use super::{fx, me};
 
@@ -604,4 +607,201 @@ fn fervor_does_not_stack_on_blinded_missed_attacks() {
         "Positive control: 2nd landed hit adds 1 Fervor stack (+1.0 armor -> 10.74)",
         Fixed::from_ratio(1070, 100)..=Fixed::from_ratio(1078, 100),
     ));
+}
+
+/// Troll Warlord with Fervor and the Shard swings at a hero east of him for ten seconds: how many
+/// attacks strike that hero, and how many each of two others.
+fn axes_thrown_beside(others: [SeatSpec; 2]) -> [usize; 3] {
+    let [first, second] = others;
+    let (mut s, [troll, main, first, second]) = TestServer::arena([
+        rad(HeroId::TROLL_WARLORD)
+            .level(25)
+            .learn(Ab::FERVOR, 4)
+            .shard()
+            .items(["item_moon_shard"; 3]),
+        sturdy(HeroId::PUDGE).east(300),
+        first,
+        second,
+    ])
+    .build();
+    let mark = s.checkpoint();
+    s.hero(troll).attack(main);
+    s.advance(10.s());
+    [main, first, second].map(|seat| {
+        let id = s.entity_of(troll, seat).expect("a seen hero");
+        let log = s.events_for(troll).since(mark);
+        let struck = |kind: &EventKind| matches!(*kind, EventKind::Damaged { target, inflictor: None, .. } if target == id);
+        log.all().filter(|event| struck(&event.kind)).count()
+    })
+}
+
+fn sturdy(hero: HeroId) -> SeatSpec {
+    dire(hero).level(30).items([ItemId::HEART; 6])
+}
+
+/// A hero of the Radiant that does only what it is ordered to.
+fn rad(hero: HeroId) -> SeatSpec {
+    Seat::rad(hero).held().no_auto_attack()
+}
+
+/// A hero of the Dire that does only what it is ordered to.
+fn dire(hero: HeroId) -> SeatSpec {
+    Seat::dire(hero).held().no_auto_attack()
+}
+
+/// The additional attack goes for the closest other enemy, whoever came into the world first.
+#[test]
+#[ignore = "pv3 RED: the Shard of Fervor strikes the closest other enemy (dotaoss: the first that came into the world)"]
+fn fervor_shard_axe_goes_for_the_closest_other_enemy() {
+    let [main, far, near] = axes_thrown_beside([
+        sturdy(HeroId::LINA).at(arena_offset(400, -300)),
+        sturdy(HeroId::LION).at(arena_offset(200, 150)),
+    ]);
+    assert!(main > 20, "Troll swings: {main}");
+    assert_eq!((far, near > 0), (0, true), "far {far}, near {near}");
+}
+
+/// With nobody else in reach there is no additional attack.
+#[test]
+#[ignore = "pv3 RED: the Shard of Fervor throws nothing at a lone target (live 0 of 61 swings; dotaoss half as many again)"]
+fn fervor_shard_throws_no_second_axe_at_a_lone_target() {
+    let away = |hero, dx| sturdy(hero).east(dx);
+    let [alone, ..] = axes_thrown_beside([away(HeroId::LINA, 1500), away(HeroId::LION, 1600)]);
+    let [beside, _, near] = axes_thrown_beside([
+        away(HeroId::LINA, 1500),
+        sturdy(HeroId::LION).at(arena_offset(200, 150)),
+    ]);
+    assert!(near > 10, "the other is struck {near} times");
+    Interval::data("the swings of ten seconds", beside - 2..=beside + 2)
+        .assert_contains(alone, "blows at a lone target");
+}
+
+/// How many of the procs in `outcomes` came within `span` attacks of the one before.
+fn procs_soon_after_another(outcomes: &[bool], span: usize) -> usize {
+    let at: Vec<usize> = (0..outcomes.len()).filter(|&i| outcomes[i]).collect();
+    at.windows(2)
+        .filter(|pair| pair[1] - pair[0] <= span)
+        .count()
+}
+
+/// Maim grows likelier with every attack without it, so it seldom follows on the very next one: 6%
+/// of the time, and not 20% as with an even roll.
+#[test]
+#[ignore = "pv3 RED: Maim is pseudo-random (live 6 in 100 right after another; dotaoss rolls evenly)"]
+fn berserkers_rage_maim_rolls_with_the_pseudo_random_distribution() {
+    let (mut s, [troll, foe]) = TestServer::arena([
+        rad(HeroId::TROLL_WARLORD)
+            .level(25)
+            .learn(Ab::BERSERKERS_RAGE, 4)
+            .items(["item_moon_shard"; 3]),
+        dire(HeroId::PUDGE)
+            .level(30)
+            .east(300)
+            .items([ItemId::HEART; 6]),
+    ])
+    .build();
+    let rage = Inflictor::Ability(Ab::BERSERKERS_RAGE);
+    let maimed: Vec<bool> = s
+        .sample_hero_swings(troll, foe, 600)
+        .iter()
+        .map(|swing| swing.procs.iter().any(|&(by, _)| by == rage))
+        .collect();
+    let procs = maimed.iter().filter(|&&maim| maim).count();
+    Interval::data("20% of 600", 90..=150).assert_contains(procs, "maims");
+    Interval::data("6% of 120 with room for chance", 0..=procs * 12 / 100)
+        .assert_contains(procs_soon_after_another(&maimed, 1), "right after another");
+}
+
+/// Ensnare is rolled as Maim is: it seldom follows on the attack right after another.
+#[test]
+#[ignore = "pv3 RED: Ensnare is pseudo-random (live 7 in 100 right after another; dotaoss rolls evenly)"]
+fn berserkers_rage_ensnare_rolls_with_the_pseudo_random_distribution() {
+    let (mut s, [troll, foe]) = TestServer::arena([
+        rad(HeroId::TROLL_WARLORD)
+            .level(25)
+            .learn(Ab::BERSERKERS_RAGE, 1)
+            .items(["item_moon_shard"; 2]),
+        dire(HeroId::PUDGE)
+            .level(30)
+            .east(120)
+            .items([ItemId::HEART; 6]),
+    ])
+    .build();
+    s.hero(troll).cast(Ab::SWITCH_STANCE);
+    s.advance(300.ms());
+    let mut ensnared = Vec::new();
+    for _ in 0..600 {
+        s.hero(foe).refresh_hero(true, true).dispel(true, false);
+        s.hero(troll).attack(foe).until_hit_on(foe);
+        ensnared.push(s.view(foe).has_effect(Ef::BERSERKERS_RAGE_ENSNARE));
+    }
+    let procs = ensnared.iter().filter(|&&caught| caught).count();
+    Interval::data("20% of 600", 90..=150).assert_contains(procs, "ensnares");
+    Interval::data("6% of 120 with room for chance", 0..=procs * 12 / 100).assert_contains(
+        procs_soon_after_another(&ensnared, 1),
+        "right after another",
+    );
+}
+
+/// Summons the Spirit Bear of `druid` and stands it at `at`.
+fn spirit_bear(s: &mut TestServer, druid: SeatHandle, at: Vec2) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(at).hold();
+    bear
+}
+
+/// Battle Trance goes for the closest hero, and a Spirit Bear counts as one.
+#[test]
+#[ignore = "pv3 RED: Battle Trance takes a Spirit Bear for a hero (dotaoss passes it by)"]
+fn battle_trance_attacks_a_spirit_bear_nearer_than_a_hero() {
+    let (mut s, [troll, druid]) = TestServer::arena([
+        rad(HeroId::TROLL_WARLORD)
+            .level(18)
+            .learn(Ab::BATTLE_TRANCE, 3),
+        dire(HeroId::LONE_DRUID)
+            .level(7)
+            .east(800)
+            .item(ItemId::HEART),
+    ])
+    .build();
+    let bear = spirit_bear(&mut s, druid, arena_offset(0, 300));
+    s.hero(druid).at(arena_east(800)).hold();
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(troll).cast(Ab::BATTLE_TRANCE).until_cast();
+    s.advance(1.s());
+    s.observe_damage_since(mark, bear).total().assert_gt(0);
+}
+
+/// An image of Troll Warlord gains Fervor by its own blows, as he does by his.
+#[test]
+#[ignore = "pv3 RED: an illusion of Troll gains Fervor by its blows (live 8 stacks in 5 s; dotaoss none)"]
+fn fervor_gathers_on_an_illusion_that_keeps_to_one_target() {
+    let blows = |fervor: u8| {
+        let (mut s, [troll, foe]) = TestServer::arena([
+            rad(HeroId::TROLL_WARLORD)
+                .level(25)
+                .learn(Ab::FERVOR, fervor)
+                .item(ItemId::MANTA),
+            sturdy(HeroId::PUDGE).east(300),
+        ])
+        .build();
+        let images = s.spawn_manta_illusions(troll);
+        s.advance(300.ms());
+        s.hero(troll).at(arena_east(-1500)).hold();
+        for &image in &images {
+            s.unit(image).attack(foe);
+        }
+        let mark = s.checkpoint();
+        s.advance(6.s());
+        let log = s.events_for(foe).since(mark);
+        log.damaged(foe).count()
+    };
+    let (without, with) = (blows(0), blows(4));
+    assert!(without > 8, "the images swing: {without}");
+    assert!(
+        with * 10 >= without * 13,
+        "{without} blows without Fervor, {with} with"
+    );
 }

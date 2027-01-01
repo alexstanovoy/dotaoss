@@ -8,8 +8,10 @@ use dotaoss_proto::{
 };
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+    arena_offset,
 };
+use std::time::Duration;
 
 /// Bloodstone (`item_bloodstone`, 4700g = Veil of Discord 1700 + Soul Booster 3000, 0 recipe):
 /// +625 HP, +450 mana, +15 INT (+180 mana -> +630 total mana, +15 dmg on INT hero),
@@ -331,5 +333,45 @@ fn bloodstone_heals_from_physical_spell_creep_20pct_and_survives_basic_dispel() 
     (s.observe(lina).hp - lina_hp0).assert_in(Interval::data(
         "Passive 20%*20%=4% spell lifesteal on creep Dragon Slave (~13.8 + regen)",
         12..=18,
+    ));
+}
+
+/// Lone Druid's Spirit Bear, called and standing beside its master.
+fn call_bear(s: &mut TestServer, druid: SeatHandle) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    s.advance(200.ms());
+    s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0)
+}
+
+/// Spell lifesteal counts a creep-hero as a hero, as attack lifesteal does.
+#[test]
+#[ignore = "pv3 RED: spell lifesteal off a Spirit Bear heals at the rate of a creep"]
+fn bloodstone_heals_in_full_off_a_spirit_bear() {
+    let (mut s, [zeus, druid]) = TestServer::arena([
+        Seat::rad(HeroId::ZEUS)
+            .level(20)
+            .learn(Ab::LIGHTNING_BOLT, 4)
+            .item("item_bloodstone")
+            .no_auto_attack(),
+        Seat::dire(HeroId::LONE_DRUID)
+            .east(500)
+            .level(20)
+            .no_auto_attack(),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+    let bear = call_bear(&mut s, druid);
+    s.set_hp(zeus, 600);
+    s.hero(zeus)
+        .cast_on(Ab::LIGHTNING_BOLT, bear)
+        .until_damage_on(bear);
+    s.advance(Duration::from_millis(100));
+    let dealt = s.observe_damage(bear).total().value();
+    assert!(dealt > 0, "the bolt strikes the bear");
+    s.observe(zeus).hp.assert_in(Interval::data(
+        "20% of what the bolt and Static Field dealt, and under a second of regeneration",
+        600 + dealt / 5..=600 + dealt / 5 + 9,
     ));
 }

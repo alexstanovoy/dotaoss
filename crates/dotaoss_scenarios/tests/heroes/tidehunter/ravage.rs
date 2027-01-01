@@ -194,3 +194,33 @@ fn tidehunter_ravage_wave_starts_250_units_out() {
         "600u target first hit at tick 15 for 250u starting ring (235u -> 16, 265u -> 14)"
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: Ravage makes a debuff-immune enemy wait for a fall he does not take"]
+fn ravage_strikes_a_debuff_immune_enemy_as_it_reaches_him() {
+    let (mut s, [tidehunter, pudge, axe]) = TestServer::arena([
+        Seat::rad(HeroId::TIDEHUNTER).level(18).learn(Ab::RAVAGE, 1),
+        Seat::dire(HeroId::PUDGE)
+            .east(400)
+            .items(["item_black_king_bar", "item_heart"]),
+        Seat::dire(HeroId::AXE).offset(0, 400).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(pudge).use_item("item_black_king_bar").until_cast();
+    let wave = s.checkpoint();
+    s.hero(tidehunter).cast(Ab::RAVAGE).until_cast();
+    // The ring sets out 250 units wide at 725 a second, and throws for half a second.
+    s.advance(400.ms());
+    // Controls: whom it lifts is stunned and not struck yet.
+    s.observe(axe).stunned.assert_true();
+    s.observe_damage_since(wave, axe).total().assert_eq(0);
+    s.observe(pudge).stunned.assert_false();
+    s.observe_damage_since(wave, pudge)
+        .total()
+        .assert_in(Interval::data(
+            "40 % of 275 through 27 % magic resistance",
+            78..=83,
+        ));
+}

@@ -1,7 +1,7 @@
 //! Tidehunter Kraken Shell (W) passive/active damage block, undispellable active buff,
 //! Break disable, and BKB Break suppression scenarios (build 7029).
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, Vec2};
+use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, Vec2};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
@@ -130,4 +130,31 @@ fn tidehunter_kraken_shell_active_does_not_cancel_tp_scroll() {
     // Live keeps channelling and teleports.
     s.advance(3.s());
     s.observe(tide).pos.assert_outside(start_pos, fx(2000));
+}
+
+#[test]
+#[ignore = "pv3 RED: Kraken Shell forgets the damage past its threshold"]
+fn kraken_shell_counts_on_from_the_damage_past_its_threshold() {
+    let (mut s, [tidehunter, lion]) = TestServer::arena([
+        Seat::rad(HeroId::TIDEHUNTER)
+            .level(18)
+            .learn(Ab::KRAKEN_SHELL, 1)
+            .items([ItemId::HEART, ItemId::HEART]),
+        Seat::dire(HeroId::LION).east(900),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    // 600 at rank 1: the shell purges once, with 300 to spare.
+    s.hero(lion).hit(tidehunter, 900, DamageKind::Pure);
+    s.advance(100.ms());
+    s.hero(lion).stun(tidehunter, 5.s());
+    s.advance(100.ms());
+    s.hero(lion).hit(tidehunter, 250, DamageKind::Pure);
+    s.advance(100.ms());
+    // Control: 550 purge nothing.
+    s.observe(tidehunter).stunned.assert_true();
+    s.hero(lion).hit(tidehunter, 100, DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe(tidehunter).stunned.assert_false();
 }

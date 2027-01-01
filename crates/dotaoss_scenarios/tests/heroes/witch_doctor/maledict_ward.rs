@@ -1,9 +1,14 @@
 //! Maledict (`witch_doctor_maledict`), Shard Voodoo Switcheroo (`witch_doctor_voodoo_switcheroo`),
 //! and Death Ward (`witch_doctor_death_ward`, Dota 7.42a build 7029).
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_proto::{
+    AbilityId as Ab, ControlKind, CreepTier, DamageKind as Dk, EffectId as Ef, HeroId, ItemId,
+    TalentSlot, Team, UnitKind, Vec2,
+};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
+use dotaoss_testkit::{
+    DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east, arena_offset,
+};
 
 #[test]
 fn maledict_ranks_burst_undispellable_ignores_status_resist_gleipnir_and_l15l_l20r_spread() {
@@ -634,4 +639,165 @@ fn maledict_l20r_burst_spread_hits_nearby_bkb_hero() {
             "BKB Lion at ~370u takes BKB-reduced L20R spread burst (live 41)",
             35..=50,
         ));
+}
+
+/// Maledict takes heroes and what players control, and an illusion is both.
+#[test]
+#[ignore = "pv3 RED: Maledict passes illusions by"]
+fn maledict_curses_an_illusion() {
+    let (mut s, [wd, foe]) = TestServer::arena([
+        Seat::rad(HeroId::WITCH_DOCTOR)
+            .level(20)
+            .learn(Ab::MALEDICT, 4)
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(300)
+            .level(20)
+            .item("item_manta")
+            .no_auto_attack(),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(foe).use_item("item_manta");
+    s.advance(500.ms());
+    let image = s.illusion(foe, 0);
+    s.hero(wd)
+        .cast_on(Ab::MALEDICT, arena_east(300))
+        .until_cast();
+    s.advance(200.ms());
+    s.observe_damage(foe).by_ability(Ab::MALEDICT).assert_gt(0);
+    s.observe_damage(image)
+        .by_ability(Ab::MALEDICT)
+        .assert_gt(0);
+}
+
+/// The level 20 talent sends projectiles that deal 75% of the burst damage to every enemy within
+/// 800. Dota sends the whole of a burst counted anew, more than the cursed hero himself took.
+#[test]
+#[ignore = "pv3 RED: the spread of a Maledict burst deals more than the burst, not 75% of it"]
+fn maledict_spread_deals_three_quarters_of_the_burst() {
+    let (mut s, [wd, cursed, bystander]) = TestServer::arena([
+        Seat::rad(HeroId::WITCH_DOCTOR)
+            .level(20)
+            .learn(Ab::MALEDICT, 4)
+            .talent("special_bonus_unique_witch_doctor_maledict_spread")
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(400)
+            .level(20)
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .at(arena_offset(400, 500))
+            .level(20)
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.hero(wd)
+        .cast_on(Ab::MALEDICT, arena_east(400))
+        .until_effect(cursed, Ef::MALEDICT);
+    s.observe(bystander).has_effect(Ef::MALEDICT).assert_false();
+    s.hero(wd).hit(cursed, 1000, Dk::Pure);
+    s.advance(3750.ms());
+    let eve = s.checkpoint();
+    s.advance(400.ms());
+    // A burst of 40% of the health lost and one beat of 15, before the same magic resistance.
+    let burst = s
+        .observe_damage_since(eve, cursed)
+        .by_ability(Ab::MALEDICT)
+        .total()
+        .value();
+    assert!(burst > 250, "the burst lands");
+    s.advance(600.ms());
+    let share = (burst - 11) * 3 / 4;
+    s.observe_damage_since(eve, bystander)
+        .by_ability(Ab::MALEDICT)
+        .assert_in(Interval::data(
+            "three quarters of the burst",
+            share - 8..=share + 8,
+        ));
+}
+
+/// Lone Druid's Spirit Bear, called and standing beside its master.
+fn call_bear(s: &mut TestServer, druid: SeatHandle) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    s.advance(200.ms());
+    s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0)
+}
+
+/// `me` against Lone Druid, who stays far off while his Spirit Bear stands disarmed at `spot`.
+fn against_a_bear(me: Seat, spot: Vec2) -> (TestServer, SeatHandle, UnitHandle) {
+    let (mut s, [me, druid]) = TestServer::arena([
+        me,
+        Seat::dire(HeroId::LONE_DRUID)
+            .at(arena_offset(0, 2200))
+            .level(20)
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    let bear = call_bear(&mut s, druid);
+    s.hero(me).control(bear, ControlKind::Disarm, 30.s());
+    s.unit(bear).at(spot);
+    s.advance(200.ms());
+    (s, me, bear)
+}
+
+/// A Death Ward shoots at a Spirit Bear in its reach, as at any hero.
+#[test]
+#[ignore = "pv3 RED: a Death Ward passes a Spirit Bear by"]
+fn death_ward_shoots_at_a_spirit_bear() {
+    let doctor = Seat::rad(HeroId::WITCH_DOCTOR)
+        .level(20)
+        .learn(Ab::DEATH_WARD, 3)
+        .no_auto_attack();
+    let (mut s, doctor, bear) = against_a_bear(doctor, arena_east(450));
+    s.hero(doctor).cast_on(Ab::DEATH_WARD, arena_east(100));
+    s.advance(2.s());
+    s.observe_damage(bear).assert_gt(0);
+}
+
+fn melee_creep(s: &mut TestServer, seat: SeatHandle, spot: Vec2) -> UnitHandle {
+    s.spawn_demo_lane_creep(
+        seat,
+        Team::Dire,
+        UnitKind::CreepMelee,
+        CreepTier::Normal,
+        spot,
+    )
+}
+
+/// "The Death Ward can be controlled, and made to attack a specific target": a creep too.
+#[test]
+#[ignore = "pv3 RED: a Death Ward told to attack a creep does not"]
+fn death_ward_shoots_at_the_creep_it_is_told_to_attack() {
+    let (mut s, [doctor, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::WITCH_DOCTOR)
+            .level(20)
+            .learn(Ab::DEATH_WARD, 3)
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(2000)
+            .level(20)
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    let creep = melee_creep(&mut s, doctor, arena_east(400));
+    s.hero(doctor).cast_on(Ab::DEATH_WARD, arena_east(100));
+    s.advance(600.ms());
+    let ward = s.summoned(
+        doctor,
+        Ab::DEATH_WARD,
+        "npc_dota_witch_doctor_death_ward",
+        0,
+    );
+    s.observe_damage(creep).assert_eq(0);
+    s.unit(ward).attack(creep);
+    s.advance(1.5.s());
+    s.observe_damage(creep).assert_gt(0);
 }

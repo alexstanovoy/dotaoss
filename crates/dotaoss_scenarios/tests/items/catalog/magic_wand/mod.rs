@@ -479,3 +479,32 @@ fn magic_wand_gains_nothing_from_remnants_and_changes_of_guise() {
         s.observe(foe).item(WAND).charges.assert_eq(0);
     }
 }
+
+/// The reach at which a Magic Wand hears a spell is marked as one an AoE bonus widens.
+#[test]
+#[ignore = "pv3 RED: a Magic Wand keeps the reach it had as it was picked up"]
+fn magic_wand_hears_spells_farther_with_a_gleipnir_picked_up_later() {
+    let (mut s, [holder, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .item("item_magic_wand")
+            .no_auto_attack(),
+        Seat::dire(HeroId::LINA)
+            .east(1245)
+            .level(10)
+            .learn(Ab::DRAGON_SLAVE, 1)
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(holder).item("item_gungir");
+    s.advance(300.ms());
+    s.hero(foe)
+        .cast_on(Ab::DRAGON_SLAVE, arena_east(1600))
+        .until_cast();
+    s.advance(200.ms());
+    s.observe(holder)
+        .item("item_magic_wand")
+        .charges
+        .assert_eq(1);
+}

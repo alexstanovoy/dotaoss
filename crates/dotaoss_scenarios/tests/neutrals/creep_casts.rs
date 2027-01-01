@@ -13,8 +13,8 @@ use dotaoss_proto::{
     ItemId, Order, RejectReason, RuneKind, SlotId, StatusFlags, Target, Team, UnitKind, Vec2,
 };
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
-    dist_units, item,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, SeatSpec, TestServer, UnitHandle,
+    arena_east, dist_units, item,
 };
 
 use dotaoss_scenarios::helpers::spell_fx;
@@ -5510,4 +5510,277 @@ fn a_shard_golems_boulder_hits_a_spirit_bear_as_softly_as_a_hero() {
     s.observe_damage_since(mark, bear)
         .total()
         .assert_in(Interval::data("75 less magic resistance", 50..=75));
+}
+
+/// Two Ice Shamans, each under the command of a hero, and an enemy both can reach.
+fn ice_shamans() -> (TestServer, SeatHandle, [UnitHandle; 2]) {
+    let lord = |hero| rad(hero).level(7).item(ItemId::HELM_OF_THE_OVERLORD);
+    let (mut s, [axe, sven, foe]) = TestServer::arena([
+        lord(HeroId::AXE),
+        lord(HeroId::SVEN).at(arena_offset(0, 400)),
+        dire(HeroId::LION)
+            .level(1)
+            .east(400)
+            .items([ItemId::HEART; 2]),
+    ])
+    .build();
+    let shamans = [(axe, 150), (sven, 300)].map(|(lord, dy)| {
+        let shaman = s.spawn_demo_neutral_at(lord, NeutralKind::IceShaman, arena_offset(0, dy));
+        s.hero(lord)
+            .use_item_on(ItemId::HELM_OF_THE_OVERLORD, shaman)
+            .until_cast();
+        s.unit(shaman).hold();
+        shaman
+    });
+    s.advance(100.ms());
+    (s, foe, shamans)
+}
+
+/// A hero of the Radiant that does only what it is ordered to.
+fn rad(hero: HeroId) -> SeatSpec {
+    Seat::rad(hero).held().no_auto_attack()
+}
+
+/// A hero of the Dire that does only what it is ordered to.
+fn dire(hero: HeroId) -> SeatSpec {
+    Seat::dire(hero).held().no_auto_attack()
+}
+
+/// A second bomb adds its eight seconds to what is left of the first.
+#[test]
+#[ignore = "pv3 RED: a second Icefire Bomb adds its time to the first (live 13 s after 3 s; dotaoss 8 s)"]
+fn icefire_bomb_lengthens_the_burn_of_the_bomb_before_it() {
+    let (mut s, foe, [first, second]) = ice_shamans();
+    let bomb = NeutralAbility::IcefireBomb.id();
+    s.unit(first)
+        .cast_on(bomb, foe)
+        .until_effect(foe, EffectId::ICE_SHAMAN_INCENDIARY_BOMB);
+    s.advance(3.s());
+    s.unit(second).cast_on(bomb, foe).until_cast();
+    s.advance(1.s());
+    let left = s
+        .view(foe)
+        .effect_remaining(EffectId::ICE_SHAMAN_INCENDIARY_BOMB);
+    Interval::data("4 s of the first and 8 s of the second", 11.s()..=13.s())
+        .assert_contains(left.unwrap_or_default(), "burn left");
+}
+
+/// Status Resistance does not shorten the burn of an Icefire Bomb.
+#[test]
+#[ignore = "pv3 RED: Status Resistance does not shorten an Icefire Bomb (live 8 s at 50%; dotaoss 4 s)"]
+fn icefire_bomb_burns_its_whole_time_under_status_resistance() {
+    let (mut s, foe, [shaman, _]) = ice_shamans();
+    s.set_status_resist(foe, 5_000, 30.s());
+    s.unit(shaman)
+        .cast_on(NeutralAbility::IcefireBomb.id(), foe)
+        .until_effect(foe, EffectId::ICE_SHAMAN_INCENDIARY_BOMB);
+    s.advance(6.s());
+    s.observe(foe)
+        .has_effect(EffectId::ICE_SHAMAN_INCENDIARY_BOMB)
+        .assert_true();
+}
+
+/// Casts of `spell` by a wild creep of `kind` in 45 seconds of a fight with one to three
+/// heroes beside it.
+fn casts_against(heroes: usize, kind: NeutralKind, spell: NeutralAbility) -> usize {
+    casts_after_a_blow(5, heroes, kind, spell)
+}
+
+/// Casts of `spell` in the same fight, which starts with a blow of `blow` at the creep.
+fn casts_after_a_blow(blow: u16, heroes: usize, kind: NeutralKind, spell: NeutralAbility) -> usize {
+    let (mut s, [axe, sven, lina]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).level(20).items([ItemId::HEART; 2]),
+        Seat::rad(HeroId::SVEN).level(20).items([ItemId::HEART; 2]),
+        Seat::dire(HeroId::LINA)
+            .level(20)
+            .east(1500)
+            .items([ItemId::HEART; 2]),
+    ])
+    .with_spectator()
+    .at_game_time(0)
+    .build();
+    let (creep, pos) = s.spawn_isolated_camp_neutral(axe, kind);
+    s.hero(axe).at(pos + Vec2::from_ints(100, 0)).stop();
+    if heroes >= 2 {
+        s.hero(sven).at(pos + Vec2::from_ints(-100, 0)).stop();
+    }
+    if heroes >= 3 {
+        s.hero(lina).at(pos + Vec2::from_ints(0, 100)).stop();
+    }
+    s.hold_and_disarm_all(&[axe, sven, lina], 60.0.s());
+    let fight = s.checkpoint();
+    s.hero(axe).damage_on(creep, blow, DamageKind::Pure);
+    s.advance(45.0.s());
+    // Control: it fights.
+    let struck = [axe, sven, lina]
+        .into_iter()
+        .any(|hero| s.events_for(hero).since(fight).damaged(hero).any());
+    assert!(struck, "the creep strikes one of them");
+    s.events_for(axe)
+        .since(fight)
+        .casts()
+        .ability(spell.id())
+        .count()
+}
+
+#[test]
+#[ignore = "pv3 RED: two heroes are enough for a stomp"]
+fn a_wild_centaur_conqueror_keeps_its_stomp_for_three_heroes() {
+    let stomps = |heroes| casts_against(heroes, NeutralKind::CentaurKhan, NeutralAbility::WarStomp);
+    assert!(stomps(3) > 0, "control: it stomps at three");
+    assert_eq!(stomps(2), 0);
+}
+
+#[test]
+#[ignore = "pv3 RED: two heroes are enough for a clap"]
+fn a_wild_hellbear_smasher_keeps_its_clap_for_three_heroes() {
+    let claps = |heroes| {
+        casts_against(
+            heroes,
+            NeutralKind::PolarFurbolgUrsaWarrior,
+            NeutralAbility::ThunderClap,
+        )
+    };
+    assert!(claps(3) > 0, "control: it claps at three");
+    assert_eq!(claps(2), 0);
+}
+
+#[test]
+#[ignore = "pv3 RED: the boulder asks for the centre of whom it strikes"]
+fn a_big_boulder_strikes_a_hero_whose_edge_it_reaches() {
+    let (mut s, [lion, near, far]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(20).offset(-500, 500),
+        Seat::dire(HeroId::SVEN).east(600).items([ItemId::HEART; 2]),
+        Seat::dire(HeroId::SVEN)
+            .offset(600, 190)
+            .items([ItemId::HEART; 2]),
+    ])
+    .passive()
+    .build();
+    let golem = s.dominate_neutral(lion, NeutralKind::MudGolem, arena_east(0));
+    s.unit(golem).at(arena_east(0)).hold();
+    s.hero(near).at(arena_offset(600, 0)).hold();
+    s.hero(far).at(arena_offset(600, 190)).hold();
+    s.advance(200.ms());
+    let ordered = s.checkpoint();
+    s.unit(golem)
+        .cast_on(NeutralAbility::HurlBigBoulder.id(), arena_east(600))
+        .until_cast();
+    s.advance(1.5.s());
+    s.observe_damage_since(ordered, near).assert_gt(0);
+    // It strikes 175 around: his centre is 15 past that, his edge is not.
+    s.observe_damage_since(ordered, far).assert_gt(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: fewer than three heroes are enough for a slam"]
+fn a_wild_foreman_keeps_its_slam_for_three_heroes() {
+    let slams = |heroes| {
+        casts_against(
+            heroes,
+            NeutralKind::EimermoleForeman,
+            NeutralAbility::MinersSlam,
+        )
+    };
+    assert!(slams(3) > 0, "control: it slams at three");
+    assert_eq!(slams(2), 0);
+}
+
+#[test]
+#[ignore = "pv3 RED: a wild Mindstealer burns mana"]
+fn a_wild_mindstealer_never_burns_mana() {
+    let burns = casts_against(1, NeutralKind::SatyrSoulstealer, NeutralAbility::ManaBurn);
+    assert_eq!(burns, 0);
+}
+
+#[test]
+#[ignore = "pv3 RED: a wild Frostmage armors its camp"]
+fn a_wild_ogre_frostmage_never_casts_ice_armor() {
+    let armors = casts_against(1, NeutralKind::OgreMagi, NeutralAbility::IceArmor);
+    assert_eq!(armors, 0);
+}
+
+#[test]
+#[ignore = "pv3 RED: fewer than three heroes are enough for a shockwave"]
+fn a_wild_tormenter_keeps_its_shockwave_for_three_heroes() {
+    let waves = |heroes| {
+        casts_against(
+            heroes,
+            NeutralKind::SatyrHellcaller,
+            NeutralAbility::Shockwave,
+        )
+    };
+    assert!(waves(3) > 0, "control: it casts at three");
+    assert_eq!(waves(2), 0);
+}
+
+#[test]
+#[ignore = "pv3 RED: a wild Mud Golem in full health hurls its Big Boulder (live only below about 70% of its health, then at one hero too)"]
+fn a_wild_mud_golem_hurls_no_big_boulder_until_it_is_hurt() {
+    let boulders = |blow| {
+        casts_after_a_blow(
+            blow,
+            1,
+            NeutralKind::MudGolem,
+            NeutralAbility::HurlBigBoulder,
+        )
+    };
+    assert!(boulders(500) > 0, "control: hurt, it hurls at one hero");
+    assert_eq!(boulders(5), 0);
+}
+
+#[test]
+#[ignore = "pv3 RED: a wild Kobold Soldier in full health steals a weapon (live only below about 70% of its health, then from one hero too)"]
+fn a_wild_kobold_soldier_steals_no_weapon_until_it_is_hurt() {
+    let thefts = |blow| {
+        casts_after_a_blow(
+            blow,
+            1,
+            NeutralKind::KoboldTunneler,
+            NeutralAbility::StealWeaponCast,
+        )
+    };
+    assert!(thefts(200) > 0, "control: hurt, it steals from one hero");
+    assert_eq!(thefts(5), 0);
+}
+
+#[test]
+#[ignore = "pv3 RED: a wild Shard Golem hurls its boulder at a weak hero"]
+fn a_wild_shard_golem_does_not_hurl_its_boulder_at_a_weak_hero() {
+    let (mut s, [axe, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).level(20),
+        Seat::dire(HeroId::LINA).east(1500),
+    ])
+    .with_spectator()
+    .immortal_heroes(true)
+    .at_game_time(0)
+    .build();
+    let (golem, pos) = s.spawn_isolated_camp_neutral(axe, NeutralKind::MudGolem);
+    s.hero(axe).at(pos + Vec2::from_ints(100, 0)).stop();
+    s.hero(axe).damage_on(golem, 1000, DamageKind::Pure);
+    s.advance(200.ms());
+    s.hold_and_disarm_all(&[axe], 60.0.s());
+    let shards: Vec<_> = s
+        .view_of(axe)
+        .neutral_creeps(NeutralKind::MudGolemSplit)
+        .map(|shard| shard.id)
+        .collect();
+    assert!(shards.len() >= 2);
+    for shard in shards {
+        s.hero(axe).damage_on(shard, 5, DamageKind::Pure);
+    }
+    let fight = s.checkpoint();
+    for _ in 0..20 {
+        s.set_hp(axe, 250);
+        s.advance(500.ms());
+    }
+    let struck = s.events_for(axe).since(fight).damaged(axe).any();
+    assert!(struck, "the shards strike Axe");
+    let boulders = s
+        .events_for(axe)
+        .since(fight)
+        .casts()
+        .ability(NeutralAbility::HurlBoulder.id())
+        .count();
+    assert_eq!(boulders, 0);
 }

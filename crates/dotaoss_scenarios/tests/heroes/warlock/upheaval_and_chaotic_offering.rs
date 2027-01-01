@@ -619,3 +619,104 @@ fn warlock_golem_flaming_fists_does_not_damage_ethereal_splash_targets() {
     // Ethereal bystander takes 0 Flaming Fists splash damage on live Dota 7029.
     s.observe_damage_since(m, ethereal_bystander).assert_eq(0);
 }
+
+#[test]
+#[ignore = "pv3 RED: Upheaval's attack speed grows past 70"]
+fn upheaval_talent_gives_allies_at_most_seventy_attack_speed() {
+    let (mut s, [warlock, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK)
+            .level(15)
+            .learn(Ab::UPHEAVAL, 4)
+            .talent(TalentSlot::of::<3>()),
+        Seat::rad(HeroId::AXE).east(300),
+        Seat::dire(HeroId::SVEN).east(1400),
+    ])
+    .passive()
+    .build();
+    let before = s.view(ally).attack_speed;
+    s.hero(warlock)
+        .cast_on(Ab::UPHEAVAL, arena_east(300))
+        .until_cast();
+    // Control: 8 a second, 40 after five.
+    s.advance(5.1.s());
+    assert_eq!(s.view(ally).attack_speed - before, Fixed::from_int(40));
+    s.advance(7.0.s());
+    assert_eq!(s.view(ally).attack_speed - before, Fixed::from_int(70));
+}
+
+#[test]
+#[ignore = "pv3 RED: no more than four golems stand at once"]
+fn a_refreshed_scepter_offering_and_the_golem_of_his_death_all_stand() {
+    let (mut s, [warlock, foe]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK)
+            .level(25)
+            .learn(Ab::CHAOTIC_OFFERING, 3)
+            .talent(TalentSlot::of::<7>())
+            .scepter()
+            .item("item_refresher"),
+        Seat::dire(HeroId::SVEN).east(700).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    let golems = |s: &TestServer| {
+        s.find_units(foe, |unit| {
+            unit.hp > 0
+                && unit.summoned_by == Some(dotaoss_proto::Inflictor::Ability(Ab::CHAOTIC_OFFERING))
+        })
+        .len()
+    };
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(300))
+        .until_cast();
+    s.advance(0.6.s());
+    s.hero(warlock).use_item("item_refresher").until_cast();
+    s.set_mana(warlock, 1000);
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(300))
+        .until_cast();
+    s.advance(0.6.s());
+    // Control: two casts with the Scepter.
+    assert_eq!(golems(&s), 4);
+    s.kill_credited(foe, warlock);
+    s.wait_death(warlock);
+    s.advance(100.ms());
+    assert_eq!(golems(&s), 5);
+}
+
+#[test]
+#[ignore = "pv3 RED: an evaded blow of a golem has no Flaming Fists"]
+fn flaming_fists_burn_around_a_target_that_evades_the_golem() {
+    let (mut s, [warlock, evader, near]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK)
+            .level(18)
+            .learn(Ab::CHAOTIC_OFFERING, 3),
+        Seat::dire(HeroId::WINDRUNNER)
+            .level(7)
+            .learn(Ab::WINDRUN, 4)
+            .item(ItemId::HEART)
+            .east(700),
+        Seat::dire(HeroId::SVEN)
+            .offset(700, 200)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_offset(300, -900))
+        .until_cast();
+    s.advance(0.8.s());
+    let golem = s.summoned(warlock, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
+    s.unit(golem).at(arena_east(550)).hold();
+    s.hero(evader).cast(Ab::WINDRUN).until_cast();
+    s.hero(evader).hold();
+    let ordered = s.checkpoint();
+    s.unit(golem).attack(evader);
+    s.advance(2.5.s());
+    // Control: Windrun evades every blow.
+    s.observe_damage_since(ordered, evader)
+        .by_attack()
+        .assert_eq(0);
+    s.observe_damage_since(ordered, near)
+        .by_ability(Ab::WARLOCK_GOLEM_FLAMING_FISTS)
+        .assert_gt(0);
+}

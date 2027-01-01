@@ -478,3 +478,32 @@ fn phylactery_strikes_before_decrepify_weakens_its_target() {
         .by_item("item_phylactery")
         .assert_eq(STRIKE);
 }
+
+/// A Lightning Bolt aimed at a hero is a spell with a unit for its target, though it may be cast
+/// on the ground as well: a Phylactery adds its 130 to it.
+#[test]
+#[ignore = "pv3 RED: a Phylactery adds nothing to a Lightning Bolt aimed at a hero"]
+fn phylactery_adds_its_damage_to_a_lightning_bolt_aimed_at_a_hero() {
+    let (mut s, [zeus, sven]) = TestServer::arena([
+        Seat::rad(HeroId::ZEUS)
+            .level(20)
+            .learn(Ab::LIGHTNING_BOLT, 4)
+            .item("item_phylactery")
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(400)
+            .level(20)
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(zeus).cast_on(Ab::LIGHTNING_BOLT, sven);
+    s.advance(700.ms());
+    s.observe_damage(sven)
+        .by_ability(Ab::LIGHTNING_BOLT)
+        .assert_gt(0);
+    s.observe_damage(sven)
+        .by_item("item_phylactery")
+        .assert_gt(0);
+}

@@ -8,7 +8,7 @@ use dotaoss_proto::{
 use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::ServerKits as _;
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
 };
 
 use dotaoss_scenarios::helpers::spell_fx;
@@ -2448,4 +2448,96 @@ fn satyr_hellcaller_unholy_aura_tells_its_health_regen() {
         })
     });
     assert_eq!(told, [3, 5, 7, 11].map(|v| Some(Fixed::from_int(v))));
+}
+
+#[test]
+#[ignore = "pv3 RED: status resistance shortens the poison"]
+fn envenomed_weapon_lasts_its_two_seconds_on_a_status_resistant_hero() {
+    let (mut s, [lion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(7),
+        Seat::dire(HeroId::SVEN)
+            .east(300)
+            .item(ItemId::HEART)
+            .item("item_sange_and_yasha"),
+    ])
+    .passive()
+    .build();
+    let assassin = s.dominate_neutral(lion, NeutralKind::GnollAssassin, arena_east(120));
+    s.unit(assassin).attack(foe).until_hit();
+    s.unit(assassin).stop();
+    let poison = spell_fx(NeutralAbility::EnvenomedWeapon);
+    s.observe(foe).has_effect(poison).assert_true();
+    s.advance(1.8.s());
+    s.observe(foe).has_effect(poison).assert_true();
+    s.advance(400.ms());
+    s.observe(foe).has_effect(poison).assert_false();
+}
+
+/// A Sven struck by two creeps of `kind` of one enemy Chen, half a second apart.
+fn sven_struck_by_two(kind: NeutralKind) -> (TestServer, SeatHandle) {
+    let (mut s, [chen, foe]) = TestServer::arena([
+        Seat::rad(HeroId::CHEN).level(25).east(-400),
+        Seat::dire(HeroId::SVEN)
+            .level(20)
+            .east(300)
+            .items([ItemId::HEART; 2]),
+    ])
+    .passive()
+    .build();
+    let first = s.persuade_neutral(chen, kind, arena_offset(150, 100));
+    s.hero(chen).refresh_hero(true, true);
+    let second = s.persuade_neutral(chen, kind, arena_offset(150, -100));
+    s.hero(foe).at(arena_east(300)).hold();
+    s.unit(first).at(arena_offset(180, 100));
+    s.unit(second).at(arena_offset(180, -100));
+    s.unit(first).attack(foe).until_hit();
+    s.unit(first).stop();
+    s.unit(second).attack(foe).until_hit();
+    s.unit(second).stop();
+    (s, foe)
+}
+
+#[test]
+#[ignore = "pv3 RED: two Ghosts slow twice as much"]
+fn frost_attacks_of_two_ghosts_slow_no_more_than_one() {
+    let (s, foe) = sven_struck_by_two(NeutralKind::Ghost);
+    let chill = spell_fx(NeutralAbility::FrostAttack);
+    s.observe(foe).has_effect(chill).assert_true();
+    // 25% off Sven's 325.
+    assert_eq!(s.view(foe).move_speed, Fixed::from_ratio(24375, 100));
+}
+
+#[test]
+#[ignore = "pv3 RED: every Assassin lays a poison of its own"]
+fn envenomed_weapons_of_two_assassins_leave_one_poison() {
+    let (s, foe) = sven_struck_by_two(NeutralKind::GnollAssassin);
+    let poison = spell_fx(NeutralAbility::EnvenomedWeapon);
+    assert_eq!(s.view(foe).effect_count(poison), 1);
+}
+
+#[test]
+#[ignore = "pv3 RED: the poison kills"]
+fn envenomed_weapon_leaves_its_victim_with_one_health() {
+    let (mut s, [lion, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(20).offset(-500, 500),
+        Seat::dire(HeroId::SVEN).east(3000),
+    ])
+    .passive()
+    .at_game_time(20 * 60)
+    .build();
+    let assassin = s.dominate_neutral(lion, NeutralKind::GnollAssassin, arena_east(0));
+    let creep = s.spawn_demo_melee_creep(lion, Team::Dire, arena_east(300));
+    s.unit(creep).hold();
+    s.unit(assassin).attack(creep).until_hit();
+    s.unit(assassin).stop();
+    s.observe(creep)
+        .has_effect(spell_fx(NeutralAbility::EnvenomedWeapon))
+        .assert_true();
+    s.set_unit_hp(creep, 60);
+    s.advance(8.0.s());
+    let left = s.try_unit_view(creep).map(|unit| unit.hp);
+    assert!(
+        left.is_some_and(|health| health > 0),
+        "the poison spends its last health and no more: {left:?}"
+    );
 }

@@ -407,3 +407,34 @@ fn spirits_scepter_touch_an_illusion_six_times_after_going_off() {
         .by_ability(Ab::WISP_SPIRITS)
         .assert_eq(420);
 }
+
+/// Each Spirit of a cast has a place of its own in the ring, a fifth of a turn behind the last
+/// one's, and the place of one that went off stays empty. With a hero on the ring the second, third
+/// and fourth come by 2.3, 2.7 and 3.0 s after the cast.
+#[test]
+#[ignore = "pv3 RED: a Spirit takes the place of one that went off and comes round too early"]
+fn a_spirit_does_not_take_the_place_of_one_that_went_off() {
+    let (mut s, [io, sven]) = TestServer::arena([
+        Seat::rad(HeroId::WISP)
+            .level(20)
+            .learn(Ab::WISP_SPIRITS, 4)
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(420)
+            .level(20)
+            .item("item_heart")
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(io).cast(Ab::WISP_SPIRITS);
+    s.advance(1.s());
+    let blast = s.observe_damage(sven).total().value();
+    assert!(blast > 50, "the first Spirit goes off at once");
+    s.advance(1400.ms());
+    s.observe_damage(sven).assert_eq(blast);
+    s.advance(1400.ms());
+    s.observe_damage(sven)
+        .assert_in(Interval::data("four blasts", 4 * blast - 4..=4 * blast + 4));
+}

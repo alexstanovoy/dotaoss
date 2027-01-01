@@ -11,9 +11,10 @@
 mod dotaoss_only;
 mod legacy_non_vscript;
 
-use dotaoss_proto::DamageKind;
+use dotaoss_proto::{DamageKind, HeroId};
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
-use dotaoss_testkit::{Interval, fixed};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, fixed};
 
 /// `item_recipe_devastator` grants zero stats alone and auto-combines with `item_witch_blade` +
 /// `item_mystic_staff` into `item_devastator`, granting `+40` INT (`+480` mana, `+5%` MR, `+40`
@@ -363,4 +364,46 @@ fn devastator_and_witch_blade_both_proc_on_same_attack() {
         "Parasma + Witch Blade single hit + 4s DoT total",
         260..=310,
     ));
+}
+
+/// An illusion has the magic resistance of its hero's base and intellect: as no item raises it,
+/// no debuff cuts it.
+#[test]
+#[ignore = "pv3 RED: Parasma cuts the magic resistance of an illusion"]
+fn magic_corruption_leaves_the_magic_resistance_of_an_illusion_alone() {
+    let (mut s, [lina, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(20)
+            .item("item_devastator")
+            .no_auto_attack(),
+        Seat::dire(HeroId::SVEN)
+            .east(350)
+            .level(20)
+            .item("item_manta")
+            .no_auto_attack(),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(foe).use_item("item_manta");
+    s.advance(500.ms());
+    let image = s.illusion(foe, 0);
+    s.hero(lina).hit(image, 100, DamageKind::Magical);
+    s.advance(100.ms());
+    let plain = s
+        .observe_damage(image)
+        .kind(DamageKind::Magical)
+        .total()
+        .value();
+    assert!(plain > 0, "the first hit lands");
+    s.hero(lina).attack(image).until_hit_on(image);
+    s.hero(lina).hold();
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(lina).hit(image, 100, DamageKind::Magical);
+    s.advance(100.ms());
+    s.observe_damage_since(mark, image)
+        .kind(DamageKind::Magical)
+        .assert_eq(plain);
 }

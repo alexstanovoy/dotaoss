@@ -2,7 +2,7 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{fx, ta_passive_vs_lion};
 
@@ -248,4 +248,81 @@ fn shard_refraction_works_while_stunned_but_blocked_by_silence_and_hex() {
     s.observe(ta)
         .has_effect(Ef::REFRACTION_ABSORB)
         .assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: a missile in flight keeps Refraction's damage after the last instance is spent"]
+fn refraction_lends_its_damage_to_no_more_hits_than_it_has_instances() {
+    let (mut s, [assassin, sven]) = TestServer::arena([
+        Seat::rad(HeroId::TEMPLAR_ASSASSIN)
+            .level(18)
+            .skills(&[(Ab::REFRACTION, 4), (Ab::PSI_BLADES, 4)])
+            .items([
+                "item_moon_shard",
+                "item_hyperstone",
+                "item_hyperstone",
+                "item_hyperstone",
+            ]),
+        Seat::dire(HeroId::SVEN)
+            .east(440)
+            .items([ItemId::HEART, ItemId::HEART]),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(assassin).cast(Ab::REFRACTION).until_cast();
+    for instance in 1..=6 {
+        let hit = s.checkpoint();
+        s.hero(assassin).attack(sven).until_damage_on(sven);
+        s.observe_damage_since(hit, sven)
+            .total()
+            .assert_in(Interval::data(
+                &format!("108..=113 and the 60 of instance {instance} through armor"),
+                125..=150,
+            ));
+    }
+    let bare = s.checkpoint();
+    s.hero(assassin).attack(sven).until_damage_on(sven);
+    s.observe_damage_since(bare, sven)
+        .total()
+        .assert_in(Interval::data(
+            "the seventh hit deals 108..=113 through armor alone",
+            75..=100,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Refraction lends its damage to a blow at an ally"]
+fn refraction_lends_nothing_to_a_blow_at_an_allied_creep() {
+    let (mut s, [assassin, sven]) = TestServer::arena([
+        Seat::rad(HeroId::TEMPLAR_ASSASSIN)
+            .level(18)
+            .skills(&[(Ab::REFRACTION, 4), (Ab::PSI_BLADES, 4)]),
+        Seat::dire(HeroId::SVEN)
+            .east(520)
+            .items([ItemId::HEART, ItemId::HEART]),
+    ])
+    .passive()
+    .build();
+    let creep = s.spawn_demo_melee_creep(assassin, Team::Radiant, arena_east(200));
+    s.advance(100.ms());
+    s.unit(creep).set_vitals(Some(250), None);
+    let bare = s.checkpoint();
+    s.hero(assassin).attack(creep);
+    s.advance(500.ms());
+    s.hero(assassin).hold();
+    // Control: what the creep took goes on to the hero behind it.
+    let spilt = || Interval::data("108..=113 through the 2 armor of a melee creep", 94..=102);
+    s.observe_damage_since(bare, sven)
+        .by_ability(Ab::PSI_BLADES)
+        .assert_in(spilt());
+    s.advance(1500.ms());
+    s.hero(assassin).cast(Ab::REFRACTION).until_cast();
+    s.unit(creep).set_vitals(Some(250), None);
+    let refracted = s.checkpoint();
+    s.hero(assassin).attack(creep);
+    s.advance(500.ms());
+    s.observe_damage_since(refracted, sven)
+        .by_ability(Ab::PSI_BLADES)
+        .assert_in(spilt());
 }

@@ -5,11 +5,12 @@ use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{
-    AbilityId as Ab, ControlKind, DamageKind as Dk, EffectId as Ef, Fixed, HeroId, ItemId,
-    TalentSlot, Team, Vec2,
+    AbilityId as Ab, ControlKind, CreepTier, DamageKind as Dk, EffectId as Ef, Fixed, HeroId,
+    ItemId, TalentSlot, Team, UnitKind, Vec2,
 };
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+    arena_offset,
 };
 
 const DIRE_FOUNTAIN: Vec2 = Vec2::from_ints(16368, 15808);
@@ -1272,4 +1273,255 @@ fn reincarnation_tells_zero_cast_range() {
     assert_eq!(s.view(wk).ability(Ab::WRAITHFIRE_BLAST).range(), Some(525));
     // Live Dota 7029: skeleton_king_reincarnation reports GetCastRange = 0.
     assert_eq!(s.view(wk).ability(Ab::REINCARNATION).range(), Some(0));
+}
+
+fn wraith_king(level: u8) -> Seat {
+    Seat::rad(HeroId::WRAITH_KING).level(level).no_auto_attack()
+}
+
+/// The curse repeats 75% of the blow with no damage multiplier on it: an illusion takes it once
+/// at its plain size, though it took the blow threefold.
+#[test]
+#[ignore = "pv3 RED: the curse on an illusion is multiplied twice by the damage it takes"]
+fn mortal_strike_curse_on_an_illusion_repeats_the_blow_without_its_damage_multiplier() {
+    let (mut s, [wk, foe]) = TestServer::arena([
+        wraith_king(6).learn(Ab::MORTAL_STRIKE, 1).shard(),
+        Seat::dire(HeroId::SVEN)
+            .east(120)
+            .level(30)
+            .items(["item_manta", "item_heart", "item_heart"])
+            .no_auto_attack(),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(foe).use_item("item_manta");
+    s.advance(500.ms());
+    let image = s.illusion(foe, 0);
+    s.hero(wk).attack(image).until_hit_on(image);
+    s.hero(wk).hold();
+    let blow = s.observe_damage(image).by_attack().total().value();
+    assert!(blow > 0, "the blow lands on the image");
+    s.advance(3500.ms());
+    s.observe_damage(image)
+        .by_ability(Ab::MORTAL_STRIKE)
+        .assert_in(Interval::data(
+            "about a quarter of what the image lost to the blow, whatever it rolled",
+            blow / 5..=blow / 3,
+        ));
+}
+
+/// Status Resistance shortens the stun alone: the slow and the burn run their 1.8 + 2 s.
+#[test]
+#[ignore = "pv3 RED: Status Resistance shortens the slow and the burn of a Wraithfire Blast"]
+fn wraithfire_blast_slow_outlasts_status_resistance() {
+    let (mut s, [wk, foe]) = TestServer::arena([
+        wraith_king(20).learn(Ab::WRAITHFIRE_BLAST, 4),
+        Seat::dire(HeroId::SVEN)
+            .east(300)
+            .level(20)
+            .item("item_sange_and_yasha")
+            .no_auto_attack(),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(wk)
+        .cast_on(Ab::WRAITHFIRE_BLAST, foe)
+        .until_damage_on(foe);
+    s.advance(1650.ms());
+    s.observe(foe).stunned.assert_false();
+    s.advance(1850.ms());
+    s.observe(foe)
+        .has_effect(Ef::WRAITHFIRE_BLAST_DOT)
+        .assert_true();
+}
+
+/// Lone Druid's Spirit Bear, called and standing beside its master.
+fn call_bear(s: &mut TestServer, druid: SeatHandle) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    s.advance(200.ms());
+    s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0)
+}
+
+/// Vampiric Spirit mends in full off a creep-hero's curse, as it does off its master's.
+#[test]
+#[ignore = "pv3 RED: the curse on a Spirit Bear mends Wraith King at the rate of a creep"]
+fn mortal_strike_curse_on_a_spirit_bear_mends_at_the_rate_of_a_hero() {
+    let (mut s, [wk, druid]) = TestServer::arena([
+        wraith_king(20).learn(Ab::MORTAL_STRIKE, 4).shard(),
+        Seat::dire(HeroId::LONE_DRUID)
+            .east(200)
+            .level(20)
+            .no_auto_attack(),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+    let bear = call_bear(&mut s, druid);
+    s.hero(wk).control(bear, ControlKind::Disarm, 10.s());
+    s.hero(wk).attack(bear).until_hit_on(bear);
+    s.hero(wk).hold();
+    s.advance(2500.ms());
+    s.set_hp(wk, 1000);
+    s.advance(700.ms());
+    let curse = s
+        .observe_damage(bear)
+        .by_ability(Ab::MORTAL_STRIKE)
+        .total()
+        .value();
+    assert!(curse > 0, "the curse goes off");
+    s.observe(wk).hp.assert_in(Interval::data(
+        "30% of the curse, and under a second of 8.3 health a second",
+        1000 + curse * 3 / 10..=1000 + curse * 3 / 10 + 9,
+    ));
+}
+
+/// A wraith regenerates and is healed like any living hero; only the end of its time kills it.
+#[test]
+#[ignore = "pv3 RED: a hero in Wraith Delay cannot be healed"]
+fn a_hero_in_wraith_delay_is_healed() {
+    let (mut s, [wk, foe]) = TestServer::arena([
+        wraith_king(20).item("item_mekansm"),
+        Seat::dire(HeroId::LION)
+            .east(600)
+            .level(20)
+            .no_auto_attack(),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(foe).hit(wk, 50_000, Dk::Pure);
+    s.advance(200.ms());
+    s.observe(wk).has_effect(Ef::WRAITH_DELAY).assert_true();
+    s.hero(wk).use_item("item_mekansm");
+    s.advance(200.ms());
+    s.observe(wk).hp.assert_gt(200);
+}
+
+/// A Bone Guard skeleton strikes a creep-hero with its bonus against heroes.
+#[test]
+#[ignore = "pv3 RED: skeletons strike a Spirit Bear without their bonus against heroes"]
+fn bone_guard_skeletons_strike_a_spirit_bear_as_hard_as_a_hero() {
+    let (mut s, [wk, druid]) = TestServer::arena([
+        wraith_king(25)
+            .learn(Ab::BONE_GUARD, 4)
+            .talent("special_bonus_unique_wraith_king_facet_3"),
+        Seat::dire(HeroId::LONE_DRUID)
+            .at(arena_offset(200, 1000))
+            .level(20)
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    let bear = call_bear(&mut s, druid);
+    s.hero(wk).control(bear, ControlKind::Disarm, 20.s());
+    s.unit(bear).at(arena_east(200));
+    s.advance(100.ms());
+    s.hero(wk).cast(Ab::BONE_GUARD).until_damage_on(bear);
+    s.advance(2.s());
+    let eve = s.checkpoint();
+    s.advance(10.s());
+    // Five skeletons with a blow every 1.2 s: 46.5 on average and 36% more against a hero, less
+    // the 16 a Spirit Bear blocks every other time, through 13.25 armor.
+    s.observe_damage_since(eve, bear)
+        .assert_in(Interval::data("40 to 45 blows of 30.7", 1100..=1500));
+}
+
+/// Turning into a wraith puts death off and lifts nothing: the slain hero stays silenced.
+#[test]
+#[ignore = "pv3 RED: turning into a wraith washes the debuffs off"]
+fn wraith_delay_leaves_a_silence_on() {
+    let (mut s, [wk, foe]) = TestServer::arena([
+        wraith_king(20),
+        Seat::dire(HeroId::LION)
+            .east(300)
+            .level(20)
+            .item("item_orchid")
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(foe).use_item_on("item_orchid", wk);
+    s.advance(300.ms());
+    s.observe(wk).silenced.assert_true();
+    s.hero(foe).hit(wk, 50_000, Dk::Pure);
+    s.advance(300.ms());
+    s.observe(wk).has_effect(Ef::WRAITH_DELAY).assert_true();
+    s.observe(wk).silenced.assert_true();
+}
+
+/// The aura of Aghanim's Scepter puts off the death of a Spirit Bear as it does a hero's.
+#[test]
+#[ignore = "pv3 RED: a Spirit Bear dies inside the wraith aura of Aghanim's Scepter"]
+fn scepter_wraith_aura_holds_an_allied_spirit_bear() {
+    let (mut s, [_wk, druid, foe]) = TestServer::arena([
+        wraith_king(20).scepter(),
+        Seat::rad(HeroId::LONE_DRUID)
+            .at(arena_offset(0, 300))
+            .level(20)
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(900)
+            .level(20)
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    let bear = call_bear(&mut s, druid);
+    s.advance(1.s());
+    s.hero(foe).hit(bear, 50_000, Dk::Pure);
+    s.advance(500.ms());
+    s.observe(bear).alive.assert_true();
+}
+
+/// `me` against Lone Druid, who stays far off while his Spirit Bear stands disarmed at `spot`.
+fn against_a_bear(me: Seat, spot: Vec2) -> (TestServer, SeatHandle, UnitHandle) {
+    let (mut s, [me, druid]) = TestServer::arena([
+        me,
+        Seat::dire(HeroId::LONE_DRUID)
+            .at(arena_offset(0, 2200))
+            .level(20)
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    let bear = call_bear(&mut s, druid);
+    s.hero(me).control(bear, ControlKind::Disarm, 30.s());
+    s.unit(bear).at(spot);
+    s.advance(200.ms());
+    (s, me, bear)
+}
+
+fn melee_creep(s: &mut TestServer, seat: SeatHandle, spot: Vec2) -> UnitHandle {
+    s.spawn_demo_lane_creep(
+        seat,
+        Team::Dire,
+        UnitKind::CreepMelee,
+        CreepTier::Normal,
+        spot,
+    )
+}
+
+/// A Spirit Bear slain is a hero slain: two charges, where a creep is half of one.
+#[test]
+#[ignore = "pv3 RED: Bone Guard counts a Spirit Bear slain as a creep"]
+fn bone_guard_gains_two_charges_from_a_spirit_bear() {
+    let wk = wraith_king(20).learn(Ab::BONE_GUARD, 4);
+    let (mut s, wk, bear) = against_a_bear(wk, arena_east(300));
+    let prey = melee_creep(&mut s, wk, arena_offset(200, 200));
+    s.hero(wk).control(prey, ControlKind::Disarm, 30.s());
+    s.hero(wk).hit(bear, 50_000, Dk::Pure);
+    s.advance(300.ms());
+    s.hero(wk).cast(Ab::BONE_GUARD);
+    s.advance(4.s());
+    s.observe_damage(prey).assert_gt(0);
 }

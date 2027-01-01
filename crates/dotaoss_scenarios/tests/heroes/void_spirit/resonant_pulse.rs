@@ -3,7 +3,9 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
+use dotaoss_testkit::{
+    DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+};
 
 #[test]
 fn void_spirit_resonant_pulse_barrier_vs_attack_and_spell_dispel_l10l_scepter_backpack_and_death() {
@@ -262,4 +264,41 @@ fn resonant_pulse_recast_adds_to_existing_barrier_instead_of_resetting() {
         "Stacked Resonant Pulse barrier (420) fully absorbs 1 Rapier attack (~255 post-armor -> 0 HP lost)",
         -15..=0,
     ));
+}
+
+/// Two seats, and the Spirit Bear of an enemy Lone Druid put where the test wants it.
+fn with_spirit_bear(seats: [Seat; 2], bear_at: i32) -> (TestServer, [SeatHandle; 3], UnitHandle) {
+    let [first, second] = seats;
+    let druid = Seat::dire(HeroId::LONE_DRUID)
+        .level(7)
+        .offset(900, 900)
+        .passive();
+    let (mut s, seats) = TestServer::arena([first, second, druid]).build();
+    s.hero(seats[2]).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(seats[2], Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(bear_at)).hold();
+    (s, seats, bear)
+}
+
+#[test]
+#[ignore = "pv3 RED: Resonant Pulse gains no barrier from a Spirit Bear"]
+fn resonant_pulse_barrier_grows_from_a_spirit_bear() {
+    let (mut s, [void, _, _], bear) = with_spirit_bear(
+        [
+            Seat::rad(HeroId::VOID_SPIRIT)
+                .level(20)
+                .learn(Ab::RESONANT_PULSE, 4)
+                .passive(),
+            Seat::dire(HeroId::AXE).offset(-900, 900).passive(),
+        ],
+        300,
+    );
+    let mark = s.checkpoint();
+    s.hero(void).cast(Ab::RESONANT_PULSE).until_cast();
+    s.advance(1.5.s());
+    s.observe_damage_since(mark, bear)
+        .by_ability(Ab::RESONANT_PULSE)
+        .assert_gt(0);
+    // 100 of its own and 110 for the bear.
+    assert_eq!(s.view(void).barriers[0].remaining, 210);
 }

@@ -324,3 +324,32 @@ fn magic_missile_silenced_cast_rejected() {
         .try_cast_on(Ab::MAGIC_MISSILE, foe)
         .expect_any_rejected();
 }
+
+#[test]
+#[ignore = "pv3 RED: a Shard's Magic Missile stops at a target that dies before it lands"]
+fn magic_missile_shard_bounces_from_a_target_that_died_in_flight() {
+    let (mut s, [vengeful, first, second]) = TestServer::arena([
+        Seat::rad(HeroId::VENGEFUL_SPIRIT)
+            .level(10)
+            .learn(Ab::MAGIC_MISSILE, 4)
+            .shard()
+            .passive(),
+        Seat::dire(HeroId::AXE).level(10).east(600).passive(),
+        Seat::dire(HeroId::LION)
+            .level(10)
+            .item(ItemId::HEART)
+            .offset(700, 250)
+            .passive(),
+    ])
+    .build();
+    let mark = s.checkpoint();
+    s.hero(vengeful)
+        .cast_on(Ab::MAGIC_MISSILE, first)
+        .until_cast();
+    s.advance(100.ms());
+    s.kill_credited(vengeful, first);
+    s.advance(1.2.s());
+    s.observe_damage_since(mark, second)
+        .by_ability(Ab::MAGIC_MISSILE)
+        .assert_gt(0);
+}
