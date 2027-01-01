@@ -430,3 +430,32 @@ fn battle_fury_cleaves_wider_with_a_gleipnir_picked_up_later() {
     s.advance(100.ms());
     s.observe_damage(wide).by_item("item_bfury").assert_gt(0);
 }
+
+/// Tooltip: Cleave does not work with this ability.
+#[test]
+#[ignore = "pv3 RED: Starbreaker's blows cleave with a Battle Fury"]
+fn starbreaker_does_not_cleave_with_a_battle_fury() {
+    let (mut s, [dawn, foe, beside]) = TestServer::arena([
+        Seat::rad(HeroId::DAWNBREAKER)
+            .level(10)
+            .learn(Ab::STARBREAKER, 1)
+            .item("item_bfury"),
+        Seat::dire(HeroId::CENTAUR).east(200).level(30),
+        Seat::dire(HeroId::SVEN).offset(330, 60).level(30),
+    ])
+    .passive()
+    .build();
+    let mark = s.checkpoint();
+    s.hero(dawn)
+        .cast_on(Ab::STARBREAKER, arena_east(200))
+        .until_cast();
+    s.advance(1500.ms());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::STARBREAKER)
+        .assert_gt(0);
+    for victim in [foe, beside] {
+        s.observe_damage_since(mark, victim)
+            .by_item("item_bfury")
+            .assert_eq(0);
+    }
+}
