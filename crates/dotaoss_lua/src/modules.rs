@@ -114,6 +114,11 @@ impl ModuleBank {
         self.insert_key(format!("{root}/{name}"), source)
     }
 
+    #[cfg(all(test, feature = "native", unix))]
+    pub(crate) fn sources(&self) -> &BTreeMap<String, Vec<u8>> {
+        &self.sources
+    }
+
     fn insert_key(&mut self, key: String, source: &[u8]) -> Result<(), BindingError> {
         if self.sources.contains_key(&key) {
             return Err(BindingError::Configuration("duplicate module name"));

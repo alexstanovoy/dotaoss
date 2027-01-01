@@ -190,8 +190,8 @@ class Standard(unittest.TestCase):
     def test_a_change_of_one_crate_checks_that_crate_and_no_other(self):
         for path, crate, group, more in (
             (CORE, "dotaoss_core", "core", {"clippy", "kani-gate"}),
-            (LUA, "dotaoss_lua", "lua", {"clippy-lua", "clippy-lua-native"}),
-            ("crates/dotaoss_gym/src/lib.rs", "dotaoss_gym", "gym", {"clippy"}),
+            (LUA, "dotaoss_lua", "lua", {"clippy-lua", "clippy-lua-native", "macos-lua"}),
+            ("crates/dotaoss_gym/src/lib.rs", "dotaoss_gym", "gym", {"clippy", "macos-unix"}),
             ("crates/dotaoss_replay/src/lib.rs", "dotaoss_replay", "replay", {"clippy"}),
         ):
             with self.subTest(crate=crate):

@@ -1184,7 +1184,9 @@ fn run_verify_mode(
 #[ignore = "extended gate: requires cloned workshop bot packs via tools/pins.py"]
 fn workshop_top2_5v5_determinism_pin() {
     #[cfg(not(target_os = "linux"))]
-    panic!("workshop_top2_5v5_determinism_pin requires Linux (openat2 sandboxed pack loader)");
+    panic!(
+        "workshop_top2_5v5_determinism_pin requires Linux, where its pin is recorded and verified"
+    );
 
     #[cfg(target_os = "linux")]
     {

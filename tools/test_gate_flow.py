@@ -25,7 +25,7 @@ TOOLS = Path(__file__).resolve().parent
 INSTALL = ".steam/steam/steamapps/common/dota 2 beta/game/dota/pak01_dir.vpk"
 OWN = ("gate", "gate_flow.py", "gate_steps.py")
 STAND_INS = (
-    "check_allow_reasons.py", "check_effect_modifiers.py", "check_measured.py", "codemods/access.py", "crate_graph.py", "debug_assert_audit.py", "feature_forks.py", "fuzz_asan.py", "fuzz_smoke.py", "gate_targets.py", "ignored_audit.sh", "kani.sh",
+    "check_allow_reasons.py", "check_effect_modifiers.py", "check_macos.py", "check_measured.py", "codemods/access.py", "crate_graph.py", "debug_assert_audit.py", "feature_forks.py", "fuzz_asan.py", "fuzz_smoke.py", "gate_targets.py", "ignored_audit.sh", "kani.sh",
     "no_amp_snapshot.py", "no_hand_unitdefs.py", "no_systems_gameplay_consts.py", "no_wall_clock_tests.py", "panic_audit.py", "pins.py",
     "red_ledger.py", "scenarios_layout.py", "stress_tests.py", "tcb_audit.py", "test_groups.py", "test_intervals.py",
 )

@@ -82,9 +82,13 @@ counter, and ticks spent on one-time initialization do not extend it. The next r
 turn was accepted. The worker restores discarded host continuations such as attack-once completion before computing that
 request, while keeping Lua script globals. Cleanup leaves timed-out work to finish on its bounded fuel.
 
-Native directory preloading requires Linux `openat2` and procfs. It pins objects
-before classification, rejects symlinks/submounts/nonregular files and reads sources
-through pinned descriptors. Tree depth, entry count and source bytes are bounded.
+Native directory preloading rejects symlinks, submounts, nonregular files and sources with several hard links, and reads
+a source only through the descriptor that it checked. Tree depth, entry count and source bytes are bounded.
+Linux requires `openat2` and procfs: every entry is pinned before it is classified, and resolved again beneath the pinned
+root. Other Unix platforms, such as macOS, open each entry by name in its already open directory and refuse one that was
+replaced after it was checked, so a directory swapped for a symlink does not lead out of the pack. They are weaker in three
+ways: a replacement may be opened, though not read, before it is refused; a submount is recognized by its device number
+alone; and a symlink swapped into the path above a root, while that root is being opened, is followed.
 Setup I/O has no latency guarantee. Thinks load exclusively from the completed bank.
 `bots/` and bare module names address pack sources; `game/` addresses the optional
 runtime-source root. Diagnostics use logical module names.
@@ -127,7 +131,7 @@ recordings and requires the current wire fingerprint.
 
 ## Building and testing
 
-`dotaoss_lua` is a member of the DotaOSS workspace, outside the default members like `dotaoss_radovid` and `dotaoss_gym` (a plain
+`dotaoss_lua` is a member of the DotaOSS workspace, outside the default members like `dotaoss_dem_convert` and `dotaoss_gym` (a plain
 `cargo build` does not compile the interpreter), and builds on `luagee`, the Lua interpreter, from crates.io. Run these from
 the DotaOSS repository root:
 
@@ -218,10 +222,10 @@ catalogue API counters. Histograms report exact min/max and base-two bucket uppe
 median/p99. No timing measurements or API wrappers are installed for ordinary play.
 CPU splitting distinguishes snapshot capture, unit/ability handle construction, API work
 (excluding that construction), and other script execution. Fuel includes interpreter and host
-charges; it is not a count of bytecodes. On Linux a turn's CPU time uses the thread CPU clock; API
-and handle calls are timed on the monotonic clock, which is read without a system call, and each
-turn scales them by its CPU share of its wall time. Handle and unit lookups are indexed and charge
-one fuel however many handles are pinned or units are tracked.
+charges; it is not a count of bytecodes. A turn's CPU time uses the thread CPU clock on Linux, macOS and
+FreeBSD, and is zero elsewhere, as the other times are; API and handle calls are timed on the monotonic
+clock, which is read without a system call, and each turn scales them by its CPU share of its wall time.
+Handle and unit lookups are indexed and charge one fuel however many handles are pinned or units are tracked.
 `--record-views PATH` records the first joined seat's filtered message stream using the existing
 replay framing. `--replay-in PATH --seat N --hash-keys A,B --rng-seed N` re-feeds it synchronously
 without a server, networking or wall deadlines. Use the same selection policy, source and binary.

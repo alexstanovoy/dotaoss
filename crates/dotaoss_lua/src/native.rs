@@ -48,24 +48,36 @@ use dotaoss_bot_sdk::orders::{Delivery, delivery};
 
 #[cfg(target_os = "linux")]
 mod files;
-#[cfg(target_os = "linux")]
+#[cfg(all(test, unix))]
+mod loader_tests;
+// Linux has the stricter loader of its own, and builds this one to test it.
+#[cfg(all(unix, any(test, not(target_os = "linux"))))]
+mod portable_files;
+#[cfg(unix)]
+mod source_rules;
+#[cfg(unix)]
 mod timing_profiles;
 
 /// Preloads regular Lua files into an immutable-ready bank. Only setup performs filesystem I/O.
-/// Linux requires openat2 and trusted procfs; descendants may contain neither symlinks nor submounts.
+/// Descendants of a root may contain neither symlinks nor submounts. Linux requires openat2 and trusted procfs; other Unix
+/// platforms open each entry from its directory, and refuse one that was replaced between its check and its opening.
 pub fn load_modules(
     pack: &Path,
     runtime: Option<&Path>,
     limits: Limits,
 ) -> Result<ModuleBank, BindingError> {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
-        let mut bank = files::load(pack, runtime, limits)?;
+        #[cfg(target_os = "linux")]
+        use files as loader;
+        #[cfg(not(target_os = "linux"))]
+        use portable_files as loader;
+        let mut bank = loader::load(pack, runtime, limits, source_rules::MAX_ENTRIES)?;
         timing_profiles::populate(&mut bank, runtime)?;
         bank.prepare_workshop();
         Ok(bank)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(unix))]
     {
         let _ = (pack, runtime, limits);
         Err(BindingError::Configuration(

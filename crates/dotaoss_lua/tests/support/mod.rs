@@ -930,3 +930,53 @@ pub fn assert_move_order(turn: &dotaoss_lua::TeamTurn, bot: usize, x: i32, y: i3
         }
     );
 }
+
+/// A directory of a test's own, removed when it ends.
+#[allow(dead_code, reason = "shared among the tests that load files")]
+pub struct Directory(std::path::PathBuf);
+
+#[allow(dead_code, reason = "shared among the tests that load files")]
+impl Directory {
+    pub fn new() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let root = std::env::temp_dir().join(format!(
+            "dotaoss_lua_files_{}_{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        std::fs::create_dir(&root).expect("private fixture directory");
+        Self(root)
+    }
+
+    pub fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for Directory {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).expect("remove owned fixture");
+    }
+}
+
+#[cfg(all(feature = "native", unix, not(target_vendor = "apple")))]
+#[allow(dead_code, reason = "shared among the tests that load files")]
+pub fn make_fifo(path: &std::path::Path) {
+    rustix::fs::mkfifoat(
+        rustix::fs::CWD,
+        path,
+        rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
+    )
+    .expect("fifo");
+}
+
+/// `rustix` creates no FIFO on Apple's platforms.
+#[cfg(all(feature = "native", target_vendor = "apple"))]
+#[allow(dead_code, reason = "shared among the tests that load files")]
+pub fn make_fifo(path: &std::path::Path) {
+    let status = std::process::Command::new("mkfifo")
+        .arg(path)
+        .status()
+        .expect("mkfifo");
+    assert!(status.success(), "mkfifo: {status}");
+}

@@ -1,32 +1,7 @@
-use crate::support;
-
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use crate::support::{self, Directory, make_fifo};
 
 use dotaoss_lua::{Limits, ScriptKind};
 use dotaoss_proto::{HeroId, SlotId, Team};
-
-static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(1);
-struct Directory(PathBuf);
-impl Directory {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "dotaoss_lua_files_{}_{}",
-            std::process::id(),
-            NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir(&root).expect("private fixture directory");
-        Self(root)
-    }
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-impl Drop for Directory {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).expect("remove owned fixture");
-    }
-}
 
 #[test]
 fn preloaded_modules_use_distinct_roots_and_need_no_files_during_think() {
@@ -67,14 +42,7 @@ fn source_reader_refuses_unsafe_sources_with_relative_diagnostics() {
                 std::os::unix::fs::symlink(outside.path().join("secret.lua"), &file)
                     .expect("symlink");
             }
-            1 => rustix::fs::mknodat(
-                rustix::fs::CWD,
-                &file,
-                rustix::fs::FileType::Fifo,
-                rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
-                0,
-            )
-            .expect("fifo"),
+            1 => make_fifo(&file),
             _ => std::fs::write(&file, [b' '; 17]).expect("oversize"),
         }
         let error = dotaoss_lua::native::load_modules(
