@@ -3,6 +3,7 @@ mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, EffectId, Fixed, HeroId, Target};
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::prelude::{dire, duel};
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 const fn fx(n: i32) -> Fixed {
@@ -332,4 +333,24 @@ fn dust_standing_zone_reapply_after_dispel_deals_no_second_damage() {
     s.observe_damage_since(m1, foe)
         .by_item("item_dust")
         .assert_eq(0);
+}
+
+const SHADOW_BLADE: &str = "item_invis_sword";
+
+/// Dust of Appearance takes the invisibility of a hero no debuff can touch, though not his speed.
+#[test]
+#[ignore = "pv3 RED: Dust of Appearance leaves a debuff-immune hero invisible"]
+fn dust_reveals_an_invisible_hero_who_is_debuff_immune() {
+    let (mut s, [sven, foe]) = duel(
+        Seat::rad(HeroId::SVEN).level(10).item("item_dust"),
+        dire(HeroId::PUDGE, 600).items(["item_black_king_bar", SHADOW_BLADE]),
+    );
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.hero(foe).use_item(SHADOW_BLADE).until_cast();
+    s.advance(600.ms());
+    s.observe(foe).invisible.assert_true();
+    s.hero(sven).use_item("item_dust").until_cast();
+    s.advance(200.ms());
+    s.observe(foe).debuff_immune.assert_true();
+    s.observe(foe).invisible.assert_false();
 }

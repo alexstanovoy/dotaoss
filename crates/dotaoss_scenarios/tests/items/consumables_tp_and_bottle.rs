@@ -3,6 +3,7 @@
 
 use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::ServerKits as _;
+use dotaoss_scenarios::helpers::spirit_bear_at;
 use std::time::Duration;
 
 use dotaoss_core::{NeutralKind, rules};
@@ -13,7 +14,7 @@ use dotaoss_proto::{
 };
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Interval, Rounding, Seat, SeatHandle, TestServer,
-    arena_east, arena_offset, item, offset,
+    UnitHandle, arena_east, arena_offset, item, offset,
 };
 
 const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
@@ -1530,4 +1531,88 @@ fn tp_scroll_always_stacks_into_town_portal_across_all_entry_paths() {
     s.hero(hero).item(ItemId::TOWN_PORTAL_SCROLL);
     assert_eq!(s.view(hero).item_charges(ItemId::TOWN_PORTAL_SCROLL), 12);
     assert_no_tp_in_bag(&s, "cheat give_item");
+}
+
+/// Kunkka with `item` in his bag beside an allied Spirit Bear at 500 health.
+fn beside_a_wounded_bear(item: &str) -> (TestServer, dotaoss_testkit::SeatHandle, UnitHandle) {
+    let (mut s, [kunkka, druid, _]) = TestServer::arena([
+        Seat::rad(HeroId::KUNKKA).level(10).item(item),
+        Seat::rad(HeroId::LONE_DRUID).offset(0, 400).level(4),
+        Seat::dire(HeroId::LION).east(1400),
+    ])
+    .passive()
+    .build();
+    let bear = spirit_bear_at(&mut s, druid, arena_east(150));
+    s.set_hp(bear, 500);
+    // Control: unfed, the bear stays where it is.
+    s.advance(500.ms());
+    s.observe(bear)
+        .hp
+        .assert_in(Interval::data("half a second of regeneration", 500..=505));
+    (s, kunkka, bear)
+}
+
+/// The Bottle is used on an allied hero. Live a creep-hero is one: it costs a charge and restores
+/// the whole 110.
+#[test]
+#[ignore = "pv3 RED: a Bottle is refused on an allied creep-hero"]
+fn bottle_restores_an_allied_spirit_bear() {
+    let (mut s, kunkka, bear) = beside_a_wounded_bear("item_bottle");
+    s.hero(kunkka)
+        .try_use_item_on("item_bottle", bear)
+        .allow_rejected();
+    s.advance(3.s());
+    s.observe(kunkka).item("item_bottle").charges.assert_eq(2);
+    s.observe(bear)
+        .hp
+        .assert_in(Interval::data("110 and 3.5 s of regeneration", 610..=622));
+}
+
+/// A Healing Salve is used at once, without the body: live it is handed to an ally in the middle
+/// of a wind-up, and the blow lands when it would have.
+#[test]
+#[ignore = "pv3 RED: giving a Healing Salve to an ally breaks off the giver's attack"]
+fn salve_handed_to_an_ally_does_not_break_off_an_attack() {
+    let (mut s, [giver, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).level(20).item("item_flask"),
+        Seat::rad(HeroId::AXE).offset(0, 150),
+        Seat::dire(HeroId::AXE).offset(140, 0).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.set_hp(ally, 300);
+    let swing = s.checkpoint();
+    s.hero(giver).attack(foe);
+    s.advance(100.ms());
+    s.hero(giver).use_item_on("item_flask", ally);
+    s.advance(300.ms());
+    // Control: the ally has the salve.
+    s.observe(ally).has_effect(EffectId::MENDING).assert_true();
+    s.observe_damage_since(swing, foe)
+        .by_attack()
+        .assert_in(Interval::data("one blow of Sven", 90..=150));
+}
+
+/// Live a Healing Salve and a Clarity ordered a tick apart on an ally behind their giver are both
+/// used: neither waits for a turn.
+#[test]
+#[ignore = "pv3 RED: a Healing Salve for an ally is lost to an order of the next tick"]
+fn salve_and_clarity_ordered_a_tick_apart_both_reach_an_ally() {
+    let (mut s, [giver, ally, _]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).items(["item_flask", "item_clarity"]),
+        Seat::rad(HeroId::SVEN).offset(-150, 0),
+        Seat::dire(HeroId::AXE).east(1500),
+    ])
+    .passive()
+    .build();
+    s.set_hp(ally, 300);
+    s.set_mana(ally, 10);
+    s.hero(giver).use_item_on("item_flask", ally);
+    s.advance(33.ms());
+    s.hero(giver).use_item_on("item_clarity", ally);
+    s.advance(300.ms());
+    // Control: the later of the two was used.
+    s.observe(ally).has_effect(EffectId::CLARITY).assert_true();
+    s.observe(ally).has_effect(EffectId::MENDING).assert_true();
+    s.observe(giver).item("item_flask").has.assert_false();
 }

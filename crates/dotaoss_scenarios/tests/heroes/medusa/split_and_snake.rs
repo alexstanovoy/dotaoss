@@ -3,7 +3,9 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
+use dotaoss_testkit::{
+    DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+};
 
 use super::fx;
 
@@ -567,4 +569,36 @@ fn cold_blooded_with_unlearned_mystic_snake_deals_zero_damage() {
             "Positive control: R1 Mystic Snake counter-snake deals ~65",
             58..=70,
         ));
+}
+
+/// `caster` and a holder of Linken's Sphere at 300 units with Pudge 200 units behind him.
+fn linkens_arena(caster: dotaoss_testkit::SeatSpec) -> (TestServer, [SeatHandle; 3]) {
+    let (mut s, seats) = TestServer::arena([
+        caster.level(25),
+        Seat::dire(HeroId::SVEN)
+            .east(300)
+            .level(20)
+            .item("item_sphere"),
+        Seat::dire(HeroId::PUDGE).east(500).level(20),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+    (s, seats)
+}
+
+#[test]
+#[ignore = "pv3 RED: a Mystic Snake blocked by Linken's Sphere does not jump on"]
+fn mystic_snake_blocked_by_linkens_jumps_on_to_the_next_enemy() {
+    let (mut s, [medusa, blocker, next]) =
+        linkens_arena(Seat::rad(HeroId::MEDUSA).learn(Ab::MYSTIC_SNAKE, 4));
+    s.hero(medusa)
+        .cast_on(Ab::MYSTIC_SNAKE, blocker)
+        .until_cast();
+    s.advance(1.5.s());
+    s.observe_damage(blocker).assert_eq(0);
+    s.observe_damage(next)
+        .by_ability(Ab::MYSTIC_SNAKE)
+        .assert_gt(0);
 }

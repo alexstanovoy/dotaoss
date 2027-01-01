@@ -2,12 +2,15 @@
 //! damage, L15R +0.3s stun, 3 hero attacks to destroy, Linken's, Lotus, BKB, strong dispel,
 //! Shard Rocket Barrage delay/radius/Gleipnir/Afterburner, and Kaya drop mid-flight.
 
-use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_proto::{AbilityId as Ab, DamageKind, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_scenarios::helpers::prelude::dire;
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+};
 
 use super::gyro_passive_vs;
-use dotaoss_scenarios::helpers::fx;
+use dotaoss_scenarios::helpers::{arena_passive, fx};
 
 #[test]
 fn homing_missile_ranks_1_to_4_timeline_l10r_l15r_and_strong_dispel() {
@@ -430,4 +433,39 @@ fn homing_missile_retargets_nearest_enemy_when_target_dies_mid_flight() {
     s.observe_damage_since(m, far_foe)
         .by_ability(Ab::HOMING_MISSILE)
         .assert_eq(0);
+}
+
+/// A Homing Missile whose target has died turns to an enemy hero in its reach before any creep,
+/// however much nearer the creep stands.
+#[test]
+#[ignore = "pv3 RED: a Homing Missile that lost its target turns to the nearest unit, a creep before a hero"]
+fn homing_missile_turns_to_a_hero_before_a_nearer_creep() {
+    let (mut s, [gyro, first, next]) = arena_passive([
+        Seat::rad(HeroId::GYROCOPTER)
+            .level(7)
+            .learn(Ab::HOMING_MISSILE, 4),
+        dire(HeroId::AXE, 1000).item(ItemId::HEART),
+        Seat::dire(HeroId::SNIPER)
+            .offset(900, 280)
+            .item(ItemId::HEART),
+    ]);
+    let creep = s.spawn_demo_melee_creep(gyro, Team::Dire, arena_offset(450, 150));
+    s.unit(creep).disarm_self(20.s()).root_self(20.s());
+
+    let cast = s.checkpoint();
+    s.hero(gyro).cast_on(Ab::HOMING_MISSILE, first).until_cast();
+    s.advance(3.s());
+    s.set_hp(first, 1);
+    s.hero(gyro).hit(first, 1000, DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe(first).alive.assert_false();
+
+    s.advance(2.s());
+    s.observe(creep).alive.assert_true();
+    s.observe_damage_since(cast, next)
+        .by_ability(Ab::HOMING_MISSILE)
+        .assert_in(Interval::data(
+            "rank 4 Homing Missile, 360 magical, on level 1 Sniper",
+            255..=270,
+        ));
 }

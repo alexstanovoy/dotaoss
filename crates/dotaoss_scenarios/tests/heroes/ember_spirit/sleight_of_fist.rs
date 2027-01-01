@@ -1,10 +1,11 @@
 //! Section C: W — Sleight of Fist (`ember_spirit_sleight_of_fist`).
 
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::spirit_bear_at;
 use std::time::Duration;
 
 use dotaoss_proto::{
-    AbilityId as Ab, ControlKind, EffectId as Ef, HeroId, ItemId, TalentSlot, Team,
+    AbilityId as Ab, ControlKind, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot, Team,
 };
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
@@ -346,4 +347,51 @@ fn sleight_of_fist_deals_zero_attack_damage_while_disarmed() {
             "At most 0..=10 Immolation aura burn during brief blink, zero Sleight slash damage",
             0..=10,
         ));
+}
+
+/// Sleight of Fist adds 160 to its blow on a hero at rank 4. Without it Ember Spirit deals the
+/// bear about 60.
+#[test]
+#[ignore = "pv3 RED: Sleight of Fist deals its hero bonus to a Spirit Bear (live 143 to 153; dotaoss 54)"]
+fn sleight_of_fist_deals_its_hero_bonus_to_a_spirit_bear() {
+    let (mut s, [ember, druid]) = TestServer::arena([
+        Seat::rad(HeroId::EMBER_SPIRIT)
+            .level(20)
+            .learn(Ab::SLEIGHT_OF_FIST, 4),
+        Seat::dire(HeroId::LONE_DRUID).east(1700).level(20),
+    ])
+    .passive()
+    .build();
+    let bear = spirit_bear_at(&mut s, druid, arena_east(500));
+    let mark = s.checkpoint();
+    s.hero(ember)
+        .cast_on(Ab::SLEIGHT_OF_FIST, arena_east(500))
+        .until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(mark, bear)
+        .by_ability(Ab::SLEIGHT_OF_FIST)
+        .assert_gt(120);
+}
+
+/// Ember Spirit strikes from 50 units short of his target, on the side he came from.
+#[test]
+#[ignore = "pv3 RED: Sleight of Fist stops 50 units short of its target (live 50; dotaoss 1)"]
+fn sleight_of_fist_strikes_from_fifty_units_away() {
+    let (mut s, [ember, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::EMBER_SPIRIT)
+            .level(20)
+            .learn(Ab::SLEIGHT_OF_FIST, 4),
+        Seat::dire(HeroId::PUDGE).east(1900),
+    ])
+    .passive()
+    .build();
+    s.spawn_demo_melee_creep(ember, Team::Dire, arena_east(400));
+    s.advance(100.ms());
+    s.hero(ember)
+        .cast_on(Ab::SLEIGHT_OF_FIST, arena_east(400))
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(ember)
+        .pos
+        .assert_outside(arena_east(400), Fixed::from_int(45));
 }

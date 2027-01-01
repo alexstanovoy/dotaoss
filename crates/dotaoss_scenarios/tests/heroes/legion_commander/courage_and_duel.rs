@@ -5,7 +5,8 @@ use dotaoss_proto::{
     AbilityId as Ab, CooldownView, EffectId as Ef, HeroId, ItemId, TalentSlot, Team,
 };
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, item};
+use dotaoss_scenarios::helpers::spirit_bear_at;
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, item};
 
 use super::fx;
 
@@ -786,4 +787,75 @@ fn duel_clocks(caster: Seat, foe: Seat) -> [CooldownView; 2] {
             .and_then(|effect| effect.time)
             .expect("a duelist")
     })
+}
+
+#[test]
+#[ignore = "pv3 RED: a Duel sent back by Lotus Orb leaves Legion Commander free to cast"]
+fn duel_sent_back_by_lotus_orb_silences_and_taunts_its_caster() {
+    let (mut s, [legion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LEGION_COMMANDER)
+            .level(25)
+            .learn(Ab::DUEL, 3),
+        Seat::dire(HeroId::SVEN)
+            .east(130)
+            .level(20)
+            .item("item_lotus_orb"),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(foe).use_item_on("item_lotus_orb", foe).until_cast();
+    s.hero(legion).cast_on(Ab::DUEL, foe).until_cast();
+    s.advance(400.ms());
+    s.observe(foe).silenced.assert_true();
+    s.observe(legion).silenced.assert_true();
+    s.observe(legion).taunted.assert_true();
+}
+
+/// Lifesteal is whole from heroes and 60% from creeps, and live a creep-hero is a hero to it. Seven
+/// swings of Lina, each broken off before it lands, draw one counterattack on the Spirit Bear.
+#[test]
+#[ignore = "pv3 RED: Moment of Courage leeches from a creep-hero as from a creep"]
+fn moment_of_courage_leeches_in_full_from_a_spirit_bear() {
+    let (mut s, [legion, druid, lina]) = TestServer::arena([
+        Seat::rad(HeroId::LEGION_COMMANDER)
+            .level(7)
+            .learn(Ab::MOMENT_OF_COURAGE, 1)
+            .items(["item_relic"; 3]),
+        Seat::dire(HeroId::LONE_DRUID).east(1500).level(10),
+        Seat::dire(HeroId::LINA).offset(0, 200),
+    ])
+    .no_auto_attack()
+    .build();
+    let bear = spirit_bear_at(&mut s, druid, arena_east(130));
+    s.unit(bear).disarm_self(20.s());
+    s.set_hp(legion, 400);
+    s.hero(legion).attack(bear);
+    let swing_and_break_off = |s: &mut TestServer| {
+        s.hero(lina).attack(legion);
+        s.advance(500.ms());
+        s.hero(lina).stop();
+        s.advance(700.ms());
+    };
+    for _ in 0..5 {
+        swing_and_break_off(&mut s);
+    }
+    // Control: the sixth swing draws nothing but 1.2 s of regeneration.
+    let before_sixth = s.observe(legion).hp;
+    swing_and_break_off(&mut s);
+    let after_sixth = s.observe(legion).hp;
+    (after_sixth - before_sixth).assert_in(Interval::data("regeneration", 0..=8));
+    let before_seventh = s.observe(legion).hp;
+    let seventh = s.checkpoint();
+    swing_and_break_off(&mut s);
+    // Control: the counterattack itself.
+    s.observe_damage_since(seventh, bear)
+        .by_ability(Ab::MOMENT_OF_COURAGE)
+        .assert_in(Interval::data("a blow with three relics", 165..=190));
+    let after_seventh = s.observe(legion).hp;
+    (after_seventh - before_seventh).assert_in(Interval::data(
+        "55% of the blow and 1.2 s of regeneration",
+        91..=113,
+    ));
 }

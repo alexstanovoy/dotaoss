@@ -1370,3 +1370,27 @@ fn storm_cyclone_holds_a_spirit_bear_no_longer_than_a_hero() {
     s.advance(1.s());
     s.observe(bear).invulnerable.assert_false();
 }
+
+#[test]
+#[ignore = "pv3 RED: no dispel takes Brewed Up off"]
+fn brewed_up_is_taken_off_by_a_basic_dispel() {
+    let (mut s, [brewmaster, _foe]) = TestServer::arena([
+        Seat::rad(Hero::BREWMASTER)
+            .level(18)
+            .skills(&[(Ab::DRUNKEN_BRAWLER, 4), (Ab::THUNDER_CLAP, 4)]),
+        Seat::dire(Hero::SVEN).east(200).level(20),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(brewmaster).cast(Ab::THUNDER_CLAP).until_cast();
+    s.advance(500.ms());
+    s.observe(brewmaster)
+        .has_effect(Ef::BREWED_UP)
+        .assert_true();
+    s.hero(brewmaster).dispel(false, true);
+    s.advance(100.ms());
+    s.observe(brewmaster)
+        .has_effect(Ef::BREWED_UP)
+        .assert_false();
+}

@@ -2,10 +2,14 @@
 //! (`furion_force_of_nature`) & D (Shard) — Curse of the Oldgrowth (`furion_curse_of_the_forest`).
 
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::idle_spirit_bear_at;
+use dotaoss_scenarios::helpers::prelude::{dire, duel};
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, offset,
+};
 
 use super::{furion_passive_vs_pudge, fx};
 
@@ -377,4 +381,115 @@ fn curse_of_the_forest_applies_and_burns_through_bkb() {
             "2 Curse ticks through BKB 60% MR = 14",
             13..=16,
         ));
+}
+
+/// The images of Nature's Prophet curse whom they strike, as he and his treants do: 10% slower for
+/// Pudge, and the burn with it.
+#[test]
+#[ignore = "pv3 RED: an image of Nature's Prophet lays no Curse of the Oldgrowth"]
+fn curse_of_the_oldgrowth_is_laid_by_an_image_of_natures_prophet() {
+    let (mut s, [prophet, foe]) = duel(
+        Seat::rad(HeroId::FURION)
+            .level(15)
+            .shard()
+            .item(ItemId::MANTA),
+        dire(HeroId::PUDGE, 400).item(ItemId::HEART),
+    );
+    s.hero(prophet).use_item(ItemId::MANTA).until_cast();
+    s.advance(200.ms());
+    let (image, spare) = (s.illusion(prophet, 0), s.illusion(prophet, 1));
+    s.hero(prophet).destroy(spare);
+    s.hero(prophet).at(arena_east(-300)).hold();
+
+    let struck = s.checkpoint();
+    s.unit(image).attack(foe).until_hit_on(foe);
+    s.unit(image).stop();
+    s.advance(100.ms());
+    s.observe(foe)
+        .has_effect(Ef::CURSE_OF_THE_FOREST)
+        .assert_true();
+    s.advance(1.s());
+    s.observe_damage_since(struck, foe)
+        .by_ability(Ab::CURSE_OF_THE_FOREST)
+        .assert_eq(18);
+}
+
+/// A treant has Spirit of the Forest of its own, so a Break on Nature's Prophet takes his bonus and
+/// leaves the treant its.
+#[test]
+#[ignore = "pv3 RED: a Break on Nature's Prophet takes Spirit of the Forest from his treants too"]
+fn treants_keep_spirit_of_the_forest_while_their_prophet_is_broken() {
+    let (mut s, [prophet, foe]) = duel(
+        Seat::rad(HeroId::FURION)
+            .level(15)
+            .skills(&[(Ab::SPROUT, 4), (Ab::FORCE_OF_NATURE, 4)]),
+        dire(HeroId::LINA, 700).items([ItemId::HEART; 2]),
+    );
+    let grove = arena_east(200);
+    s.hero(prophet).cast_on(Ab::SPROUT, grove).until_cast();
+    s.advance(100.ms());
+    s.hero(prophet)
+        .cast_on(Ab::FORCE_OF_NATURE, grove)
+        .until_cast();
+    s.advance(100.ms());
+    let treant = |s: &mut TestServer, n| {
+        s.summoned(prophet, Ab::FORCE_OF_NATURE, "npc_dota_furion_treant", n)
+    };
+    let striker = treant(&mut s, 0);
+    s.unit(striker).at(arena_east(600)).hold();
+    for (n, (dx, dy)) in (1..).zip([(700, 100), (700, -100), (790, 60), (790, -60)]) {
+        let beside = treant(&mut s, n);
+        s.unit(beside).disarm_self(20.s());
+        s.unit(beside).at(arena_offset(dx, dy)).hold();
+    }
+    s.apply_silver_edge_break(prophet);
+    s.advance(100.ms());
+    s.observe(prophet).broken.assert_true();
+    let struck = s.checkpoint();
+    s.unit(striker).attack(foe).until_hit_on(foe);
+    s.observe_damage_since(struck, foe)
+        .assert_in(Interval::data(
+            "43..47 with at least 16% for four treants, and 20 on heroes, past 3.5 armor",
+            57..=65,
+        ));
+}
+
+fn druid(east: i32) -> Seat {
+    dire(HeroId::LONE_DRUID, east).level(18)
+}
+
+/// The extra damage a treant deals heroes reaches a Spirit Bear: 65 raw a blow, not 45, past his
+/// armor and his 16 of block.
+#[test]
+#[ignore = "pv3 RED: a treant deals a Spirit Bear no hero damage"]
+fn a_treants_hero_damage_counts_a_spirit_bear() {
+    let (mut s, [prophet, druid]) = duel(
+        Seat::rad(HeroId::FURION)
+            .level(18)
+            .skills(&[(Ab::SPROUT, 1), (Ab::FORCE_OF_NATURE, 4)]),
+        druid(1200),
+    );
+    let bear = idle_spirit_bear_at(&mut s, druid, arena_offset(0, 300));
+    let grove = arena_offset(0, 900);
+    s.hero(prophet).cast_on(Ab::SPROUT, grove).until_cast();
+    s.advance(200.ms());
+    s.hero(prophet)
+        .cast_on(Ab::FORCE_OF_NATURE, grove)
+        .until_cast();
+    s.advance(300.ms());
+    let treant = |s: &mut TestServer, nth| {
+        s.summoned(prophet, Ab::FORCE_OF_NATURE, "npc_dota_furion_treant", nth)
+    };
+    for nth in 1..5 {
+        let idle = treant(&mut s, nth);
+        s.unit(idle).at(arena_offset(1500, 0)).hold();
+        s.unit(idle).disarm_self(30.s());
+    }
+    let treant = treant(&mut s, 0);
+    let start = s.checkpoint();
+    for _ in 0..6 {
+        s.unit(treant).attack(bear).until_hit_on(bear);
+    }
+    s.unit(treant).stop();
+    s.observe_damage_since(start, bear).assert_gt(175);
 }

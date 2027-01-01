@@ -59,3 +59,36 @@ fn serrated_shiv_dormant_curio_scales_current_hp_damage() {
             315..=375,
         ));
 }
+
+/// Serrated Shiv on an image takes the whole tenth of its target's health: Item Potency lowers its
+/// chance alone. The images deal 15 a blow of their own, so the strongest blow is a proc.
+#[test]
+#[ignore = "pv3 RED: an image's Serrated Shiv takes a third of its share of health"]
+fn serrated_shiv_of_an_image_takes_its_whole_share_of_health() {
+    let (mut s, [maiden, foe]) = duel(
+        Seat::rad(Hero::CRYSTAL_MAIDEN)
+            .neutral(3, "item_serrated_shiv", None)
+            .items([
+                "item_manta",
+                "item_hyperstone",
+                "item_hyperstone",
+                "item_hyperstone",
+            ]),
+        dire(Hero::LINA, 400).level(30).items([Item::HEART; 4]),
+    );
+    s.hero(maiden).use_item(Item::MANTA).until_cast();
+    s.hero(maiden).disarm_self(30.s());
+    s.advance(200.ms());
+    for image in [s.illusion(maiden, 0), s.illusion(maiden, 1)] {
+        s.unit(image).attack(foe);
+    }
+    let blows = s
+        .measure(maiden, |s| s.advance(18.s()))
+        .damaged(foe)
+        .amounts();
+    let strongest = blows.iter().copied().max().unwrap_or(0);
+    assert!(
+        strongest > 200,
+        "a tenth of 5200 health less her armor is 265, a third of it 88: {blows:?}"
+    );
+}

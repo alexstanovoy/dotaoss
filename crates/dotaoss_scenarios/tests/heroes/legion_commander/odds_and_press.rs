@@ -1,8 +1,11 @@
 //! Overwhelming Odds (`legion_commander_overwhelming_odds`) and
 //! Press the Attack (`legion_commander_press_the_attack`) tests (7.42a build 7029).
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_proto::{
+    AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, TalentSlot, Team,
+};
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::spirit_bear_at;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
 use super::fx;
@@ -394,4 +397,72 @@ fn overwhelming_odds_shard_barrier_counts_full_damage_on_killing_blow() {
         "Full ~283 Shard barrier from 1 surviving + 1 killed Lion cuts Dagon 5 loss to ~266",
         255..=280,
     ));
+}
+
+/// Stonehall Plate is half of what Overwhelming Odds deals to heroes. Live a creep-hero is one of
+/// them: 150 on the Spirit Bear, 112 after its magic resistance, is a barrier of 56.
+#[test]
+#[ignore = "pv3 RED: Overwhelming Odds raises no barrier from the damage to a creep-hero"]
+fn overwhelming_odds_barrier_counts_the_damage_to_a_spirit_bear() {
+    let (mut s, [legion, foe, druid]) = TestServer::arena([
+        Seat::rad(HeroId::LEGION_COMMANDER)
+            .level(10)
+            .learn(Ab::OVERWHELMING_ODDS, 4)
+            .shard(),
+        Seat::dire(HeroId::AXE).east(1500),
+        Seat::dire(HeroId::LONE_DRUID).east(1400).level(4),
+    ])
+    .passive()
+    .build();
+    let bear = spirit_bear_at(&mut s, druid, arena_offset(200, 200));
+    let cast = s.checkpoint();
+    s.hero(legion).cast(Ab::OVERWHELMING_ODDS).until_cast();
+    s.advance(100.ms());
+    // Control: the bear was hit.
+    s.observe_damage_since(cast, bear)
+        .by_ability(Ab::OVERWHELMING_ODDS)
+        .assert_in(Interval::data(
+            "150 through 25% magic resistance",
+            110..=114,
+        ));
+    s.observe(legion)
+        .has_effect(Ef::OVERWHELMING_ODDS_SHIELD)
+        .assert_true();
+    let struck = s.checkpoint();
+    s.hero(foe).hit(legion, 300, DamageKind::Pure);
+    s.advance(66.ms());
+    s.observe_damage_since(struck, legion)
+        .total()
+        .assert_in(Interval::data("300 less the barrier of 56", 242..=246));
+}
+
+/// Aghanim's Scepter makes Press the Attack an area ability on friendly units. Live an allied
+/// courier in the area gets it.
+#[test]
+#[ignore = "pv3 RED: Press the Attack with Aghanim's Scepter passes an allied courier by"]
+fn scepter_press_the_attack_reaches_an_allied_courier() {
+    let (mut s, [legion, ally, _]) = TestServer::arena([
+        Seat::rad(HeroId::LEGION_COMMANDER)
+            .level(10)
+            .learn(Ab::PRESS_THE_ATTACK, 1)
+            .scepter(),
+        Seat::rad(HeroId::LICH).offset(0, 200),
+        Seat::dire(HeroId::AXE).east(1400),
+    ])
+    .passive()
+    .build();
+    let courier = s.bind_courier(legion);
+    s.unit(courier)
+        .at(dotaoss_testkit::arena_offset(200, 0))
+        .hold();
+    s.hero(legion)
+        .cast_on(Ab::PRESS_THE_ATTACK, legion)
+        .until_effect(legion, Ef::PRESS_THE_ATTACK);
+    // Control: an ally as near gets it.
+    s.observe(ally)
+        .has_effect(Ef::PRESS_THE_ATTACK)
+        .assert_true();
+    s.observe(courier)
+        .has_effect(Ef::PRESS_THE_ATTACK)
+        .assert_true();
 }

@@ -493,3 +493,38 @@ fn tidebringer_l25_armor_pierce_increases_primary_damage_against_high_armor() {
             118..=134,
         ));
 }
+
+/// The torrent's lift is no subject of status resistance, while the slow it leaves is. Live an
+/// enemy with Sange and Yasha stays up for the whole 1.4 s, and then is slowed for 16% less.
+#[test]
+#[ignore = "pv3 RED: status resistance shortens the lift of Torrent"]
+fn torrent_lifts_a_status_resistant_enemy_for_as_long() {
+    let (mut s, [kunkka, plain, resistant]) = TestServer::arena([
+        Seat::rad(HeroId::KUNKKA).level(10).learn(Ab::TORRENT, 4),
+        Seat::dire(HeroId::AXE).offset(300, 60).item(ItemId::HEART),
+        Seat::dire(HeroId::AXE)
+            .offset(300, -60)
+            .item(ItemId::HEART)
+            .item(ItemId::SANGE_AND_YASHA),
+    ])
+    .passive()
+    .build();
+    s.hero(kunkka)
+        .cast_on(Ab::TORRENT, arena_east(300))
+        .until_effect(plain, Ef::TORRENT_STUN);
+    s.advance(4.9.s());
+    // Control: 4 s of slow are 3.36 s to one of them.
+    s.observe(plain).has_effect(Ef::TORRENT_SLOW).assert_true();
+    s.observe(resistant)
+        .has_effect(Ef::TORRENT_SLOW)
+        .assert_false();
+    s.hero(kunkka).refresh();
+    s.advance(1.s());
+    s.hero(kunkka)
+        .cast_on(Ab::TORRENT, arena_east(300))
+        .until_effect(plain, Ef::TORRENT_STUN);
+    s.advance(1.3.s());
+    // Control: one is still up.
+    s.observe(plain).stunned.assert_true();
+    s.observe(resistant).stunned.assert_true();
+}

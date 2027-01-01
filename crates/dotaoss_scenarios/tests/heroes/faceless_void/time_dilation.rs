@@ -1,6 +1,7 @@
 //! Section C: W — Time Dilation (`faceless_void_time_dilation`).
 
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::spirit_bear_at;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot, Team};
@@ -377,4 +378,52 @@ fn time_dilation_shard_self_buff_ignores_enemy_lane_creeps() {
         .has_effect(Ef::TIME_DILATION_SELFBUFF)
         .assert_false();
     s.observe(fv).move_speed.assert_eq(fx(300));
+}
+
+fn void_with_dilation() -> Seat {
+    Seat::rad(HeroId::FACELESS_VOID)
+        .level(20)
+        .learn(Ab::TIME_DILATION, 4)
+}
+
+/// One stack of the Shard's buff is 12% movement speed at rank 4: 300 becomes 336.
+#[test]
+#[ignore = "pv3 RED: the Time Dilation Shard buff counts a Spirit Bear (live 336 speed; dotaoss 300)"]
+fn time_dilation_shard_buff_counts_a_spirit_bear() {
+    let (mut s, [void, druid]) = TestServer::arena([
+        void_with_dilation().shard(),
+        Seat::dire(HeroId::LONE_DRUID).east(1500).level(20),
+    ])
+    .passive()
+    .build();
+    spirit_bear_at(&mut s, druid, arena_east(450));
+    s.hero(void).cast(Ab::TIME_DILATION).until_cast();
+    s.advance(100.ms());
+    s.observe(void).move_speed.assert_eq(Fixed::from_int(336));
+}
+
+/// One stack slows by 7% at rank 4. A spell that can be cast again is not on cooldown, though
+/// a charge of it is still coming back.
+#[test]
+#[ignore = "pv3 RED: a charge coming back is no Time Dilation stack (live 1 stack; dotaoss 2)"]
+fn time_dilation_does_not_count_a_charge_coming_back() {
+    let (mut s, [void, sniper]) = TestServer::arena([
+        void_with_dilation(),
+        Seat::dire(HeroId::SNIPER)
+            .east(450)
+            .level(20)
+            .learn(Ab::SHRAPNEL, 4),
+    ])
+    .passive()
+    .build();
+    s.hero(sniper)
+        .cast_on(Ab::SHRAPNEL, arena_east(1700))
+        .until_cast();
+    s.advance(1.s());
+    s.observe(sniper).move_speed.assert_eq(Fixed::from_int(285));
+    s.hero(void).cast(Ab::TIME_DILATION).until_cast();
+    s.advance(200.ms());
+    s.observe(sniper)
+        .move_speed
+        .assert_in(Interval::ratio(Fixed::from_int(285), 93, 100));
 }

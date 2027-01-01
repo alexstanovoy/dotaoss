@@ -6,7 +6,10 @@ use dotaoss_proto::{
     AbilityId as Ab, EffectId as Ef, HeroId, ItemId, StatusFlags, TalentSlot, Team, TickRate,
 };
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, offset};
+use dotaoss_scenarios::helpers::spirit_bear_at;
+use dotaoss_testkit::{
+    DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east, offset,
+};
 
 use super::{ench_passive_vs, ench_vs, fx};
 
@@ -868,4 +871,109 @@ fn dotaoss_bug_sproink_can_cast_while_enchantress_is_rooted() {
             "10 s less the half second since",
             9.4.s()..=9.6.s(),
         ));
+}
+
+/// Little Friends cast on Pudge 100 ms ago, with an allied bear and an enemy creep in reach.
+fn little_friends_beside_a_bear() -> (TestServer, UnitHandle, UnitHandle, SeatHandle) {
+    let (mut s, [enchantress, foe, druid]) = TestServer::arena([
+        Seat::rad(HeroId::ENCHANTRESS).level(20).scepter(),
+        Seat::dire(HeroId::PUDGE)
+            .east(500)
+            .level(20)
+            .item(ItemId::HEART),
+        Seat::rad(HeroId::LONE_DRUID).east(-300).level(20),
+    ])
+    .passive()
+    .build();
+    let bear = spirit_bear_at(&mut s, druid, arena_east(200));
+    let creep = s.spawn_demo_melee_creep(enchantress, Team::Dire, arena_east(800));
+    s.advance(200.ms());
+    s.hero(enchantress)
+        .cast_on(Ab::LITTLE_FRIENDS, foe)
+        .until_cast();
+    s.advance(100.ms());
+    (s, bear, creep, foe)
+}
+
+/// Little Friends calls creeps, and a creep-hero is none of them.
+#[test]
+#[ignore = "pv3 RED: Little Friends does not call a Spirit Bear (live no frenzy; dotaoss frenzies it)"]
+fn little_friends_does_not_call_a_spirit_bear() {
+    let (s, bear, creep, _foe) = little_friends_beside_a_bear();
+    s.observe(creep)
+        .has_effect(Ef::LITTLE_FRIENDS)
+        .assert_true();
+    s.observe(bear)
+        .has_effect(Ef::LITTLE_FRIENDS)
+        .assert_false();
+}
+
+/// The root lasts 2 s and half a second for every creep called: 2.5 s for the one creep here.
+#[test]
+#[ignore = "pv3 RED: a Spirit Bear does not lengthen Little Friends' root (live 2.5 s; dotaoss 3 s)"]
+fn little_friends_root_is_not_lengthened_by_a_spirit_bear() {
+    let (mut s, _bear, _creep, foe) = little_friends_beside_a_bear();
+    s.advance(2.1.s());
+    s.observe(foe).rooted.assert_true();
+    s.advance(500.ms());
+    s.observe(foe).rooted.assert_false();
+}
+
+/// Two spears fly at a foe in reach, but a disarmed Enchantress has none to throw.
+#[test]
+#[ignore = "pv3 RED: Sproink throws no spears while Enchantress is disarmed (live 0; dotaoss 257)"]
+fn sproink_throws_no_spears_while_disarmed() {
+    let (mut s, [enchantress, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ENCHANTRESS)
+            .level(20)
+            .learn(Ab::IMPETUS, 4)
+            .shard(),
+        Seat::dire(HeroId::PUDGE)
+            .east(400)
+            .level(20)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    let armed = s.checkpoint();
+    s.hero(enchantress).cast(Ab::BUNNY_HOP).until_cast();
+    s.advance(1500.ms());
+    s.observe_damage_since(armed, foe)
+        .by_ability(Ab::IMPETUS)
+        .assert_gt(0);
+
+    s.hero(enchantress)
+        .at(arena_east(0))
+        .face_toward(foe)
+        .refresh_hero(true, true)
+        .disarm_self(3.s());
+    s.advance(100.ms());
+    let disarmed = s.checkpoint();
+    s.hero(enchantress).cast(Ab::BUNNY_HOP).until_cast();
+    s.advance(1500.ms());
+    s.observe_damage_since(disarmed, foe).assert_eq(0);
+}
+
+/// The spears leave at the top of the 0.4 s hop, 250 units behind where it began. At 900 speed they
+/// reach a creep 300 units ahead 0.8 s after the cast.
+#[test]
+#[ignore = "pv3 RED: Sproink's spears leave at the top of the hop (live they land after 0.8 s; dotaoss after 0.27 s)"]
+fn sproink_throws_its_spears_at_the_top_of_the_hop() {
+    let (mut s, [enchantress, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::ENCHANTRESS)
+            .level(20)
+            .learn(Ab::IMPETUS, 4)
+            .shard(),
+        Seat::dire(HeroId::PUDGE).east(1900),
+    ])
+    .passive()
+    .build();
+    let creep = s.spawn_demo_melee_creep(enchantress, Team::Dire, arena_east(300));
+    s.advance(200.ms());
+    let mark = s.checkpoint();
+    s.hero(enchantress).cast(Ab::BUNNY_HOP).until_cast();
+    s.advance(600.ms());
+    s.observe_damage_since(mark, creep).assert_eq(0);
+    s.advance(500.ms());
+    s.observe_damage_since(mark, creep).assert_gt(0);
 }

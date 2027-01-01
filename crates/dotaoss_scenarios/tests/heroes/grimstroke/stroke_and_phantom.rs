@@ -2,6 +2,8 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::prelude::{dire, duel};
+use dotaoss_scenarios::helpers::{night_arena, warlock_golem_at};
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{fx, grim_passive_vs, grim_vs};
@@ -751,4 +753,62 @@ fn phantoms_embrace_latches_at_750u_in_live_flight_time() {
             "Phantom latches at 750u in ~0.40s (18s - 0.43s = 17.57s; NOT 0.53s / 17.47s)",
             17.55.s()..=17.75.s(),
         ));
+}
+
+fn golem_keeper(east: i32) -> Seat {
+    dire(HeroId::WARLOCK, east)
+        .level(18)
+        .learn(Ab::CHAOTIC_OFFERING, 1)
+        .item(ItemId::HEART)
+}
+
+/// Stroke of Fate takes a creep-hero for a creep: what a Warlock Golem adds to the blow on the hero
+/// behind it is a creep's share, not a hero's.
+#[test]
+#[ignore = "pv3 RED: Stroke of Fate counts a creep-hero as a hero"]
+fn stroke_of_fate_counts_a_creep_hero_as_a_creep() {
+    let (mut s, [grimstroke, warlock]) = duel(
+        Seat::rad(HeroId::GRIMSTROKE)
+            .level(18)
+            .learn(Ab::STROKE_OF_FATE, 4),
+        golem_keeper(800),
+    );
+    let golem = warlock_golem_at(&mut s, warlock, arena_east(300));
+    s.hero(warlock).at(arena_east(600)).hold();
+    s.advance(100.ms());
+
+    let painted = s.checkpoint();
+    s.hero(grimstroke)
+        .cast_on(Ab::STROKE_OF_FATE, arena_east(800))
+        .until_cast();
+    s.advance(1200.ms());
+    // Control: the wave went through the golem first.
+    s.observe_damage_since(painted, golem)
+        .by_ability(Ab::STROKE_OF_FATE)
+        .assert_gt(0);
+    s.observe_damage_since(painted, warlock)
+        .by_ability(Ab::STROKE_OF_FATE)
+        .assert_in(Interval::data(
+            "260 and a creep's share, resisted",
+            195..=197,
+        ));
+}
+
+/// Phantom's Embrace shares its target's own sight, 800 by night, for as long as it lasts.
+#[test]
+#[ignore = "pv3 RED: Phantom's Embrace shows only the 200 around the phantom"]
+fn phantoms_embrace_shows_the_ground_around_its_target() {
+    let (mut s, [grimstroke, held, beyond]) = night_arena([
+        Seat::rad(HeroId::GRIMSTROKE)
+            .level(18)
+            .learn(Ab::PHANTOMS_EMBRACE, 1),
+        dire(HeroId::LION, 750).level(18).item(ItemId::HEART),
+        dire(HeroId::SVEN, 1050).level(18),
+    ]);
+    s.observe_visible(grimstroke, beyond).assert_false();
+    s.hero(grimstroke)
+        .cast_on(Ab::PHANTOMS_EMBRACE, held)
+        .until_cast();
+    s.advance(1500.ms());
+    s.observe_visible(grimstroke, beyond).assert_true();
 }

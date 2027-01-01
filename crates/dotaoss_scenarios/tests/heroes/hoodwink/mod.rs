@@ -9,6 +9,8 @@ use dotaoss_proto::{
     AbilityId as Ab, EffectId as Ef, Fixed, HeroId as Hero, ItemId as Item, TalentSlot, Team, Vec2,
 };
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::prelude::dire;
+use dotaoss_scenarios::helpers::{arena_passive, night_arena, warlock_golem_at};
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
 };
@@ -2117,4 +2119,280 @@ fn hoodwink_acorn_shot_triggers_linkens_on_impact_not_cast() {
         .item(Item::LINKENS_SPHERE)
         .cooldown
         .assert_gt(10.s());
+}
+
+/// The acorn is a missile like any other: Pudge, who blinks away while it flies at him, is not
+/// struck, and the acorn bounces on from where it came down, to Lion beside that spot.
+#[test]
+#[ignore = "pv3 RED: Acorn Shot follows a target that blinked away from it"]
+fn acorn_shot_is_dodged_by_a_blink_and_bounces_from_where_it_lands() {
+    let (mut s, [hoodwink, pudge, lion]) = arena_passive([
+        Seat::rad(Hero::HOODWINK)
+            .level(10)
+            .learn(Ab::HOODWINK_ACORN_SHOT, 4),
+        dire(Hero::PUDGE, 700).items(["item_heart", "item_blink"]),
+        Seat::dire(Hero::LION).offset(700, 250).item(Item::HEART),
+    ]);
+    let cast = s.checkpoint();
+    s.hero(hoodwink)
+        .cast_on(Ab::HOODWINK_ACORN_SHOT, pudge)
+        .until_cast();
+    s.hero(pudge)
+        .use_item_on("item_blink", arena_east(1700))
+        .until_cast();
+    s.advance(2.s());
+    s.observe_damage_since(cast, pudge).assert_eq(0);
+    s.observe_damage_since(cast, lion).assert_gt(0);
+}
+
+/// A bounce of the acorn is dodged like its first flight.
+#[test]
+#[ignore = "pv3 RED: a bounce of Acorn Shot follows a target that blinked away from it"]
+fn a_bounce_of_acorn_shot_is_dodged_by_a_blink() {
+    let (mut s, [hoodwink, pudge, lion]) = arena_passive([
+        Seat::rad(Hero::HOODWINK)
+            .level(10)
+            .learn(Ab::HOODWINK_ACORN_SHOT, 1),
+        dire(Hero::PUDGE, 300).item(Item::HEART),
+        Seat::dire(Hero::LION)
+            .offset(300, 480)
+            .items(["item_heart", "item_blink"]),
+    ]);
+    let cast = s.checkpoint();
+    s.hero(hoodwink)
+        .cast_on(Ab::HOODWINK_ACORN_SHOT, pudge)
+        .until_damage_on(pudge);
+    // The next flight starts 0.1 s after the hit and takes 0.2 s over the 480 units.
+    s.advance(150.ms());
+    s.hero(lion)
+        .use_item_on("item_blink", arena_offset(300, 1600))
+        .until_cast();
+    s.advance(1.s());
+    s.observe_damage_since(cast, lion).assert_eq(0);
+}
+
+/// Decoy's invisibility ends as Hoodwink casts a spell, as any that does not say otherwise does.
+#[test]
+#[ignore = "pv3 RED: Hoodwink stays invisible under Decoy through her own casts"]
+fn decoy_invisibility_ends_as_hoodwink_casts_a_spell() {
+    let (mut s, [hoodwink, foe]) = duel(
+        Seat::rad(Hero::HOODWINK)
+            .level(18)
+            .learn(Ab::HOODWINK_ACORN_SHOT, 4)
+            .scepter(),
+        dire(Hero::PUDGE, 500).item(Item::HEART),
+    );
+    s.hero(hoodwink).cast(Ab::HOODWINK_DECOY).until_cast();
+    s.advance(500.ms());
+    s.observe(hoodwink).invisible.assert_true();
+    s.hero(hoodwink)
+        .cast_on(Ab::HOODWINK_ACORN_SHOT, foe)
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(hoodwink).invisible.assert_false();
+}
+
+/// An item aimed at the Decoy sets it off like a spell or an attack does: the Decoy is gone, and its
+/// net catches whoever aimed it.
+#[test]
+#[ignore = "pv3 RED: an item aimed at a Decoy does not set it off"]
+fn decoy_is_set_off_by_an_item_aimed_at_it() {
+    let (mut s, [hoodwink, foe]) = duel(
+        Seat::rad(Hero::HOODWINK).level(18).scepter(),
+        dire(Hero::LION, 400).items(["item_heart", "item_orchid"]),
+    );
+    s.hero(hoodwink).cast(Ab::HOODWINK_DECOY).until_cast();
+    let decoy = s.illusion(hoodwink, 0);
+    s.advance(200.ms());
+    s.hero(hoodwink).at(arena_east(-300)).hold();
+    s.hero(foe).use_item_on("item_orchid", decoy).until_cast();
+    s.advance(900.ms());
+    s.observe(decoy).alive.assert_false();
+    s.observe(foe).stunned.assert_true();
+}
+
+/// The net a Decoy throws is the lesser one: it holds for 1.6 s and deals no damage, whatever the
+/// rank of Hoodwink's own Bushwhack.
+#[test]
+#[ignore = "pv3 RED: the net of a Decoy deals the damage of Hoodwink's Bushwhack"]
+fn the_net_of_a_decoy_deals_no_damage() {
+    let (mut s, [hoodwink, foe]) = duel(
+        Seat::rad(Hero::HOODWINK)
+            .level(18)
+            .learn(Ab::HOODWINK_BUSHWHACK, 4)
+            .scepter(),
+        dire(Hero::PUDGE, 140).item(Item::HEART),
+    );
+    s.hero(hoodwink).cast(Ab::HOODWINK_DECOY).until_cast();
+    let decoy = s.illusion(hoodwink, 0);
+    s.advance(100.ms());
+    s.hero(hoodwink).at(arena_east(-300)).hold();
+    let set_off = s.checkpoint();
+    s.hero(foe)
+        .attack(decoy)
+        .until_effect(foe, Ef::HOODWINK_BUSHWHACK_TRAP);
+    s.observe(foe).stunned.assert_true();
+    s.advance(2.s());
+    s.observe_damage_since(set_off, foe).assert_eq(0);
+}
+
+/// Mistwoods Wayfarer turns no attack into a tree Acorn Shot grew: with only that tree in reach,
+/// every blow lands on Hoodwink.
+#[test]
+#[ignore = "pv3 RED: Mistwoods Wayfarer spends the tree of Acorn Shot on an attack"]
+fn mistwoods_wayfarer_leaves_the_tree_of_acorn_shot_alone() {
+    let (mut s, [hoodwink, foe]) = duel(
+        Seat::rad(Hero::HOODWINK)
+            .level(30)
+            .learn(Ab::HOODWINK_ACORN_SHOT, 1)
+            .items([Item::HEART; 4]),
+        dire(Hero::LINA, 340)
+            .level(18)
+            .items(["item_hyperstone"; 3]),
+    );
+    let tree = arena_east(-140);
+    s.hero(hoodwink)
+        .cast_on(Ab::HOODWINK_ACORN_SHOT, tree)
+        .until_cast();
+    s.advance(400.ms());
+    let first = s.checkpoint();
+    s.hero(foe).attack(hoodwink);
+    s.advance(18.s());
+    s.observe_damage_since(first, hoodwink)
+        .assert_in(Interval::data("41..43 blows of 51.7..55.2", 2120..=2374));
+}
+
+fn golem_keeper(east: i32) -> Seat {
+    dire(Hero::WARLOCK, east)
+        .level(18)
+        .learn(Ab::CHAOTIC_OFFERING, 1)
+        .item(Item::HEART)
+}
+
+/// Sharpshooter takes a creep-hero for a creep: the bolt goes through a Warlock Golem for half its
+/// damage and strikes the hero behind it in full.
+#[test]
+#[ignore = "pv3 RED: the bolt of Sharpshooter stops at a creep-hero"]
+fn sharpshooter_flies_through_a_creep_hero() {
+    let (mut s, [hoodwink, warlock]) = duel(
+        Seat::rad(Hero::HOODWINK)
+            .level(18)
+            .learn(Ab::HOODWINK_SHARPSHOOTER, 1),
+        golem_keeper(800),
+    );
+    let golem = warlock_golem_at(&mut s, warlock, arena_east(400));
+
+    let aimed = s.checkpoint();
+    s.hero(hoodwink)
+        .cast_on(Ab::HOODWINK_SHARPSHOOTER, arena_east(800))
+        .until_cast();
+    s.advance(1500.ms());
+    s.hero(hoodwink)
+        .cast(Ab::HOODWINK_SHARPSHOOTER_RELEASE)
+        .until_cast();
+    s.advance(1.s());
+    // Control: the golem stood in the way.
+    s.observe_damage_since(aimed, golem)
+        .by_ability(Ab::HOODWINK_SHARPSHOOTER)
+        .assert_gt(0);
+    s.observe_damage_since(aimed, warlock)
+        .by_ability(Ab::HOODWINK_SHARPSHOOTER)
+        .assert_gt(0);
+}
+
+/// Bushwhack shows its team the spot the net comes down on.
+#[test]
+#[ignore = "pv3 RED: Bushwhack gives no sight of the spot its net comes down on"]
+fn bushwhack_shows_the_spot_it_lands_on() {
+    let (mut s, [hoodwink, foe]) = night_arena([
+        Seat::rad(Hero::HOODWINK)
+            .level(18)
+            .learn(Ab::HOODWINK_BUSHWHACK, 1),
+        dire(Hero::LION, 1000).level(18),
+    ]);
+    s.observe_visible(hoodwink, foe).assert_false();
+    s.hero(hoodwink)
+        .cast_on(Ab::HOODWINK_BUSHWHACK, arena_east(900))
+        .until_cast();
+    s.advance(1200.ms());
+    s.observe_visible(hoodwink, foe).assert_true();
+}
+
+/// The bolt of Sharpshooter leaves sight of whom it struck, seconds after it flew by.
+#[test]
+#[ignore = "pv3 RED: a hero Sharpshooter struck is out of sight at once"]
+fn sharpshooter_keeps_whom_it_struck_in_sight() {
+    let (mut s, [hoodwink, foe]) = night_arena([
+        Seat::rad(Hero::HOODWINK)
+            .level(18)
+            .learn(Ab::HOODWINK_SHARPSHOOTER, 1),
+        dire(Hero::LION, 1150).level(18).item(Item::HEART),
+    ]);
+    s.observe_visible(hoodwink, foe).assert_false();
+    let whole = s.observe(foe).hp;
+    s.hero(hoodwink)
+        .cast_on(Ab::HOODWINK_SHARPSHOOTER, arena_east(800))
+        .until_cast();
+    s.advance(1.s());
+    s.hero(hoodwink)
+        .cast(Ab::HOODWINK_SHARPSHOOTER_RELEASE)
+        .until_cast();
+    s.advance(2.s());
+    // Control: the bolt struck him.
+    (whole - s.observe(foe).hp).assert_gt(50);
+    s.observe_visible(hoodwink, foe).assert_true();
+}
+
+/// The tree Acorn Shot grows keeps the ground around it in sight, so it hides nobody close behind it.
+#[test]
+#[ignore = "pv3 RED: the tree of Acorn Shot gives no sight"]
+fn the_tree_of_acorn_shot_shows_the_ground_around_it() {
+    let (mut s, [hoodwink, foe]) = night_arena([
+        Seat::rad(Hero::HOODWINK)
+            .level(18)
+            .learn(Ab::HOODWINK_ACORN_SHOT, 1),
+        dire(Hero::LION, 700),
+    ]);
+    s.observe_visible(hoodwink, foe).assert_true();
+    s.hero(hoodwink)
+        .cast_on(Ab::HOODWINK_ACORN_SHOT, arena_east(560))
+        .until_cast();
+    s.advance(2.s());
+    s.observe_visible(hoodwink, foe).assert_true();
+}
+
+/// A Lion Hoodwink sees at the edge of her night sight, and a Sven behind him whom she does not.
+fn lit_and_dark(hoodwink: Seat, dark: i32) -> (TestServer, [SeatHandle; 3]) {
+    let (s, seats) = night_arena([
+        hoodwink.level(18),
+        dire(Hero::LION, 790).level(18).item(Item::HEART),
+        dire(Hero::SVEN, dark).level(18),
+    ]);
+    s.observe_visible(seats[0], seats[2]).assert_false();
+    (s, seats)
+}
+
+/// The acorn of Acorn Shot shows the ground it flies over, and so who stands behind its target.
+#[test]
+#[ignore = "pv3 RED: the acorn of Acorn Shot gives no sight in flight"]
+fn acorn_shot_shows_the_ground_it_flies_over() {
+    let (mut s, [hoodwink, near, far]) = lit_and_dark(
+        Seat::rad(Hero::HOODWINK).learn(Ab::HOODWINK_ACORN_SHOT, 4),
+        910,
+    );
+    s.hero(hoodwink)
+        .cast_on(Ab::HOODWINK_ACORN_SHOT, near)
+        .until_damage_on(near);
+    s.observe_visible(hoodwink, far).assert_true();
+}
+
+/// Hunter's Boomerang shows the ground it flies over as well.
+#[test]
+#[ignore = "pv3 RED: Hunter's Boomerang gives no sight in flight"]
+fn hunters_boomerang_shows_the_ground_it_flies_over() {
+    let (mut s, [hoodwink, near, far]) = lit_and_dark(Seat::rad(Hero::HOODWINK).shard(), 940);
+    s.hero(hoodwink)
+        .cast_on(Ab::HOODWINK_HUNTERS_BOOMERANG, near)
+        .until_damage_on(near);
+    s.observe_visible(hoodwink, far).assert_true();
 }

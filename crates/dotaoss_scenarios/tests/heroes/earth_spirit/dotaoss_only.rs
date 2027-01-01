@@ -3,7 +3,7 @@
 use dotaoss_core::effect_def;
 use dotaoss_proto::{AbilityId as Ab, HeroId};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
+use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east, effect};
 
 #[test]
 fn geomagnetic_grip_told_reach_grows_with_rank_and_aether_lens() {
@@ -88,4 +88,22 @@ fn stone_remnant_used_buff_has_the_name_of_dota() {
         keys.contains(&"modifier_earth_spirit_stone_caller_innate"),
         "expected live key modifier_earth_spirit_stone_caller_innate, got {keys:?}"
     );
+}
+
+#[test]
+#[ignore = "pv3 RED: an enchanted ally wears a modifier Dota does not have"]
+fn enchanted_ally_wears_the_petrify_of_dota() {
+    let (mut s, [spirit, ally]) = TestServer::arena([
+        Seat::rad(HeroId::EARTH_SPIRIT).level(18).scepter(),
+        Seat::rad(HeroId::LION).east(150).level(10),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(spirit).cast_on(Ab::PETRIFY, ally).until_cast();
+    s.advance(200.ms());
+    s.observe(ally).stunned.assert_true();
+    s.observe(ally)
+        .has_effect(effect("modifier_earthspirit_petrify"))
+        .assert_true();
 }

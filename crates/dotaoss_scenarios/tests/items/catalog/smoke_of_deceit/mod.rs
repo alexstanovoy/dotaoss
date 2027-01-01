@@ -13,7 +13,8 @@ mod legacy_non_vscript;
 
 use dotaoss_proto::{ControlKind, HeroId, Target};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer};
+use dotaoss_scenarios::helpers::prelude::{dire, duel};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, effect};
 
 #[test]
 fn smoke_of_deceit_usable_from_backpack_shareable_and_silence_vs_mute() {
@@ -79,4 +80,21 @@ fn smoke_of_deceit_usable_from_backpack_shareable_and_silence_vs_mute() {
         .item("item_smoke_of_deceit")
         .has
         .assert_true();
+}
+
+/// Smoke of Deceit ends once an enemy hero's body, not only its middle, is within 1025.
+#[test]
+#[ignore = "pv3 RED: Smoke of Deceit holds while an enemy's hull is within its radius"]
+fn smoke_of_deceit_ends_at_the_edge_of_an_enemy_body() {
+    let (mut s, [sven, _foe]) = duel(
+        Seat::rad(HeroId::SVEN)
+            .level(10)
+            .item("item_smoke_of_deceit"),
+        dire(HeroId::PUDGE, 1045),
+    );
+    s.hero(sven).use_item("item_smoke_of_deceit").until_cast();
+    s.advance(500.ms());
+    s.observe(sven)
+        .has_effect(effect("modifier_smoke_of_deceit"))
+        .assert_false();
 }

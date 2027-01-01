@@ -5,7 +5,8 @@ use dotaoss_core::NeutralKind;
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, SeatSpec, TestServer, arena_east,
+    arena_offset,
 };
 
 use super::{E, FORGED_SPIRIT_KEY, Q, W, fx, invoke_orbs, invoker_passive_vs};
@@ -1024,4 +1025,87 @@ fn chaos_meteor_burn_ignores_status_resistance() {
     s.observe(foe)
         .has_effect(Ef::CHAOS_METEOR_BURN)
         .assert_true();
+}
+
+/// Invoker with level 7 orbs, and what he is to invoke ready in his first slot.
+fn invoker_with(orbs: [Ab; 3], foe: SeatSpec) -> (TestServer, [SeatHandle; 2]) {
+    let (mut s, [invoker, foe]) = TestServer::arena([
+        Seat::rad(HeroId::INVOKER)
+            .level(25)
+            .skills(&[(Ab::QUAS, 7), (Ab::WEX, 7), (Ab::EXORT, 7)])
+            .item(ItemId::HEART),
+        foe,
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    for orb in orbs {
+        s.hero(invoker).cast(orb);
+        s.advance(66.ms());
+    }
+    s.hero(invoker).cast(Ab::INVOKE).until_cast();
+    s.advance(100.ms());
+    (s, [invoker, foe])
+}
+
+#[test]
+#[ignore = "pv3 RED: Melting Strike strips the armor of a Warlock's golem"]
+fn melting_strike_leaves_a_golem_its_armor() {
+    let warlock = Seat::dire(HeroId::WARLOCK)
+        .east(600)
+        .level(20)
+        .skills(&[(Ab::CHAOTIC_OFFERING, 3)]);
+    let (mut s, [invoker, warlock]) = invoker_with([Ab::EXORT, Ab::EXORT, Ab::QUAS], warlock);
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(300))
+        .until_cast();
+    let golem = s.summoned(warlock, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
+    s.advance(1.5.s());
+    s.hero(invoker).cast(Ab::FORGE_SPIRIT).until_cast();
+    let spirit = s.summoned(
+        invoker,
+        Ab::FORGE_SPIRIT,
+        "npc_dota_invoker_forged_spirit",
+        0,
+    );
+    let mark = s.checkpoint();
+    s.unit(spirit).attack(golem);
+    s.advance(2.s());
+    s.observe_damage_since(mark, golem).total().assert_gt(0);
+    s.observe(golem)
+        .has_effect(Ef::MELTING_STRIKE)
+        .assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: the talent's Chaos Meteors land 550 to the sides and roll alongside"]
+fn extra_chaos_meteors_land_close_by_and_roll_outwards() {
+    // Live, cast 500 ahead, they land at (453, 411) and (453, -411) and roll some 23 degrees
+    // outwards, so nobody at (430, -780) is ever within their 275.
+    let (mut s, [invoker, lion]) = TestServer::arena([
+        Seat::rad(HeroId::INVOKER)
+            .level(25)
+            .skills(&[(Ab::QUAS, 7), (Ab::WEX, 7), (Ab::EXORT, 7)])
+            .talent(TalentSlot::of::<6>()),
+        Seat::dire(HeroId::LION)
+            .at(arena_offset(430, -780))
+            .level(25)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    for orb in [Ab::EXORT, Ab::EXORT, Ab::WEX] {
+        s.hero(invoker).cast(orb);
+        s.advance(66.ms());
+    }
+    s.hero(invoker).cast(Ab::INVOKE).until_cast();
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(invoker)
+        .cast_on(Ab::CHAOS_METEOR, arena_east(500))
+        .until_cast();
+    s.advance(4.s());
+    s.observe_damage_since(mark, lion)
+        .by_ability(Ab::CHAOS_METEOR)
+        .assert_eq(0);
 }

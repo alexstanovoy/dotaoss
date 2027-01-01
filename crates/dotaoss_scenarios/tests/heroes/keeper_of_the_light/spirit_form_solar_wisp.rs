@@ -502,3 +502,102 @@ fn kotl_solar_bind_counts_blink_dagger_teleport() {
     s.advance(200.ms());
     s.observe(blinker).move_speed.assert_eq(fx(100));
 }
+
+#[test]
+#[ignore = "pv3 RED: Solar Bind cast anew forgets the slow that has grown"]
+fn solar_bind_cast_again_keeps_the_slow_that_has_grown() {
+    // Aghanim's Shard holds two charges: the second bind renews the first, whose slow stays.
+    let (mut s, [keeper, lion]) = TestServer::arena([
+        Seat::rad(HeroId::KEEPER_OF_THE_LIGHT)
+            .level(25)
+            .skills(&[(Ab::SPIRIT_FORM, 3)])
+            .shard(),
+        Seat::dire(HeroId::LION).east(500).level(20),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.hero(keeper).cast(Ab::SPIRIT_FORM).until_cast();
+    s.hero(keeper).cast_on(Ab::SOLAR_BIND, lion).until_cast();
+    s.hero(lion).move_to(arena_offset(500, 1500));
+    s.advance(1500.ms());
+    let before = s.observe(lion).move_speed.value();
+    s.hero(keeper).cast_on(Ab::SOLAR_BIND, lion).until_cast();
+    s.advance(66.ms());
+    s.observe(lion).move_speed.assert_in(Interval::data(
+        "the walk so far still slows him",
+        Fixed::from_int(100)..=before,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Ignis Fatuus disarms whom it hypnotizes"]
+fn will_o_wisp_does_not_disarm_whom_it_draws() {
+    let (mut s, [keeper, drow]) = TestServer::arena([
+        Seat::rad(HeroId::KEEPER_OF_THE_LIGHT)
+            .level(25)
+            .item(ItemId::HEART)
+            .scepter(),
+        Seat::dire(HeroId::DROW_RANGER).east(500).level(20),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.hero(keeper)
+        .cast_on(Ab::WILL_O_WISP, arena_offset(400, 200))
+        .until_cast();
+    s.hero(drow).attack(keeper);
+    s.wait_effect(drow, Ef::WILL_O_WISP);
+    s.advance(100.ms());
+    s.observe(drow).has_effect(Ef::WILL_O_WISP).assert_true();
+    s.observe(drow).disarmed.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: the Illuminate ghost charges on after Spirit Form has ended"]
+fn illuminate_ghost_lets_go_when_spirit_form_ends() {
+    let (mut s, [keeper, lion]) = TestServer::arena([
+        Seat::rad(HeroId::KEEPER_OF_THE_LIGHT)
+            .level(20)
+            .skills(&[(Ab::SPIRIT_FORM, 3), (Ab::ILLUMINATE, 4)]),
+        Seat::dire(HeroId::LION)
+            .east(900)
+            .level(20)
+            .item(ItemId::HEART),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.hero(keeper).cast(Ab::SPIRIT_FORM).until_cast();
+    // The form lasts 50 s; the ghost gets one of its 3 seconds.
+    s.advance(49.s());
+    let mark = s.checkpoint();
+    s.hero(keeper)
+        .cast_on(Ab::ILLUMINATE, arena_east(900))
+        .until_cast();
+    s.wait_effect_end(keeper, Ef::SPIRIT_FORM);
+    // The wave crosses 900 less its 400 radius at 900 a second.
+    s.advance(700.ms());
+    s.observe_damage_since(mark, lion)
+        .by_ability(Ab::ILLUMINATE)
+        .assert_gt(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Ignis Fatuus mutes whom it hypnotizes"]
+fn will_o_wisp_does_not_mute_whom_it_draws() {
+    let (mut s, [keeper, drow]) = TestServer::arena([
+        Seat::rad(HeroId::KEEPER_OF_THE_LIGHT).level(25).scepter(),
+        Seat::dire(HeroId::DROW_RANGER).east(500).level(20),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.hero(keeper)
+        .cast_on(Ab::WILL_O_WISP, arena_offset(400, 200))
+        .until_cast();
+    s.wait_effect(drow, Ef::WILL_O_WISP);
+    s.advance(100.ms());
+    s.observe(drow).has_effect(Ef::WILL_O_WISP).assert_true();
+    s.observe(drow).muted.assert_false();
+}

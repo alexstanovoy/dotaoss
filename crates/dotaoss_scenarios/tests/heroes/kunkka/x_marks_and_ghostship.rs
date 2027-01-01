@@ -1,9 +1,10 @@
 //! X Marks the Spot (`kunkka_x_marks_the_spot`), Return (`kunkka_return`),
 //! Tidal Wave (`kunkka_tidal_wave`, Shard), and Ghostship (`kunkka_ghostship`) tests (7.42a build 7029).
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, Team};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, Team, Vec2};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_scenarios::helpers::{manta_image_at, spirit_bear_at};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
 use super::{fx, kk_passive_vs};
 
@@ -480,4 +481,118 @@ fn kunkka_tidal_wave_half_width_does_not_double_add_aoe_bonus() {
     s.observe_damage_since(m, off_foe)
         .by_ability(Ab::TIDAL_WAVE)
         .assert_eq(0);
+}
+
+/// The ship passes over Sven and an allied Spirit Bear alike. Live both are given the rum: a
+/// creep-hero is a hero to it.
+#[test]
+#[ignore = "pv3 RED: Ghostship's rum passes an allied creep-hero by"]
+fn ghostship_rum_reaches_an_allied_spirit_bear() {
+    let (mut s, [kunkka, sven, druid, _]) = TestServer::arena([
+        Seat::rad(HeroId::KUNKKA).level(18).learn(Ab::GHOSTSHIP, 1),
+        Seat::rad(HeroId::SVEN).offset(200, 100),
+        Seat::rad(HeroId::LONE_DRUID).offset(0, 300).level(4),
+        Seat::dire(HeroId::LION).east(1200),
+    ])
+    .passive()
+    .build();
+    let bear = spirit_bear_at(&mut s, druid, arena_offset(200, -100));
+    s.hero(kunkka)
+        .cast_on(Ab::GHOSTSHIP, arena_east(500))
+        .until_cast();
+    s.advance(3.4.s());
+    // Control: the hero beside it has the rum.
+    s.observe(sven)
+        .has_effect(Ef::GHOSTSHIP_RUM_ABSORB)
+        .assert_true();
+    s.observe(bear)
+        .has_effect(Ef::GHOSTSHIP_RUM_ABSORB)
+        .assert_true();
+}
+
+/// Live an illusion the ship sails over gets no rum, its hero does.
+#[test]
+#[ignore = "pv3 RED: Ghostship's rum is given to illusions"]
+fn ghostship_rum_is_not_given_to_an_illusion() {
+    let (mut s, [kunkka, sven, _]) = TestServer::arena([
+        Seat::rad(HeroId::KUNKKA).level(18).learn(Ab::GHOSTSHIP, 1),
+        Seat::rad(HeroId::SVEN).offset(200, 100).item(ItemId::MANTA),
+        Seat::dire(HeroId::LION).east(1200),
+    ])
+    .passive()
+    .build();
+    let image = manta_image_at(&mut s, sven, (200, 100), (300, 0));
+    s.hero(kunkka)
+        .cast_on(Ab::GHOSTSHIP, arena_east(500))
+        .until_cast();
+    s.advance(3.4.s());
+    // Control: Sven himself has it.
+    s.observe(sven)
+        .has_effect(Ef::GHOSTSHIP_RUM_ABSORB)
+        .assert_true();
+    s.observe(image)
+        .has_effect(Ef::GHOSTSHIP_RUM_ABSORB)
+        .assert_false();
+}
+
+/// The drag lasts 1 s and covers 600 units. Status resistance shortens it, and with it the way:
+/// of two Axes the wave catches together, live leaves the one with Sange and Yasha 80 units short.
+#[test]
+#[ignore = "pv3 RED: Tidal Wave drags a status resistant enemy the whole way"]
+fn tidal_wave_drags_a_status_resistant_enemy_less_far() {
+    let (mut s, [kunkka, plain, resistant]) = TestServer::arena([
+        Seat::rad(HeroId::KUNKKA).offset(-300, 0).level(7).shard(),
+        Seat::dire(HeroId::AXE).offset(0, 100).item(ItemId::HEART),
+        Seat::dire(HeroId::AXE)
+            .offset(0, -100)
+            .item(ItemId::SANGE_AND_YASHA)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(kunkka)
+        .cast_on(Ab::TIDAL_WAVE, arena_east(0))
+        .until_damage_on(plain);
+    s.advance(2.s());
+    // Control: without status resistance the whole 600.
+    s.observe(plain).pos.assert_within(
+        arena_offset(600, 100),
+        Interval::data("the whole drag", fx(0)..=fx(20)),
+    );
+    s.observe(resistant).pos.assert_within(
+        arena_offset(520, -100),
+        Interval::data("26 of the 30 ticks at 20 units each", fx(0)..=fx(20)),
+    );
+}
+
+/// A Town Portal Scroll goes on through the drag of Tidal Wave in both, and live its landing ends
+/// the drag: the traveller stands where the scroll set them down.
+#[test]
+#[ignore = "pv3 RED: Tidal Wave drags its victim on from where a Town Portal Scroll landed them"]
+fn town_portal_landing_ends_the_drag_of_tidal_wave() {
+    let (mut s, [kunkka, traveller]) = TestServer::arena([
+        Seat::rad(HeroId::KUNKKA).offset(-300, 0).level(7).shard(),
+        Seat::dire(HeroId::SVEN)
+            .item(ItemId::TOWN_PORTAL_SCROLL)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    let landing = s.fountain_pos(Team::Dire) + Vec2::from_ints(-500, -500);
+    s.hero(traveller).refresh_hero(true, true);
+    s.hero(traveller)
+        .use_item_on(ItemId::TOWN_PORTAL_SCROLL, landing);
+    s.advance(500.ms());
+    s.hero(kunkka)
+        .cast_on(Ab::TIDAL_WAVE, arena_east(0))
+        .until_damage_on(traveller);
+    // Control: the wave takes the traveller before the scroll does.
+    s.observe(traveller).pos.assert_within(
+        arena_east(250),
+        Interval::data("not yet gone", fx(0)..=fx(100)),
+    );
+    s.advance(1.5.s());
+    s.observe(traveller)
+        .pos
+        .assert_within(landing, Interval::data("where it landed", fx(0)..=fx(100)));
 }

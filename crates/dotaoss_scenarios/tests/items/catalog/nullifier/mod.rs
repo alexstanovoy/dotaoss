@@ -14,6 +14,7 @@
 mod dotaoss_only;
 mod legacy_non_vscript;
 
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::{Interval, fixed, offset};
 
@@ -269,4 +270,29 @@ fn force_staff_after_a_short_east_walk_pushes_exactly_east() {
             fixed!(0)..=fixed!(1),
         ),
     );
+}
+
+#[test]
+#[ignore = "pv3 RED: Black King Bar holds off the slow of Nullifier"]
+fn nullifier_slows_a_hero_under_black_king_bar() {
+    let (mut s, [axe, foe]) = TestServer::arena([
+        Seat::rad(Hero::AXE).level(25).item("item_nullifier"),
+        Seat::dire(Hero::SVEN)
+            .east(300)
+            .level(20)
+            .item("item_black_king_bar"),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.hero(axe).use_item_on("item_nullifier", foe).until_cast();
+    s.advance(500.ms());
+
+    s.observe(foe).debuff_immune.assert_true();
+    s.observe(foe).has_effect(Ef::NULLIFIER_MUTE).assert_true();
+    s.observe(foe)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(325 * 9, 10));
 }

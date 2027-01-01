@@ -267,3 +267,23 @@ fn pugna_decrepify_rank_sweep_enemy_ally_heal_amp_dispel_sr_linkens_lotus_bkb_l1
     s.observe(ally).disarmed.assert_false();
     let _ = Ef::PUGNA_DECREPIFY;
 }
+
+#[test]
+#[ignore = "pv3 RED: a dispel of debuffs takes Decrepify off an ally"]
+fn decrepify_on_an_ally_is_a_buff_to_dispels() {
+    let (mut s, [pugna, ally]) = TestServer::arena([
+        Seat::rad(HeroId::PUGNA).level(18).learn(Ab::DECREPIFY, 4),
+        Seat::rad(HeroId::SVEN).east(300).level(20),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(pugna).cast_on(Ab::DECREPIFY, ally).until_cast();
+    s.advance(300.ms());
+    s.hero(ally).dispel(false, false);
+    s.advance(100.ms());
+    s.observe(ally).ethereal.assert_true();
+    s.hero(ally).dispel(false, true);
+    s.advance(100.ms());
+    s.observe(ally).ethereal.assert_false();
+}

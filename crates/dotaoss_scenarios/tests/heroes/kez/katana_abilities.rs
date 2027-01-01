@@ -1,9 +1,9 @@
 //! Katana abilities: Echo Slash (Q), Grappling Claw (W), Kazurai Katana (E), Raptor Dance (R) (build 7029).
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId};
+use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, item,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset, item,
 };
 
 use super::fx;
@@ -706,4 +706,146 @@ fn raptor_dance_slashes_hit_through_windrun_evasion() {
             "Raptor Dance slashes hit through 100% Windrun evasion",
             550..=750,
         ));
+}
+
+/// Kez of level 20 facing an enemy Lion, who as a ranged hero blocks no attack damage.
+fn kez_and_lion(east: i32, skills: &[(Ab, u8)]) -> (TestServer, [SeatHandle; 2]) {
+    let (mut s, seats) = TestServer::arena([
+        Seat::rad(HeroId::KEZ).level(20).skills(skills),
+        Seat::dire(HeroId::LION)
+            .east(east)
+            .level(20)
+            .items([ItemId::HEART, ItemId::HEART]),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(300.ms());
+    (s, seats)
+}
+
+#[test]
+#[ignore = "pv3 RED: Echo Slash carries a rooted Kez forward"]
+fn echo_slash_does_not_carry_a_rooted_kez_forward() {
+    let (mut s, [kez, lion]) = kez_and_lion(500, &[(Ab::ECHO_SLASH, 4)]);
+    s.hero(kez).root_self(3.s());
+    let mark = s.checkpoint();
+    s.hero(kez).cast(Ab::ECHO_SLASH).until_cast();
+    s.advance(200.ms());
+    // The slash itself still goes out along its 800 line.
+    s.observe_damage_since(mark, lion)
+        .by_ability(Ab::ECHO_SLASH)
+        .assert_gt(0);
+    s.observe(kez).pos.assert_eq(ARENA_WEST);
+}
+
+#[test]
+#[ignore = "pv3 RED: a stun on Kez does not break off his Kazurai Katana impale"]
+fn kazurai_katana_impale_is_broken_off_when_kez_is_stunned() {
+    let (mut s, [kez, lion]) = kez_and_lion(180, &[(Ab::KAZURAI_KATANA, 4)]);
+    let mark = s.checkpoint();
+    s.hero(kez).cast_on(Ab::KAZURAI_KATANA, lion).until_cast();
+    s.advance(100.ms());
+    s.hero(kez).stun_self(1.s());
+    s.advance(1.s());
+    s.observe_damage_since(mark, lion).total().assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: a stop order breaks Raptor Dance's windup off"]
+fn raptor_dance_windup_is_not_broken_off_by_a_stop_order() {
+    // "Kez enters into an uncontrollable state for 1 second": no order reaches him meanwhile.
+    let (mut s, [kez, lion]) = kez_and_lion(300, &[(Ab::RAPTOR_DANCE, 3)]);
+    let mark = s.checkpoint();
+    s.hero(kez).cast(Ab::RAPTOR_DANCE);
+    s.advance(400.ms());
+    s.hero(kez).stop();
+    s.advance(1.5.s());
+    s.observe_damage_since(mark, lion)
+        .by_ability(Ab::RAPTOR_DANCE)
+        .assert_gt(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Linken's Sphere blocks Kazurai Katana's impale"]
+fn kazurai_katana_impale_goes_through_linkens_sphere() {
+    let (mut s, [kez, lion]) = TestServer::arena([
+        Seat::rad(HeroId::KEZ)
+            .level(20)
+            .skills(&[(Ab::KAZURAI_KATANA, 4)]),
+        Seat::dire(HeroId::LION)
+            .east(180)
+            .level(20)
+            .items([ItemId::HEART, ItemId::LINKENS_SPHERE]),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(300.ms());
+    let mark = s.checkpoint();
+    s.hero(kez).cast_on(Ab::KAZURAI_KATANA, lion).until_cast();
+    s.hero(kez).hold();
+    s.advance(800.ms());
+    s.observe_damage_since(mark, lion).total().assert_gt(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Lotus Orb casts Kazurai Katana's impale back at Kez"]
+fn lotus_orb_does_not_reflect_kazurai_katana() {
+    let (mut s, [kez, lion]) = TestServer::arena([
+        Seat::rad(HeroId::KEZ)
+            .level(20)
+            .skills(&[(Ab::KAZURAI_KATANA, 4)]),
+        Seat::dire(HeroId::LION)
+            .east(180)
+            .level(20)
+            .items([ItemId::HEART, ItemId::LOTUS_ORB]),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.hero(lion).use_item_on(ItemId::LOTUS_ORB, lion);
+    s.advance(300.ms());
+    let mark = s.checkpoint();
+    s.hero(kez).cast_on(Ab::KAZURAI_KATANA, lion).until_cast();
+    s.hero(kez).hold();
+    s.advance(800.ms());
+    s.observe_damage_since(mark, lion).total().assert_gt(0);
+    s.observe_damage_since(mark, kez).total().assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Kez drops out of Grappling Claw's flight when its target dies"]
+fn grappling_claw_carries_kez_on_to_where_its_target_died() {
+    let (mut s, [kez, lion, ally]) = TestServer::arena([
+        Seat::rad(HeroId::KEZ)
+            .level(20)
+            .skills(&[(Ab::GRAPPLING_CLAW, 4)]),
+        Seat::dire(HeroId::LION).east(800).level(10),
+        Seat::rad(HeroId::AXE).offset(0, 900).level(20),
+    ])
+    .passive()
+    .build();
+    s.hero(kez).cast_on(Ab::GRAPPLING_CLAW, lion);
+    s.wait_forced_move_within(kez, 1.s());
+    s.hero(ally).hit(lion, 20_000, DamageKind::Pure);
+    s.advance(1.s());
+    s.observe(kez)
+        .pos
+        .assert_outside(ARENA_WEST, Fixed::from_int(550));
+}
+
+#[test]
+#[ignore = "pv3 RED: Grappling Claw chases its target after it has bitten"]
+fn grappling_claw_lands_where_its_target_was_when_it_bit() {
+    // Live Kez flies to where the claw bit, 800 away, and lands short of it.
+    let (mut s, [kez, lion]) = kez_and_lion(800, &[(Ab::GRAPPLING_CLAW, 4)]);
+    s.hero(kez).cast_on(Ab::GRAPPLING_CLAW, lion);
+    s.wait_forced_move_within(kez, 1.s());
+    s.hero(lion).at(arena_offset(800, 1200));
+    s.wait_forced_move_end_within(kez, 2.s());
+    s.observe(kez).pos.assert_within(
+        ARENA_WEST,
+        Interval::data("800 and no further", Fixed::ZERO..=Fixed::from_int(800)),
+    );
 }

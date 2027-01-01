@@ -580,3 +580,28 @@ fn visage_familiars_stay_invisible_during_scepter_satg_and_resume_auto_attack_af
             100..=3000,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: no dispel takes off the damage Visage has from Silent as the Grave"]
+fn silent_as_the_grave_damage_is_taken_off_by_a_basic_dispel() {
+    let (mut s, [visage, foe]) = TestServer::arena([
+        Seat::rad(Hero::VISAGE).level(18),
+        Seat::dire(Hero::SVEN).east(300).level(20),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(visage).cast(Ab::SILENT_AS_THE_GRAVE).until_cast();
+    s.advance(900.ms());
+    s.hero(visage).attack(foe).until_hit_on(foe);
+    s.hero(visage).hold();
+    s.observe(visage)
+        .has_effect(Ef::SILENT_AS_THE_GRAVE_BONUS)
+        .assert_true();
+    s.hero(visage).dispel(false, true);
+    s.advance(100.ms());
+    s.observe(visage)
+        .has_effect(Ef::SILENT_AS_THE_GRAVE_BONUS)
+        .assert_false();
+}

@@ -755,3 +755,128 @@ fn croak_of_genius_debuff_ignores_status_resistance() {
         .has_effect(Ef::LARGO_CROAK_OF_GENIUS_DEBUFF)
         .assert_true();
 }
+
+/// "Only applies to damage sources affected by spell amplification." The burn of Lina's Slow Burn
+/// is a share of damage already amplified and is not amplified again, so it does not reverberate:
+/// live 40% of the 157 of Light Strike Array and nothing of the 100 the burn adds.
+#[test]
+#[ignore = "pv3 RED: Croak of Genius reverberates damage that takes no spell amplification"]
+fn croak_of_genius_does_not_reverberate_slow_burn() {
+    let (mut s, [largo, lina, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LARGO)
+            .level(12)
+            .learn(Ab::CROAK_OF_GENIUS, 4),
+        Seat::rad(HeroId::LINA)
+            .offset(0, 150)
+            .level(10)
+            .learn(Ab::LIGHT_STRIKE_ARRAY, 4),
+        Seat::dire(HeroId::LION)
+            .east(350)
+            .items([ItemId::HEART, ItemId::HEART]),
+    ])
+    .passive()
+    .build();
+    s.hero(largo)
+        .cast_on(Ab::CROAK_OF_GENIUS, lina)
+        .until_effect(lina, Ef::LARGO_CROAK_OF_GENIUS_BUFF);
+    let mark = s.checkpoint();
+    s.hero(lina)
+        .cast_on(Ab::LIGHT_STRIKE_ARRAY, arena_east(350))
+        .until_damage_on(foe);
+    s.advance(12.s());
+    // Controls: the blast, and the burn it left.
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::LIGHT_STRIKE_ARRAY)
+        .assert_in(Interval::data("the blast", 155..=159));
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::SLOW_BURN)
+        .assert_in(Interval::data("the burn", 97..=103));
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::CROAK_OF_GENIUS)
+        .assert_in(Interval::data("40% of the blast alone", 60..=68));
+}
+
+/// Leshrac with Croak of Genius from an ally on him and Pulse Nova running since a moment ago.
+fn croaked_pulse_nova() -> (TestServer, dotaoss_testkit::SeatHandle) {
+    let (mut s, [largo, leshrac, _]) = TestServer::arena([
+        Seat::rad(HeroId::LARGO)
+            .level(12)
+            .learn(Ab::CROAK_OF_GENIUS, 1),
+        Seat::rad(HeroId::LESHRAC)
+            .offset(200, 0)
+            .level(12)
+            .learn(Ab::PULSE_NOVA, 1),
+        Seat::dire(HeroId::AXE).east(1500),
+    ])
+    .passive()
+    .build();
+    s.hero(largo)
+        .cast_on(Ab::CROAK_OF_GENIUS, leshrac)
+        .until_effect(leshrac, Ef::LARGO_CROAK_OF_GENIUS_BUFF);
+    s.hero(leshrac)
+        .cast(Ab::PULSE_NOVA)
+        .until_effect(leshrac, Ef::LESHRAC_PULSE_NOVA);
+    (s, leshrac)
+}
+
+/// "When an affected hero spends mana, the remaining buff duration is reduced by 0.5s." The mana
+/// Pulse Nova takes every second is spent like any other, so the buff runs out half as fast again.
+#[test]
+#[ignore = "pv3 RED: the upkeep of Pulse Nova takes nothing off Croak of Genius"]
+fn croak_of_genius_is_shortened_by_the_upkeep_of_pulse_nova() {
+    let (mut s, leshrac) = croaked_pulse_nova();
+    s.advance(8.s());
+    // Controls: the buff outlives eight seconds, and Pulse Nova has run through them.
+    s.observe(leshrac)
+        .has_effect(Ef::LARGO_CROAK_OF_GENIUS_BUFF)
+        .assert_true();
+    s.advance(5.s());
+    s.observe(leshrac)
+        .has_effect(Ef::LESHRAC_PULSE_NOVA)
+        .assert_true();
+    s.observe(leshrac)
+        .has_effect(Ef::LARGO_CROAK_OF_GENIUS_BUFF)
+        .assert_false();
+}
+
+/// The buff cheapens what is cast. Live the mana Pulse Nova takes every second stays what it is,
+/// 60 at rank 3, for a Leshrac with the buff as for one without.
+#[test]
+#[ignore = "pv3 RED: Croak of Genius takes 15% off the upkeep of Pulse Nova"]
+fn croak_of_genius_leaves_the_upkeep_of_pulse_nova_whole() {
+    let (mut s, [largo, croaked, plain, _]) = TestServer::arena([
+        Seat::rad(HeroId::LARGO)
+            .level(12)
+            .learn(Ab::CROAK_OF_GENIUS, 4),
+        Seat::rad(HeroId::LESHRAC)
+            .offset(200, 0)
+            .level(12)
+            .learn(Ab::PULSE_NOVA, 3),
+        Seat::rad(HeroId::LESHRAC)
+            .offset(0, 300)
+            .level(12)
+            .learn(Ab::PULSE_NOVA, 3),
+        Seat::dire(HeroId::AXE).east(1500),
+    ])
+    .passive()
+    .build();
+    s.hero(largo)
+        .cast_on(Ab::CROAK_OF_GENIUS, croaked)
+        .until_effect(croaked, Ef::LARGO_CROAK_OF_GENIUS_BUFF);
+    s.hero(croaked)
+        .cast(Ab::PULSE_NOVA)
+        .until_effect(croaked, Ef::LESHRAC_PULSE_NOVA);
+    s.hero(plain)
+        .cast(Ab::PULSE_NOVA)
+        .until_effect(plain, Ef::LESHRAC_PULSE_NOVA);
+    s.set_mana(croaked, 600);
+    s.set_mana(plain, 600);
+    s.advance(4.5.s());
+    s.observe(croaked)
+        .has_effect(Ef::LARGO_CROAK_OF_GENIUS_BUFF)
+        .assert_true();
+    let left = || Interval::data("four times 60 less the regeneration", 366..=380);
+    // Control: the Leshrac without the buff.
+    s.observe(plain).mana.assert_in(left());
+    s.observe(croaked).mana.assert_in(left());
+}

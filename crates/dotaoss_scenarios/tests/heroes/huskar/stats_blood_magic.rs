@@ -2,6 +2,7 @@
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId};
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::prelude::{dire, duel};
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
 
 use super::{fx, huskar_passive_vs};
@@ -162,4 +163,38 @@ fn huskar_l15l_lifesteal_12_pct_heals_on_attacks() {
         "Huskar attack with L15L +12% lifesteal",
         36..=58,
     ));
+}
+
+const SHADOW_BLADE: &str = "item_invis_sword";
+
+fn assert_shadow_blade_costs_huskar(huskar: Seat, health: Interval<i32>) {
+    let (mut s, [huskar, _foe]) = duel(
+        huskar.level(18).item(SHADOW_BLADE),
+        dire(HeroId::PUDGE, 900),
+    );
+    let before = s.observe(huskar).hp;
+    s.hero(huskar).use_item(SHADOW_BLADE).until_cast();
+    (before - s.observe(huskar).hp).assert_in(health);
+}
+
+/// Huskar has no mana, so Dezun Bloodrite finds no mana cost to take its health by: Shadow Blade
+/// costs him what it costs without the artifact.
+#[test]
+#[ignore = "pv3 RED: Dezun Bloodrite charges Huskar health for a mana cost he paid in health"]
+fn dezun_bloodrite_adds_nothing_to_what_an_item_costs_huskar() {
+    assert_shadow_blade_costs_huskar(
+        Seat::rad(HeroId::HUSKAR).neutral(4, "item_dezun_bloodrite", None),
+        Interval::data("75, less his resistance", 52..=56),
+    );
+}
+
+/// What Huskar pays in health is the whole mana cost of the item: Kaya and Sange cheapens mana, and
+/// he spends none.
+#[test]
+#[ignore = "pv3 RED: Kaya and Sange cheapens the health Huskar pays for an item"]
+fn kaya_and_sange_does_not_cheapen_what_an_item_costs_huskar() {
+    assert_shadow_blade_costs_huskar(
+        Seat::rad(HeroId::HUSKAR).item("item_kaya_and_sange"),
+        Interval::data("75, less his resistance", 49..=56),
+    );
 }

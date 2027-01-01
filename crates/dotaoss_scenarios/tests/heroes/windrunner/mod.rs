@@ -1621,3 +1621,26 @@ fn windrunner_focusfire_orb_of_frost_slow_keeps_fractional_potency() {
         Fixed::from_ratio(26165, 100)..=Fixed::from_ratio(26180, 100),
     ));
 }
+
+#[test]
+#[ignore = "pv3 RED: a Lotus Orb does not turn Focus Fire on its caster"]
+fn focus_fire_sent_back_by_lotus_orb_makes_its_holder_shoot_back() {
+    let (mut s, [runner, foe]) = TestServer::arena([
+        Seat::rad(Hero::WINDRUNNER)
+            .level(25)
+            .learn(Ab::FOCUSFIRE, 3),
+        Seat::dire(Hero::SVEN)
+            .east(300)
+            .level(20)
+            .items(["item_lotus_orb", "item_heart"]),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(foe).use_item_on("item_lotus_orb", foe).until_cast();
+    s.hero(runner).cast_on(Ab::FOCUSFIRE, foe).until_cast();
+    s.advance(1.5.s());
+    s.observe(foe).has_effect(Ef::FOCUSFIRE).assert_true();
+    s.observe_damage(runner).by_attack().assert_gt(0);
+}

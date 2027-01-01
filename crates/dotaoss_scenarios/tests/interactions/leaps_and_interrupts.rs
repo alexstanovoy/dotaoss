@@ -1,7 +1,9 @@
 //! Vertical leaps, jumps, perches, mid-leap interruptions, and airborne targeting/vision parity
 //! against Dota 7.42a (build 7029).
 
-use dotaoss_proto::{EffectId, Fixed, ForcedPhase, HeroId, ItemId, StatusFlags, Vec2};
+use dotaoss_proto::{
+    AbilityId as Ab, EffectId, Fixed, ForcedPhase, HeroId, ItemId, StatusFlags, Vec2,
+};
 use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::{ab_key as ab, hero_key as hero};
 use dotaoss_testkit::{
@@ -2024,4 +2026,101 @@ fn root_and_leash_cancel_monkey_king_tree_dance_leap() {
             .has_effect(EffectId::TREE_DANCE_PERCH)
             .assert_false();
     }
+}
+
+/// Enigma holds a Black Hole between `leaper` and himself. Its pull begins 230 units ahead of them.
+fn leaper_before_a_black_hole(leaper: Seat) -> (TestServer, SeatHandle) {
+    let (mut s, [leaper, enigma]) = TestServer::arena([
+        leaper,
+        Seat::dire(HeroId::ENIGMA)
+            .east(900)
+            .level(20)
+            .learn(Ab::BLACK_HOLE, 3),
+    ])
+    .passive()
+    .build();
+    s.hero(enigma)
+        .cast_on(Ab::BLACK_HOLE, arena_east(650))
+        .until_cast();
+    s.advance(100.ms());
+    (s, leaper)
+}
+
+/// Tells that the pull took the leaper at the rim, not at the end of the leap.
+fn assert_caught_at_the_rim(s: &mut TestServer, leaper: SeatHandle) {
+    s.advance(400.ms());
+    s.observe(leaper).stunned.assert_true();
+    s.observe(leaper).pos.assert_within(
+        arena_east(0),
+        Interval::data(
+            "the rim and 0.3 s of pull",
+            Fixed::ZERO..=Fixed::from_int(290),
+        ),
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Black Hole ends a Force Staff push at its rim (live 249 units; dotaoss 488)"]
+fn black_hole_ends_a_force_staff_push() {
+    let sven = Seat::rad(HeroId::SVEN).level(20).item(ItemId::FORCE_STAFF);
+    let (mut s, leaper) = leaper_before_a_black_hole(sven);
+    s.hero(leaper)
+        .face_toward(arena_east(900))
+        .use_item_on(ItemId::FORCE_STAFF, leaper)
+        .until_cast();
+    assert_caught_at_the_rim(&mut s, leaper);
+}
+
+#[test]
+#[ignore = "pv3 RED: Black Hole ends a leap with the Pogo Stick at its rim (live 227 units; dotaoss 365)"]
+fn black_hole_ends_a_pogo_stick_leap() {
+    let pudge = Seat::rad(HeroId::PUDGE)
+        .level(20)
+        .neutral(1, "item_pogo_stick", None);
+    let (mut s, leaper) = leaper_before_a_black_hole(pudge);
+    s.hero(leaper)
+        .face_toward(arena_east(900))
+        .use_neutral()
+        .until_cast();
+    assert_caught_at_the_rim(&mut s, leaper);
+}
+
+#[test]
+#[ignore = "pv3 RED: Black Hole ends Sproink's hop at its rim (live 219 units; dotaoss 514)"]
+fn black_hole_ends_a_sproink_hop() {
+    let enchantress = Seat::rad(HeroId::ENCHANTRESS).level(20).shard();
+    let (mut s, leaper) = leaper_before_a_black_hole(enchantress);
+    s.hero(leaper)
+        .face_toward(arena_east(-900))
+        .cast(Ab::BUNNY_HOP)
+        .until_cast();
+    assert_caught_at_the_rim(&mut s, leaper);
+}
+
+#[test]
+#[ignore = "pv3 RED: Force Staff ends Icarus Dive (live Phoenix stays where it was pushed; dotaoss it flies home)"]
+fn force_staff_ends_icarus_dive() {
+    let (mut s, [phoenix, lina]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX)
+            .level(20)
+            .learn(Ab::ICARUS_DIVE, 4),
+        Seat::dire(HeroId::LINA)
+            .east(-350)
+            .level(20)
+            .item(ItemId::FORCE_STAFF),
+    ])
+    .passive()
+    .build();
+    s.hero(phoenix)
+        .cast_on(Ab::ICARUS_DIVE, arena_east(900))
+        .until_cast();
+    s.advance(300.ms());
+    s.hero(lina)
+        .face_toward(phoenix)
+        .use_item_on(ItemId::FORCE_STAFF, phoenix)
+        .until_cast();
+    s.advance(2500.ms());
+    s.observe(phoenix)
+        .pos
+        .assert_outside(arena_east(0), Fixed::from_int(400));
 }

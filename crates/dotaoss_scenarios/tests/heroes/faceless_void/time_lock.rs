@@ -1,6 +1,8 @@
 //! Section D: E — Time Lock (`faceless_void_time_lock`).
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_proto::{
+    AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, TalentSlot, Team,
+};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
@@ -237,4 +239,34 @@ fn time_locks_second_attack_counts_as_time_lock() {
         112..=118,
     ));
     s.observe_damage_since(start, foe).by_attack().assert_eq(0);
+}
+
+/// The second attack of a Time Lock is on its way once the first has struck.
+#[test]
+#[ignore = "pv3 RED: Time Lock's second attack lands after Faceless Void's death (live 100 to 112; dotaoss 0)"]
+fn time_lock_second_attack_lands_after_faceless_void_dies() {
+    let (mut s, [void, foe, killer]) = TestServer::arena([
+        Seat::rad(HeroId::FACELESS_VOID)
+            .level(20)
+            .learn(Ab::TIME_WALK, 4)
+            .learn(Ab::TIME_LOCK, 4)
+            .scepter(),
+        Seat::dire(HeroId::PUDGE)
+            .east(600)
+            .level(20)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::AXE).east(1500).level(20),
+    ])
+    .passive()
+    .build();
+    let mark = s.checkpoint();
+    s.hero(void)
+        .cast_on(Ab::TIME_WALK, arena_east(450))
+        .until_effect(foe, Ef::TIME_LOCK_FREEZE);
+    s.hero(killer).hit(void, 50_000, DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe(void).alive.assert_false();
+    s.observe_damage_since(mark, foe).assert_eq(0);
+    s.advance(600.ms());
+    s.observe_damage_since(mark, foe).assert_gt(50);
 }

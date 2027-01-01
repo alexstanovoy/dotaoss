@@ -779,3 +779,168 @@ fn drow_precision_aura_amplifies_drafted_wex_agility_in_ability_draft() {
         "Drow L25 + rank 7 Quas Precision Aura agility × 100 was {with_quas} (expected ~{expected_quas})"
     );
 }
+
+/// Invoker with level 7 orbs, and what he is to invoke ready in his first slot.
+fn invoker_with(orbs: [Ab; 3], foe: SeatSpec) -> (TestServer, [SeatHandle; 2]) {
+    let (mut s, [invoker, foe]) = TestServer::arena([
+        Seat::rad(HeroId::INVOKER)
+            .level(25)
+            .skills(&[(Ab::QUAS, 7), (Ab::WEX, 7), (Ab::EXORT, 7)])
+            .item(ItemId::HEART),
+        foe,
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    for orb in orbs {
+        s.hero(invoker).cast(orb);
+        s.advance(66.ms());
+    }
+    s.hero(invoker).cast(Ab::INVOKE).until_cast();
+    s.advance(100.ms());
+    (s, [invoker, foe])
+}
+
+#[test]
+#[ignore = "pv3 RED: Tornado lifts Roshan into the air"]
+fn tornado_does_not_lift_roshan() {
+    let lion = Seat::dire(HeroId::LION).east(700);
+    let (mut s, [invoker, _]) = invoker_with([Ab::WEX, Ab::WEX, Ab::QUAS], lion);
+    let (roshan, at) = s.find_roshan_in_pit(invoker);
+    s.hero(invoker).at(at + Vec2::from_ints(-250, 0));
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(invoker).cast_on(Ab::TORNADO, at).until_cast();
+    s.advance(500.ms());
+    // He takes the damage as the tornado passes and stays on the ground.
+    s.observe(roshan)
+        .has_effect(Ef::INVOKER_TORNADO)
+        .assert_false();
+    s.observe_damage_since(mark, roshan)
+        .by_ability(Ab::TORNADO)
+        .assert_gt(0);
+}
+
+/// Invoker of level 25 with the `option` of Aghanim's Scepter and the spell of `orbs` invoked.
+fn invoker_with_scepter(option: u8, orbs: [Ab; 3], foe: SeatSpec) -> (TestServer, [SeatHandle; 2]) {
+    let (mut s, [invoker, foe]) = TestServer::arena([
+        Seat::rad(HeroId::INVOKER)
+            .level(25)
+            .skills(&[(Ab::QUAS, 7), (Ab::WEX, 7), (Ab::EXORT, 7)])
+            .scepter(),
+        foe,
+    ])
+    .passive()
+    .build();
+    s.hero(invoker).choose_upgrade(UpgradeKind::Scepter, option);
+    for orb in orbs {
+        s.hero(invoker).cast(orb);
+        s.advance(66.ms());
+    }
+    s.hero(invoker).cast(Ab::INVOKE).until_cast();
+    s.advance(100.ms());
+    (s, [invoker, foe])
+}
+
+#[test]
+#[ignore = "pv3 RED: each twister lives from its own birth, not from its tornado's end"]
+fn twisters_of_a_tornado_last_until_well_after_the_tornado_is_gone() {
+    // "They persist for Tornado's duration plus additional time based on Quas": 3.6 s of flight
+    // and 3.9 s more, so the first ones stand for 7.5 s and not for 4.2.
+    let axe = Seat::dire(HeroId::AXE)
+        .at(arena_offset(620, 900))
+        .level(25)
+        .item(ItemId::HEART);
+    let (mut s, [invoker, axe]) = invoker_with_scepter(2, [Ab::WEX, Ab::WEX, Ab::QUAS], axe);
+    s.hero(invoker)
+        .cast_on(Ab::TORNADO, arena_east(1000))
+        .until_cast();
+    s.advance(5.s());
+    s.hero(axe).at(arena_offset(620, 0)).hold();
+    let mark = s.checkpoint();
+    s.advance(1.s());
+    s.observe_damage_since(mark, axe)
+        .by_ability(Ab::TORNADO)
+        .assert_gt(0);
+}
+
+/// Axe standing 200 along an Ice Floe that Invoker has just cast.
+fn axe_on_an_ice_floe() -> (TestServer, [SeatHandle; 2]) {
+    let axe = Seat::dire(HeroId::AXE)
+        .at(arena_offset(450, 200))
+        .level(25)
+        .item(ItemId::HEART);
+    let (mut s, [invoker, axe]) = invoker_with_scepter(1, [Ab::QUAS, Ab::QUAS, Ab::EXORT], axe);
+    s.hero(invoker)
+        .cast_vector(Ab::ICE_WALL, arena_offset(450, 0), arena_offset(450, 600))
+        .until_cast();
+    (s, [invoker, axe])
+}
+
+#[test]
+#[ignore = "pv3 RED: Ice Floe stands the moment it is cast"]
+fn ice_floe_forms_only_after_a_delay() {
+    // "After a delay, Ice Floe appears": 1.3 s, and it then grows 600 a second from its start.
+    let (mut s, [_, axe]) = axe_on_an_ice_floe();
+    s.advance(1.s());
+    s.observe(axe).has_effect(Ef::ICE_WALL_SLOW).assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Ice Floe roots after 2 s in it"]
+fn ice_floe_roots_only_after_two_and_a_half_seconds_in_it() {
+    // "Enemy heroes in its area for longer than 2.5 seconds become rooted".
+    let (mut s, [_, axe]) = axe_on_an_ice_floe();
+    s.wait_for_effect(axe, Ef::ICE_WALL_SLOW, 3.s());
+    s.advance(2.3.s());
+    s.observe(axe).rooted.assert_false();
+}
+
+/// Axe beside an Invoker in the Ghost Walk of Aghanim's Shard's first option.
+fn axe_by_a_ghost_walk_with_the_shard() -> (TestServer, [SeatHandle; 2]) {
+    let (mut s, [invoker, axe]) = TestServer::arena([
+        Seat::rad(HeroId::INVOKER)
+            .level(25)
+            .skills(&[(Ab::QUAS, 7), (Ab::WEX, 7), (Ab::EXORT, 7)])
+            .shard(),
+        Seat::dire(HeroId::AXE)
+            .east(250)
+            .level(25)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(invoker).choose_upgrade(UpgradeKind::Shard, 1);
+    for orb in [Ab::QUAS, Ab::QUAS, Ab::WEX] {
+        s.hero(invoker).cast(orb);
+        s.advance(66.ms());
+    }
+    s.hero(invoker).cast(Ab::INVOKE).until_cast();
+    s.advance(100.ms());
+    s.hero(invoker).cast(Ab::GHOST_WALK).until_cast();
+    (s, [invoker, axe])
+}
+
+#[test]
+#[ignore = "pv3 RED: the Shard's Ghost Walk slows like an Ice Wall too"]
+fn ghost_walk_with_the_shard_does_not_slow_like_an_ice_wall() {
+    // "Ghost Walk now also applies 1.25x the Ice Wall Damage Per Second": the damage alone.
+    let (mut s, [_, axe]) = axe_by_a_ghost_walk_with_the_shard();
+    s.advance(700.ms());
+    s.observe(axe).has_effect(Ef::GHOST_WALK_SLOW).assert_true();
+    s.observe(axe).has_effect(Ef::ICE_WALL_SLOW).assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: the Shard's Ghost Walk damage stops the moment Invoker is out of reach"]
+fn ghost_walk_with_the_shard_goes_on_hurting_while_its_slow_lingers() {
+    let (mut s, [invoker, axe]) = axe_by_a_ghost_walk_with_the_shard();
+    s.advance(700.ms());
+    s.hero(invoker).at(arena_offset(-1500, 0));
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.advance(1.2.s());
+    s.observe(axe).has_effect(Ef::GHOST_WALK_SLOW).assert_true();
+    // Nothing else hurts him, and he is not told what an unseen Invoker hits with.
+    s.observe_damage_since(mark, axe).assert_gt(0);
+}

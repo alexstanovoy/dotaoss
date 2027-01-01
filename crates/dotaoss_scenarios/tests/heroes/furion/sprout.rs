@@ -1,6 +1,7 @@
 //! Section B: Q — Sprout (`furion_sprout`).
 
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::night_arena;
 use std::time::Duration;
 
 use dotaoss_core::NeutralKind;
@@ -357,4 +358,23 @@ fn sprout_ring_never_traps_hero_standing_on_tree_ring() {
             }
         }
     }
+}
+
+/// The sight Sprout gives lies over its ring: an enemy outside the trees and within 400 of the
+/// middle is seen at night from 1000 away.
+#[test]
+#[ignore = "pv3 RED: the trees of Sprout stand in the way of its own sight"]
+fn sprout_shows_the_ground_beyond_its_own_trees() {
+    let (mut s, [prophet, foe]) = night_arena([
+        Seat::rad(HeroId::FURION).level(18).learn(Ab::SPROUT, 1),
+        Seat::dire(HeroId::LION).offset(950, 380),
+    ]);
+    s.observe_visible(prophet, foe).assert_false();
+    s.hero(prophet).at(arena_east(450));
+    s.hero(prophet)
+        .cast_on(Ab::SPROUT, arena_east(1000))
+        .until_cast();
+    s.hero(prophet).at(ARENA_WEST).hold();
+    s.advance(500.ms());
+    s.observe_visible(prophet, foe).assert_true();
 }

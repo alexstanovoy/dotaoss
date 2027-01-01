@@ -2,6 +2,7 @@
 //! split, Natural Order synergy, Kaya amp, BKB pierce, pull geometry, crack width + Gleipnir,
 //! L25R -60s CD + Octarine, dispel, status resist, TP interrupt, owner death, Refresher, Aegis (build 7029).
 
+use dotaoss_core::NeutralKind;
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Ticks, Vec2};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
@@ -388,4 +389,35 @@ fn elder_titan_earth_splitter_sight_runs_down_the_crack_every_220_ms() {
         panic!("the crack lit not all of them: {lit:?}");
     };
     assert_eq!([middle - near, far - middle], [20, 20], "{lit:?}");
+}
+
+/// Casts `spell` on a neutral of `kind` and tells the damage it dealt by the end of `wait`.
+fn cast_on_neutral(caster: Seat, spell: Ab, kind: NeutralKind, wait: u64) -> TestServer {
+    let (mut s, [hero, _foe]) = TestServer::arena([caster, Seat::dire(HeroId::PUDGE).east(1900)])
+        .passive()
+        .build();
+    let creep = s.spawn_demo_neutral_at(hero, kind, arena_east(320));
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(hero).cast_on(spell, arena_east(320)).until_cast();
+    s.advance(wait.ms());
+    let struck = s.observe_damage_since(mark, creep).by_ability(spell);
+    if kind.def().ancient {
+        struck.assert_eq(0);
+    } else {
+        struck.assert_gt(0);
+    }
+    s
+}
+
+#[test]
+#[ignore = "pv3 RED: Earth Splitter leaves ancient creeps alone (live 0 damage and no slow; dotaoss 703)"]
+fn earth_splitter_leaves_an_ancient_creep_alone() {
+    let titan = || {
+        Seat::rad(HeroId::ELDER_TITAN)
+            .level(20)
+            .learn(Ab::EARTH_SPLITTER, 3)
+    };
+    cast_on_neutral(titan(), Ab::EARTH_SPLITTER, NeutralKind::CentaurKhan, 3000);
+    cast_on_neutral(titan(), Ab::EARTH_SPLITTER, NeutralKind::BlackDragon, 3000);
 }

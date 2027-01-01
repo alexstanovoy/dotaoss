@@ -2075,3 +2075,30 @@ fn clinkz_dying_in_skeleton_walk_leaves_his_archers() {
     });
     assert_eq!(archers.len(), 4, "Skeleton Archers of a rank 3 walk");
 }
+
+#[test]
+#[ignore = "pv3 RED: no dispel takes Infernal Shred off"]
+fn infernal_shred_is_taken_off_by_a_basic_dispel() {
+    let (mut s, [clinkz, foe]) = TestServer::arena([
+        Seat::rad(Hero::CLINKZ).level(7),
+        Seat::dire(Hero::SVEN)
+            .east(400)
+            .level(10)
+            .item("item_manta"),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(clinkz).attack(foe).until_hit_on(foe);
+    s.hero(clinkz).hold();
+    s.advance(1.s());
+    s.observe(foe)
+        .has_effect(Ef::CLINKZ_INFERNAL_SHRED)
+        .assert_true();
+    s.hero(foe).use_item("item_manta").until_cast();
+    s.advance(200.ms());
+    s.observe(foe)
+        .has_effect(Ef::CLINKZ_INFERNAL_SHRED)
+        .assert_false();
+}

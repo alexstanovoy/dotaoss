@@ -334,3 +334,71 @@ fn dragon_tail_edf_cast_range_boundary_500_vs_650_probe() {
     // Probe: assert DK walked forward (500u range); live Dota 7029 will show exact pos_dist!
     s.observe(dk).pos.assert_outside(ARENA_WEST, fx(10));
 }
+
+#[test]
+#[ignore = "pv3 RED: a Dragon Tail blocked by Linken's Sphere spares the units beside its target"]
+fn dragon_tail_blocked_by_linkens_still_stuns_the_unit_beside_its_target() {
+    let (mut s, [knight, blocker, neighbor]) = TestServer::arena([
+        Seat::rad(HeroId::DRAGON_KNIGHT)
+            .level(18)
+            .skills(&[(Ab::DRAGON_TAIL, 4), (Ab::WYRMS_WRATH, 4)]),
+        Seat::dire(HeroId::SVEN)
+            .east(140)
+            .level(10)
+            .item("item_sphere"),
+        Seat::dire(HeroId::PUDGE).east(230).level(10),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    let tail = s.checkpoint();
+    s.hero(knight)
+        .cast_on(Ab::DRAGON_TAIL, blocker)
+        .until_cast();
+    s.advance(200.ms());
+
+    s.observe_damage_since(tail, blocker).assert_eq(0);
+    s.observe(neighbor).stunned.assert_true();
+    s.observe_damage_since(tail, neighbor)
+        .assert_in(Interval::data(
+            "150 magic damage on Pudge's resistance",
+            105..=109,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: a ranged Dragon Tail blocked by Linken's Sphere spares the units beside its target"]
+fn dragon_form_tail_blocked_by_linkens_still_stuns_the_unit_beside_its_target() {
+    let (mut s, [dragon, blocker, neighbor]) = TestServer::arena([
+        Seat::rad(HeroId::DRAGON_KNIGHT).level(18).skills(&[
+            (Ab::DRAGON_TAIL, 4),
+            (Ab::WYRMS_WRATH, 4),
+            (Ab::ELDER_DRAGON_FORM, 3),
+        ]),
+        Seat::dire(HeroId::SVEN)
+            .east(400)
+            .level(10)
+            .item("item_sphere"),
+        Seat::dire(HeroId::PUDGE).east(490).level(10),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(dragon).cast(Ab::ELDER_DRAGON_FORM).until_cast();
+    s.advance(500.ms());
+
+    let tail = s.checkpoint();
+    s.hero(dragon)
+        .cast_on(Ab::DRAGON_TAIL, blocker)
+        .until_cast();
+    s.advance(600.ms());
+
+    s.observe_damage_since(tail, blocker).assert_eq(0);
+    s.observe(neighbor).stunned.assert_true();
+    s.observe_damage_since(tail, neighbor)
+        .assert_in(Interval::data(
+            "150 magic damage on Pudge's resistance",
+            105..=109,
+        ));
+}

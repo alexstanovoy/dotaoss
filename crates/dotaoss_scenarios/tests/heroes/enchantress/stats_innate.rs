@@ -3,6 +3,7 @@
 use dotaoss_core::NeutralKind;
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, StatusFlags, Team};
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::spirit_bear_at;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{ench_passive_vs, fx};
@@ -275,4 +276,30 @@ fn enchantress_rabblerouser_amplifies_enchanted_lane_creep() {
             10..=13,
         ));
     s.wait_status_end(e, StatusFlags::BROKEN);
+}
+
+/// At level 20 Rabblerouser adds 80% to what an enchanted creep deals to a hero. An Ogre Mauler
+/// deals the bear 37 to 48 without it, whether or not the bear's damage block holds.
+#[test]
+#[ignore = "pv3 RED: Rabblerouser raises the damage dealt to a Spirit Bear (live 75 to 85; dotaoss 37)"]
+fn rabblerouser_raises_the_damage_dealt_to_a_spirit_bear() {
+    let (mut s, [enchantress, druid]) = TestServer::arena([
+        Seat::rad(HeroId::ENCHANTRESS)
+            .level(20)
+            .learn(Ab::ENCHANT, 4),
+        Seat::dire(HeroId::LONE_DRUID).east(1500).level(20),
+    ])
+    .passive()
+    .build();
+    let bear = spirit_bear_at(&mut s, druid, arena_east(700));
+    let ogre = s.spawn_demo_neutral_at(enchantress, NeutralKind::OgreMauler, arena_east(300));
+    s.advance(200.ms());
+    s.hero(enchantress).cast_on(Ab::ENCHANT, ogre).until_cast();
+    s.advance(100.ms());
+    s.unit(ogre).at(arena_east(580));
+    let mark = s.checkpoint();
+    s.unit(ogre).attack(bear).until_hit_on(bear);
+    s.observe_damage_since(mark, bear)
+        .by_attack()
+        .assert_in(Interval::data("the raised blow on the bear", 65..=95));
 }

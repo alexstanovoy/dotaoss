@@ -2,10 +2,11 @@
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::prelude::{dire, duel};
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
 use super::{gyro_passive_vs, gyro_vs};
-use dotaoss_scenarios::helpers::fx;
+use dotaoss_scenarios::helpers::{fx, idle_spirit_bear_at};
 
 /// Gyrocopter build 7029: AGI primary, STR 22 (+2.5), AGI 25 (+3.4), INT 21 (+2.4),
 /// base armor 1, base dmg 18..24 (avg 21), MS 315, HP 200, Mana 75.
@@ -208,4 +209,29 @@ fn gyrocopter_afterburner_manta_illusion_gains_ms() {
         100,
         "Manta illusion gains +2 Afterburner MS * 1.06 = 336.02",
     );
+}
+
+fn druid(east: i32) -> Seat {
+    dire(HeroId::LONE_DRUID, east).level(18)
+}
+
+/// Afterburner pays for a hit on a Spirit Bear what it pays for a hero: a whole point of speed for
+/// each of 29 rockets, not half.
+#[test]
+#[ignore = "pv3 RED: Afterburner takes a Spirit Bear for a creep"]
+fn afterburner_counts_a_spirit_bear_as_a_hero() {
+    let (mut s, [gyrocopter, druid]) = duel(
+        Seat::rad(HeroId::GYROCOPTER)
+            .level(18)
+            .learn(Ab::ROCKET_BARRAGE, 4),
+        druid(1600),
+    );
+    idle_spirit_bear_at(&mut s, druid, arena_east(300));
+    s.hero(gyrocopter).cast(Ab::ROCKET_BARRAGE).until_cast();
+    s.hero(gyrocopter).disarm_self(9.s());
+    s.advance(3200.ms());
+    s.observe(gyrocopter).move_speed.assert_in(Interval::data(
+        "315 and 29 rockets, one more or fewer",
+        Fixed::from_int(343)..=Fixed::from_int(345),
+    ));
 }

@@ -2,6 +2,7 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId};
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::prelude::dire;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, item};
 
 mod legacy_non_vscript;
@@ -304,4 +305,33 @@ fn stormcrafter_persists_under_break_mute_cyclone_and_scales_with_kaya() {
             "Cycloned Stormcrafter + Kaya still zaps for 70",
             69..=71,
         ));
+}
+
+/// Stormcrafter picks the two enemies it zaps anew each time: of four in reach, none is spared for
+/// a minute.
+#[test]
+#[ignore = "pv3 RED: Stormcrafter zaps the same two enemies every time"]
+fn stormcrafter_zaps_enemies_at_random() {
+    let (mut s, [_sven, lion, lina, pudge, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(18)
+            .neutral(3, "item_stormcrafter", None),
+        dire(HeroId::LION, 300).items([ItemId::HEART; 2]),
+        dire(HeroId::LINA, 450).items([ItemId::HEART; 2]),
+        Seat::dire(HeroId::PUDGE)
+            .offset(300, 200)
+            .items([ItemId::HEART; 2]),
+        Seat::dire(HeroId::AXE)
+            .offset(450, 200)
+            .items([ItemId::HEART; 2]),
+    ])
+    .passive()
+    .build();
+    let start = s.checkpoint();
+    s.advance(62.s());
+    for foe in [lion, lina, pudge, axe] {
+        s.observe_damage_since(start, foe)
+            .by_item("item_stormcrafter")
+            .assert_gt(0);
+    }
 }

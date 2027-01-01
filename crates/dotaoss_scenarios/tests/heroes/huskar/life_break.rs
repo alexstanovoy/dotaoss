@@ -2,6 +2,7 @@
 
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, ItemSlot};
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::prelude::{dire, duel};
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_offset, item,
 };
@@ -502,4 +503,104 @@ fn black_king_bar_ordered_under_the_taunt_of_life_break_is_used_as_the_taunt_end
     s.observe(foe).debuff_immune.assert_false();
     s.advance(2.2.s());
     s.observe(foe).debuff_immune.assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: a Life Break sent back by Lotus Orb leaves the Scepter's taunt out"]
+fn life_break_sent_back_by_lotus_orb_taunts_a_scepter_huskar() {
+    let (mut s, [huskar, foe]) = TestServer::arena([
+        Seat::rad(HeroId::HUSKAR)
+            .level(18)
+            .learn(Ab::LIFE_BREAK, 3)
+            .scepter(),
+        Seat::dire(HeroId::SVEN)
+            .east(300)
+            .level(20)
+            .item("item_lotus_orb"),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(foe).use_item_on("item_lotus_orb", foe).until_cast();
+    s.hero(huskar).cast_on(Ab::LIFE_BREAK, foe).until_cast();
+    s.advance(900.ms());
+    s.observe(foe).taunted.assert_true();
+    s.observe(huskar).taunted.assert_true();
+}
+
+/// Life Break, rank 1, by a level 10 Huskar of 1240 health at a Pudge 450 away.
+fn life_breaker(huskar: Seat, foe: Seat) -> (TestServer, [SeatHandle; 2]) {
+    duel(huskar.level(10).learn(Ab::LIFE_BREAK, 1), foe)
+}
+
+/// What Life Break costs Huskar is damage he deals himself, not a health cost: his own spell
+/// amplification raises it as it raises what the target takes.
+#[test]
+#[ignore = "pv3 RED: the damage Life Break deals Huskar leaves out his spell amplification"]
+fn life_break_damage_to_huskar_is_raised_by_his_spell_amplification() {
+    let paid = |huskar: Seat| {
+        let (mut s, [huskar, foe]) =
+            life_breaker(huskar, dire(HeroId::PUDGE, 450).item(ItemId::HEART));
+        let cast = s.checkpoint();
+        s.hero(huskar).cast_on(Ab::LIFE_BREAK, foe).until_cast();
+        s.advance(700.ms());
+        (s, huskar, cast)
+    };
+    let (s, huskar, cast) = paid(Seat::rad(HeroId::HUSKAR));
+    let bare = s
+        .observe_damage_since(cast, huskar)
+        .by_ability(Ab::LIFE_BREAK);
+    bare.assert_eq(289);
+    let (s, huskar, cast) = paid(Seat::rad(HeroId::HUSKAR).item("item_kaya"));
+    s.observe_damage_since(cast, huskar)
+        .by_ability(Ab::LIFE_BREAK)
+        .assert_gt(290);
+}
+
+/// A barrier takes the damage Life Break deals Huskar as it takes any other magical damage.
+#[test]
+#[ignore = "pv3 RED: the damage Life Break deals Huskar passes his barriers by"]
+fn life_break_damage_to_huskar_is_taken_by_his_barrier() {
+    let (mut s, [huskar, foe]) = life_breaker(
+        Seat::rad(HeroId::HUSKAR).item("item_pipe"),
+        dire(HeroId::PUDGE, 450).item(ItemId::HEART),
+    );
+    s.hero(huskar).use_item("item_pipe").until_cast();
+    s.advance(100.ms());
+    let before = s.observe(huskar).hp;
+    s.hero(huskar).cast_on(Ab::LIFE_BREAK, foe).until_cast();
+    s.advance(700.ms());
+    // Control: the leap landed.
+    s.observe(foe)
+        .has_effect(Ef::HUSKAR_LIFE_BREAK_SLOW)
+        .assert_true();
+    (before - s.observe(huskar).hp).assert_le(0);
+}
+
+/// Life Break costs a share of the health Huskar has once the target is struck: what Blade Mail has
+/// sent back by then is gone already.
+#[test]
+#[ignore = "pv3 RED: the damage Life Break deals Huskar is counted before Blade Mail has answered"]
+fn life_break_damage_to_huskar_counts_the_health_blade_mail_has_left_him() {
+    let (mut s, [huskar, foe]) = life_breaker(
+        Seat::rad(HeroId::HUSKAR),
+        dire(HeroId::PUDGE, 450).items(["item_heart", "item_blade_mail"]),
+    );
+    s.hero(foe).use_item("item_blade_mail").until_cast();
+    let cast = s.checkpoint();
+    s.hero(huskar).cast_on(Ab::LIFE_BREAK, foe).until_cast();
+    s.advance(550.ms());
+    s.observe_damage_since(cast, huskar)
+        .by_item("item_blade_mail")
+        .assert_in(Interval::data(
+            "85% of 351 and 20, less his resistance",
+            296..=298,
+        ));
+    s.observe_damage_since(cast, huskar)
+        .by_ability(Ab::LIFE_BREAK)
+        .assert_in(Interval::data(
+            "32% of the 943 left, less his resistance",
+            219..=221,
+        ));
 }

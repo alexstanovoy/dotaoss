@@ -243,3 +243,26 @@ fn vendetta_kaya_amp_true_strike_and_ignore_channel_tp() {
     );
     s.observe(nyx).invisible.assert_true();
 }
+
+#[test]
+#[ignore = "pv3 RED: no dispel takes the haste of a Shard Vendetta off"]
+fn vendetta_haste_is_taken_off_by_a_basic_dispel() {
+    let (mut s, [nyx]) = TestServer::arena([Seat::rad(HeroId::NYX_ASSASSIN)
+        .level(18)
+        .learn(Ab::VENDETTA, 3)
+        .shard()])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(nyx).cast(Ab::VENDETTA).until_cast();
+    s.advance(1.s());
+    s.observe(nyx)
+        .has_effect(Ef::NYX_VENDETTA_FAST)
+        .assert_true();
+    s.hero(nyx).dispel(false, true);
+    s.advance(100.ms());
+    s.observe(nyx).has_effect(Ef::NYX_VENDETTA).assert_true();
+    s.observe(nyx)
+        .has_effect(Ef::NYX_VENDETTA_FAST)
+        .assert_false();
+}

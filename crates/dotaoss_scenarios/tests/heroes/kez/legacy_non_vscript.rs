@@ -4,13 +4,13 @@
 
 use dotaoss_proto::game_limits::MAX_ABILITY_SLOTS;
 use dotaoss_proto::{
-    AbilityId as Ab, AbilitySlot, DamageKind, DraftedKit, EffectId as Ef, Fixed, HeroId, Order,
-    OutgoingOrder, RejectReason, SlotId, StatusFlags, Target, Team, Vec2,
+    AbilityId as Ab, AbilitySlot, DamageKind, DraftedKit, EffectId as Ef, Fixed, HeroId, ItemId,
+    Order, OutgoingOrder, RejectReason, SlotId, StatusFlags, Target, Team, Vec2,
 };
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, ScenarioBuilder, Seat, SeatHandle, SeatSpec, TestServer, arena_east,
-    arena_offset,
+    ARENA_WEST, DurationExt, Interval, ScenarioBuilder, Seat, SeatHandle, SeatSpec, TestServer,
+    arena_east, arena_offset,
 };
 
 fn kez_duel(dx: i32) -> (TestServer, [SeatHandle; 2]) {
@@ -272,4 +272,36 @@ fn kez_legacy_trees_deny_tower_cleave_rubick_vision_and_ability_draft() {
         dotaoss_proto::Ticks::new(21 * 30)
     );
     let _ = StatusFlags::STUNNED;
+}
+
+/// Kez of level 20 facing an enemy Lion, who as a ranged hero blocks no attack damage.
+fn kez_and_lion(east: i32, skills: &[(Ab, u8)]) -> (TestServer, [SeatHandle; 2]) {
+    let (mut s, seats) = TestServer::arena([
+        Seat::rad(HeroId::KEZ).level(20).skills(skills),
+        Seat::dire(HeroId::LION)
+            .east(east)
+            .level(20)
+            .items([ItemId::HEART, ItemId::HEART]),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(300.ms());
+    (s, seats)
+}
+
+#[test]
+#[ignore = "pv3 RED: Raptor Dance takes its share of max health from Roshan too"]
+fn raptor_dance_takes_no_share_of_roshans_health() {
+    let (mut s, [kez, _]) = kez_and_lion(700, &[(Ab::RAPTOR_DANCE, 3)]);
+    let (roshan, at) = s.find_roshan_in_pit(kez);
+    s.hero(kez).at(at + Vec2::from_ints(-250, 0));
+    s.advance(200.ms());
+    let mark = s.checkpoint();
+    s.hero(kez).cast(Ab::RAPTOR_DANCE).until_cast_within(3.s());
+    s.advance(66.ms());
+    // One slash: 150 on 30 armor, 150 / 2.8 = 53.6.
+    s.observe_damage_since(mark, roshan)
+        .by_ability(Ab::RAPTOR_DANCE)
+        .assert_in(Interval::data("the base damage alone", 53..=54));
 }

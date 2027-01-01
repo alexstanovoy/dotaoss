@@ -2,11 +2,14 @@
 
 use dotaoss_core::NeutralKind;
 use dotaoss_proto::{
-    AbilityId as Ab, CreepTier, EffectId as Ef, HeroId, ItemId, TalentSlot, Team, TickRate,
+    AbilityId as Ab, CreepTier, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot, Team, TickRate,
     UnitKind,
 };
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, IntoItem, Seat, SeatHandle, TestServer, arena_east,
+    arena_offset, offset,
+};
 
 use super::{ench_passive_vs, ench_vs, fx};
 
@@ -450,4 +453,108 @@ fn enchantress_hotd_drop_keeps_dominated_creep_alive() {
         .has
         .assert_false();
     s.observe(creep).alive.assert_true();
+}
+
+/// Enchants `foe` from beside the west mark, 700 units away.
+fn enchanted_foe(s: &mut TestServer, enchantress: SeatHandle, foe: SeatHandle) {
+    s.hero(enchantress)
+        .at(arena_offset(0, 150))
+        .cast_on(Ab::ENCHANT, foe)
+        .until_cast();
+    s.observe(foe).has_effect(Ef::ENCHANT_SLOW).assert_true();
+    s.advance(100.ms());
+}
+
+fn enchantress_and_pudge(item: impl IntoItem) -> (TestServer, [SeatHandle; 2]) {
+    TestServer::arena([
+        Seat::rad(HeroId::ENCHANTRESS)
+            .level(20)
+            .learn(Ab::ENCHANT, 4)
+            .item(item),
+        Seat::dire(HeroId::PUDGE)
+            .east(700)
+            .level(20)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build()
+}
+
+/// Enchantress and her units gain 200 attack range against the enchanted at rank 4.
+#[test]
+#[ignore = "pv3 RED: Enchantress's illusion has Enchant's attack range too (live it strikes from 700; dotaoss it walks)"]
+fn enchant_bonus_range_reaches_an_illusion_of_enchantress() {
+    let (mut s, [enchantress, foe]) = enchantress_and_pudge(ItemId::MANTA);
+    s.hero(enchantress).use_item(ItemId::MANTA).until_cast();
+    s.advance(200.ms());
+    let image = s.illusion(enchantress, 0);
+    s.unit(image).at(arena_east(0)).hold();
+    enchanted_foe(&mut s, enchantress, foe);
+    s.unit(image).attack(foe);
+    s.advance(700.ms());
+    s.observe(image).pos.assert_eq(arena_east(0));
+}
+
+#[test]
+#[ignore = "pv3 RED: a creep Enchantress took with a Helm has Enchant's attack range too (live it strikes from 700; dotaoss it walks)"]
+fn enchant_bonus_range_reaches_a_creep_taken_with_a_helm() {
+    let (mut s, [enchantress, foe]) = enchantress_and_pudge("item_helm_of_the_dominator");
+    let priest = s.spawn_demo_neutral_at(
+        enchantress,
+        NeutralKind::ForestTrollHighPriest,
+        arena_east(150),
+    );
+    s.advance(100.ms());
+    s.hero(enchantress)
+        .use_item_on("item_helm_of_the_dominator", priest)
+        .until_cast();
+    s.advance(200.ms());
+    s.unit(priest).at(arena_east(0)).hold();
+    enchanted_foe(&mut s, enchantress, foe);
+    s.unit(priest).attack(foe);
+    s.advance(700.ms());
+    s.observe(priest).pos.assert_eq(arena_east(0));
+}
+
+/// Takes the level 10, 15 and 20 talents of Enchant.
+fn take_enchant_talents(s: &mut TestServer, enchantress: SeatHandle) {
+    s.hero(enchantress)
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<4>());
+    s.advance(100.ms());
+}
+
+fn enchantress_before_her_talents() -> (TestServer, SeatHandle) {
+    let (mut s, [enchantress, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::ENCHANTRESS)
+            .level(21)
+            .learn(Ab::ENCHANT, 4),
+        Seat::dire(HeroId::PUDGE).east(1200),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    (s, enchantress)
+}
+
+/// The texts of the three Enchant talents end with "for Enchantress and her units".
+#[test]
+#[ignore = "pv3 RED: Enchant's talents give Enchantress herself armor and damage (live 158 damage; dotaoss 128)"]
+fn enchant_talents_give_enchantress_armor_and_damage() {
+    let (mut s, enchantress) = enchantress_before_her_talents();
+    s.observe(enchantress).attack_damage.assert_eq(128);
+    s.observe(enchantress).armor.assert_lt(Fixed::from_int(12));
+    take_enchant_talents(&mut s, enchantress);
+    s.observe(enchantress).attack_damage.assert_eq(128 + 30);
+    s.observe(enchantress).armor.assert_ge(Fixed::from_int(16));
+}
+
+#[test]
+#[ignore = "pv3 RED: Enchant's talent gives Enchantress herself 200 health (by its text; live errs too, 1340 health)"]
+fn enchant_talent_gives_enchantress_its_health() {
+    let (mut s, enchantress) = enchantress_before_her_talents();
+    s.observe(enchantress).max_hp.assert_eq(1340);
+    take_enchant_talents(&mut s, enchantress);
+    s.observe(enchantress).max_hp.assert_eq(1340 + 200);
 }

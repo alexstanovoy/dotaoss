@@ -8,6 +8,7 @@ use dotaoss_proto::{
     StatusFlags, TalentSlot, Target, Team, Vec2,
 };
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::spirit_bear_at;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{SPIRIT_KEY, et_passive_vs, fx};
@@ -589,4 +590,35 @@ fn elder_titan_return_spirit_preserves_shadow_blade_invisibility() {
         .cast(Ab::RETURN_SPIRIT)
         .until_effect(et, Ef::ANCESTRAL_SPIRIT_BUFF);
     s.observe(et).invisible.assert_true();
+}
+
+/// Astral Spirit brings 80 damage back for a hero and 15 for a creep at rank 4.
+#[test]
+#[ignore = "pv3 RED: Astral Spirit counts a Spirit Bear as a hero (live +80 damage; dotaoss +15)"]
+fn astral_spirit_counts_a_spirit_bear_as_a_hero() {
+    let (mut s, [et, druid]) = TestServer::arena([
+        Seat::rad(HeroId::ELDER_TITAN)
+            .level(12)
+            .learn(Ab::ANCESTRAL_SPIRIT, 4),
+        Seat::dire(HeroId::LONE_DRUID).east(1400).level(12),
+    ])
+    .passive()
+    .build();
+    spirit_bear_at(&mut s, druid, arena_east(450));
+    s.observe(et).attack_damage.assert_eq(87);
+
+    s.hero(et)
+        .cast_on(Ab::ANCESTRAL_SPIRIT, arena_east(450))
+        .until_cast();
+    s.summoned(
+        et,
+        Ab::ANCESTRAL_SPIRIT,
+        "npc_dota_elder_titan_ancestral_spirit",
+        0,
+    );
+    s.advance(200.ms());
+    s.hero(et)
+        .cast(Ab::RETURN_SPIRIT)
+        .until_effect(et, Ef::ANCESTRAL_SPIRIT_BUFF);
+    s.observe(et).attack_damage.assert_eq(87 + 80);
 }

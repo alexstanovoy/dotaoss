@@ -4,7 +4,7 @@ use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, TalentSlot, Team};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, offset};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 #[test]
 fn wrath_of_nature_rank_sweep_mana_cd_ramping_bounces_l10l_l20r_and_scepter_root() {
@@ -301,4 +301,29 @@ fn wrath_of_nature_dropping_scepter_mid_chain_stops_later_roots() {
     s.observe(np).max_hp.assert_eq(1040);
     s.observe(f1).rooted.assert_true();
     s.observe(f4).rooted.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Linken's Sphere does not block a Wrath of Nature cast at the ground"]
+fn wrath_of_nature_at_the_ground_is_blocked_by_linkens_sphere() {
+    let (mut s, [furion, blocker, second]) = TestServer::arena([
+        Seat::rad(HeroId::FURION)
+            .level(25)
+            .learn(Ab::WRATH_OF_NATURE, 3),
+        Seat::dire(HeroId::SVEN)
+            .east(300)
+            .level(20)
+            .item("item_sphere"),
+        Seat::dire(HeroId::PUDGE).east(600).level(20),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(furion)
+        .cast_on(Ab::WRATH_OF_NATURE, arena_east(300))
+        .until_cast();
+    s.advance(1.5.s());
+    s.observe_damage(second).assert_gt(0);
+    s.observe_damage(blocker).assert_eq(0);
 }

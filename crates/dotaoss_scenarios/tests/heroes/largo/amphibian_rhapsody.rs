@@ -2,7 +2,8 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
+use dotaoss_scenarios::helpers::{manta_image_at, spirit_bear_at};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_offset};
 
 use super::fx;
 
@@ -618,4 +619,221 @@ fn largo_fight_song_attack_bonus_damage_is_unattributed_to_ability() {
     s.observe_damage_since(m_atk, foe)
         .by_ability(Ab::LARGO_SONG_FIGHT_SONG)
         .assert_eq(0);
+}
+
+/// Live Island Elixir heals an allied creep-hero like a hero, and no lane creep.
+#[test]
+#[ignore = "pv3 RED: Island Elixir passes an allied creep-hero by"]
+fn island_elixir_heals_an_allied_spirit_bear() {
+    let (mut s, [largo, druid, _]) = TestServer::arena([
+        Seat::rad(HeroId::LARGO)
+            .level(18)
+            .learn(Ab::AMPHIBIAN_RHAPSODY, 3),
+        Seat::rad(HeroId::LONE_DRUID).offset(0, 200).level(10),
+        Seat::dire(HeroId::LION).east(500),
+    ])
+    .passive()
+    .build();
+    let bear = spirit_bear_at(&mut s, druid, arena_offset(100, 250));
+    s.set_hp(bear, 500);
+    s.set_hp(largo, 500);
+    s.hero(largo)
+        .cast(Ab::AMPHIBIAN_RHAPSODY)
+        .until_effect(largo, Ef::LARGO_AMPHIBIAN_RHAPSODY);
+    s.hero(largo)
+        .cast(Ab::LARGO_SONG_GOOD_VIBRATIONS)
+        .until_cast();
+    s.advance(66.ms());
+    let healed = || Interval::data("80 and a moment of regeneration", 578..=586);
+    // Control: Largo himself is healed.
+    s.observe(largo).hp.assert_in(healed());
+    s.observe(bear).hp.assert_in(healed());
+}
+
+/// Live Bullbelly Blitz gives its spell amplification and magic damage to an allied creep-hero.
+#[test]
+#[ignore = "pv3 RED: Bullbelly Blitz passes an allied creep-hero by"]
+fn bullbelly_blitz_empowers_an_allied_spirit_bear() {
+    let (mut s, [largo, druid, _]) = TestServer::arena([
+        Seat::rad(HeroId::LARGO)
+            .level(18)
+            .learn(Ab::AMPHIBIAN_RHAPSODY, 3),
+        Seat::rad(HeroId::LONE_DRUID).offset(0, 200).level(10),
+        Seat::dire(HeroId::LION).east(500),
+    ])
+    .passive()
+    .build();
+    let bear = spirit_bear_at(&mut s, druid, arena_offset(100, 250));
+    s.hero(largo)
+        .cast(Ab::AMPHIBIAN_RHAPSODY)
+        .until_effect(largo, Ef::LARGO_AMPHIBIAN_RHAPSODY);
+    s.hero(largo).cast(Ab::LARGO_SONG_FIGHT_SONG).until_cast();
+    s.advance(66.ms());
+    // Control: the druid beside it has the song.
+    s.observe(druid)
+        .has_effect(Ef::LARGO_FIGHT_SONG_BUFF)
+        .assert_true();
+    s.observe(bear)
+        .has_effect(Ef::LARGO_FIGHT_SONG_BUFF)
+        .assert_true();
+}
+
+/// Live the attacks of an illusion get nothing of Bullbelly Blitz, though it wears the song.
+#[test]
+#[ignore = "pv3 RED: Bullbelly Blitz adds the whole magic damage to an illusion's attack"]
+fn bullbelly_blitz_adds_nothing_to_the_attack_of_an_illusion() {
+    let (mut s, [largo, sven, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LARGO)
+            .level(18)
+            .learn(Ab::AMPHIBIAN_RHAPSODY, 3),
+        Seat::rad(HeroId::SVEN)
+            .offset(0, 200)
+            .level(10)
+            .item(ItemId::MANTA),
+        Seat::dire(HeroId::LION)
+            .offset(130, 200)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    let image = manta_image_at(&mut s, sven, (0, 200), (260, 200));
+    let blow = || Interval::data("a third of Sven's blow through 3 armor", 27..=32);
+    // Control: a blow without the song.
+    let plain = s.checkpoint();
+    s.unit(image).attack(foe).until_hit_on(foe);
+    s.unit(image).hold();
+    s.advance(100.ms());
+    s.observe_damage_since(plain, foe).total().assert_in(blow());
+
+    s.advance(1.5.s());
+    s.hero(largo)
+        .cast(Ab::AMPHIBIAN_RHAPSODY)
+        .until_effect(largo, Ef::LARGO_AMPHIBIAN_RHAPSODY);
+    s.hero(largo).cast(Ab::LARGO_SONG_FIGHT_SONG).until_cast();
+    s.advance(66.ms());
+    let sung = s.checkpoint();
+    s.unit(image).attack(foe).until_hit_on(foe);
+    s.advance(100.ms());
+    s.observe_damage_since(sung, foe).total().assert_in(blow());
+}
+
+/// The level 20 talent shares half of Groovin' armor. Live heroes and creep-heroes have it, and a
+/// lane creep beside them does not.
+#[test]
+#[ignore = "pv3 RED: Groovin' armor is shared with lane creeps"]
+fn groovin_armor_is_not_shared_with_lane_creeps() {
+    let (mut s, [largo, ally, _]) = TestServer::arena([
+        Seat::rad(HeroId::LARGO)
+            .level(20)
+            .learn(Ab::AMPHIBIAN_RHAPSODY, 3)
+            .talent(TalentSlot::of::<4>()),
+        Seat::rad(HeroId::LION).offset(0, 200),
+        Seat::dire(HeroId::AXE).east(1400),
+    ])
+    .passive()
+    .build();
+    let creep = s.spawn_demo_melee_creep(largo, Team::Radiant, arena_offset(0, -200));
+    s.unit(creep).hold();
+    s.observe(creep).armor.assert_eq(fx(2));
+    s.hero(largo)
+        .cast(Ab::AMPHIBIAN_RHAPSODY)
+        .until_effect(largo, Ef::LARGO_AMPHIBIAN_RHAPSODY);
+    s.hero(largo).cast(Ab::LARGO_SONG_DOUBLE_TIME).until_cast();
+    s.advance(600.ms());
+    // Control: half of the 4 armor of one stack on Lion's 3.
+    s.observe(ally).armor.assert_eq(fx(5));
+    s.observe(creep).armor.assert_eq(fx(2));
+}
+
+/// The songs are parts of Amphibian Rhapsody, and live strumming one charges no Magic Stick.
+#[test]
+#[ignore = "pv3 RED: every song of Amphibian Rhapsody charges a Magic Stick"]
+fn songs_of_amphibian_rhapsody_charge_no_magic_stick() {
+    let (mut s, [largo, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LARGO)
+            .level(18)
+            .learn(Ab::CROAK_OF_GENIUS, 1)
+            .learn(Ab::AMPHIBIAN_RHAPSODY, 3),
+        Seat::dire(HeroId::AXE).east(500).item("item_magic_stick"),
+    ])
+    .passive()
+    .build();
+    s.hero(largo)
+        .cast_on(Ab::CROAK_OF_GENIUS, largo)
+        .until_cast();
+    s.advance(200.ms());
+    // Control: an ability of his does.
+    s.observe(foe).item("item_magic_stick").charges.assert_eq(1);
+    s.hero(largo)
+        .cast(Ab::AMPHIBIAN_RHAPSODY)
+        .until_effect(largo, Ef::LARGO_AMPHIBIAN_RHAPSODY);
+    s.hero(largo).cast(Ab::LARGO_SONG_DOUBLE_TIME).until_cast();
+    s.advance(200.ms());
+    // Control: the song was played.
+    s.observe(largo)
+        .has_effect(Ef::LARGO_DOUBLE_TIME_BUFF)
+        .assert_true();
+    s.observe(foe).item("item_magic_stick").charges.assert_eq(1);
+}
+
+/// Live a basic dispel takes the Groovin' stacks off Largo with the song's own buff, while he goes
+/// on playing.
+#[test]
+#[ignore = "pv3 RED: a basic dispel leaves Groovin' on Largo"]
+fn groovin_is_taken_off_largo_by_a_basic_dispel() {
+    let (mut s, [largo, _]) = TestServer::arena([
+        Seat::rad(HeroId::LARGO)
+            .level(18)
+            .learn(Ab::AMPHIBIAN_RHAPSODY, 3),
+        Seat::dire(HeroId::AXE).east(1400),
+    ])
+    .passive()
+    .build();
+    s.hero(largo)
+        .cast(Ab::AMPHIBIAN_RHAPSODY)
+        .until_effect(largo, Ef::LARGO_AMPHIBIAN_RHAPSODY);
+    s.hero(largo).cast(Ab::LARGO_SONG_FIGHT_SONG).until_cast();
+    s.advance(66.ms());
+    // Control: a strum on the beat gave a stack.
+    s.observe(largo).has_effect(Ef::LARGO_GROOVIN).assert_true();
+    s.dispel(largo, false, true);
+    s.advance(66.ms());
+    // Controls: the dispel took the song's buff and left the ultimate itself.
+    s.observe(largo)
+        .has_effect(Ef::LARGO_FIGHT_SONG_BUFF)
+        .assert_false();
+    s.observe(largo)
+        .has_effect(Ef::LARGO_AMPHIBIAN_RHAPSODY)
+        .assert_true();
+    s.observe(largo)
+        .has_effect(Ef::LARGO_GROOVIN)
+        .assert_false();
+}
+
+/// "Increases nearby friendly units' movement speed": live an allied courier is one of them.
+#[test]
+#[ignore = "pv3 RED: Hotfeet Hustle passes an allied courier by"]
+fn hotfeet_hustle_hastens_an_allied_courier() {
+    let (mut s, [largo, _]) = TestServer::arena([
+        Seat::rad(HeroId::LARGO)
+            .level(18)
+            .learn(Ab::AMPHIBIAN_RHAPSODY, 3),
+        Seat::dire(HeroId::AXE).east(1400),
+    ])
+    .passive()
+    .build();
+    let courier = s.bind_courier(largo);
+    s.unit(courier).at(arena_offset(200, 0)).hold();
+    s.hero(largo)
+        .cast(Ab::AMPHIBIAN_RHAPSODY)
+        .until_effect(largo, Ef::LARGO_AMPHIBIAN_RHAPSODY);
+    s.hero(largo).cast(Ab::LARGO_SONG_DOUBLE_TIME).until_cast();
+    s.advance(66.ms());
+    // Control: the song was played.
+    s.observe(largo)
+        .has_effect(Ef::LARGO_DOUBLE_TIME_BUFF)
+        .assert_true();
+    s.observe(courier)
+        .has_effect(Ef::LARGO_DOUBLE_TIME_BUFF)
+        .assert_true();
 }

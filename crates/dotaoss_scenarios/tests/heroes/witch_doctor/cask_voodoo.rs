@@ -3,7 +3,9 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team, Vec2};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
+use dotaoss_testkit::{
+    DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+};
 
 use super::fx;
 
@@ -520,4 +522,38 @@ fn paralyzing_cask_bounces_onto_bkb_enemy_and_deals_reduced_magic_damage() {
             "BKB enemy receives 3 Cask bounces (480 raw through BKB MR = ~138)",
             125..=155,
         ));
+}
+
+/// `caster` and a holder of Linken's Sphere at 300 units with Pudge 200 units behind him.
+fn linkens_arena(caster: dotaoss_testkit::SeatSpec) -> (TestServer, [SeatHandle; 3]) {
+    let (mut s, seats) = TestServer::arena([
+        caster.level(25),
+        Seat::dire(HeroId::SVEN)
+            .east(300)
+            .level(20)
+            .item("item_sphere"),
+        Seat::dire(HeroId::PUDGE).east(500).level(20),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+    (s, seats)
+}
+
+#[test]
+#[ignore = "pv3 RED: a Paralyzing Cask blocked by Linken's Sphere does not bounce on"]
+fn paralyzing_cask_blocked_by_linkens_bounces_on_to_the_next_enemy() {
+    let (mut s, [doctor, blocker, next]) =
+        linkens_arena(Seat::rad(HeroId::WITCH_DOCTOR).learn(Ab::PARALYZING_CASK, 4));
+    s.hero(doctor)
+        .cast_on(Ab::PARALYZING_CASK, blocker)
+        .until_cast();
+    s.advance(400.ms());
+    s.observe_damage(blocker).assert_eq(0);
+    s.advance(500.ms());
+    s.observe(next).stunned.assert_true();
+    s.observe_damage(next)
+        .by_ability(Ab::PARALYZING_CASK)
+        .assert_gt(0);
 }

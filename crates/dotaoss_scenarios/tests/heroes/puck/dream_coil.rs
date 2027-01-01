@@ -416,3 +416,29 @@ fn puck_dream_coil_scepter_keeps_attacking_in_fog_and_after_puck_dies_without_al
             120..=600,
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: no dispel takes off the stun of a broken Dream Coil"]
+fn dream_coil_break_stun_is_taken_off_by_a_strong_dispel() {
+    let (mut s, [puck, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUCK).level(18).learn(Ab::DREAM_COIL, 3),
+        Seat::dire(HeroId::SVEN).east(300).level(20),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(puck)
+        .cast_on(Ab::DREAM_COIL, arena_east(300))
+        .until_cast();
+    s.advance(300.ms());
+    s.hero(foe).at(arena_offset(300, 900));
+    s.advance(300.ms());
+    s.hero(foe).dispel(false, false);
+    s.advance(100.ms());
+    s.observe(foe).stunned.assert_true();
+
+    s.hero(foe).dispel(true, false);
+    s.advance(100.ms());
+    s.observe(foe).stunned.assert_false();
+}

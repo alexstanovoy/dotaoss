@@ -25,11 +25,11 @@ use dotaoss_proto::Team;
 use dotaoss_proto::UnitKind;
 use dotaoss_proto::Vec2;
 use dotaoss_scenarios::Build as _;
-use dotaoss_scenarios::helpers::craft_other_neutral;
 use dotaoss_scenarios::helpers::sf_neutral;
 use dotaoss_scenarios::helpers::sf_neutral_at;
 use dotaoss_scenarios::helpers::sf_neutral_with;
 use dotaoss_scenarios::helpers::try_use_neutral;
+use dotaoss_scenarios::helpers::{craft_other_neutral, spirit_bear_at};
 use dotaoss_scenarios::neutral_duel;
 use dotaoss_testkit::ARENA_WEST;
 use dotaoss_testkit::DurationExt;
@@ -1765,4 +1765,67 @@ fn psychic_headband_cannot_push_allied_courier() {
         .allow_rejected();
     s.advance(1.s());
     assert_eq!(s.unit_view(courier).pos, before);
+}
+
+/// Mana Draught is lost to the attack of an enemy hero, and the bear is one.
+#[test]
+#[ignore = "pv3 RED: a Spirit Bear's attack ends Mana Draught (live it ends; dotaoss it goes on)"]
+fn mana_draught_is_lost_to_the_attack_of_a_spirit_bear() {
+    let (mut s, [lina, druid]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(20)
+            .neutral(2, "item_mana_draught", None),
+        Seat::dire(HeroId::LONE_DRUID).east(900).level(20),
+    ])
+    .passive()
+    .build();
+    let bear = spirit_bear_at(&mut s, druid, arena_east(700));
+    s.hero(lina).use_neutral().until_cast();
+    s.advance(500.ms());
+    s.observe(lina)
+        .has_effect(EffectId::MANA_DRAUGHT)
+        .assert_true();
+    s.unit(bear).at(arena_east(130));
+    s.unit(bear).attack(lina).until_hit_on(lina);
+    s.unit(bear).hold();
+    s.advance(100.ms());
+    s.observe(lina)
+        .has_effect(EffectId::MANA_DRAUGHT)
+        .assert_false();
+}
+
+/// The next attack deals 40 more, whatever it strikes, and the Gauntlets go on cooldown.
+#[test]
+#[ignore = "pv3 RED: Gunpowder Gauntlets go off on a ward (live they do; dotaoss they wait)"]
+fn gunpowder_gauntlets_go_off_on_a_ward() {
+    let (mut s, [sven, venomancer]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(1)
+            .neutral(2, "item_gunpowder_gauntlets", None),
+        Seat::dire(HeroId::VENOMANCER)
+            .east(1000)
+            .level(20)
+            .learn(AbilityId::PLAGUE_WARD, 4),
+    ])
+    .passive()
+    .build();
+    s.hero(venomancer)
+        .cast_on(AbilityId::PLAGUE_WARD, arena_east(300))
+        .until_cast();
+    s.advance(300.ms());
+    let ward = s.summoned(
+        venomancer,
+        AbilityId::PLAGUE_WARD,
+        "npc_dota_venomancer_plague_ward",
+        0,
+    );
+    let mark = s.checkpoint();
+    s.hero(sven).attack(ward).until_hit();
+    s.hero(sven).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(mark, ward).assert_gt(90);
+    s.observe(sven)
+        .item("item_gunpowder_gauntlets")
+        .cooldown
+        .assert_gt(9.s());
 }

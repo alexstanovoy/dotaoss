@@ -13,7 +13,7 @@ mod legacy_non_vscript;
 
 use dotaoss_proto::{AbilityId, EffectId as Ef, HeroId};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, ability, arena_east};
 
 #[test]
 fn sphere_recipe_combine_stats_passive_block_14s_cd_and_backpack() {
@@ -316,5 +316,39 @@ fn sphere_carried_by_spirit_bear_blocks_targeted_spells() {
         .assert_in(Interval::data(
             "Spirit Bear Linken's enters 14s CD",
             13.0.s()..=14.1.s(),
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: the spell block a Linken's Sphere gave away leaves its cooldown alone when it goes off"]
+fn given_spell_block_puts_linkens_sphere_on_a_full_cooldown_when_it_blocks() {
+    let (mut s, [sven, holder, giver]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(18)
+            .learn(ability("sven_storm_bolt"), 4),
+        Seat::dire(HeroId::PUDGE).east(300).level(20),
+        Seat::dire(HeroId::AXE)
+            .offset(300, 400)
+            .level(20)
+            .item("item_sphere"),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(giver)
+        .use_item_on("item_sphere", holder)
+        .until_cast();
+    s.advance(6.s());
+    s.hero(sven)
+        .cast_on(ability("sven_storm_bolt"), holder)
+        .until_cast();
+    s.advance(600.ms());
+    s.observe_damage(holder).assert_eq(0);
+    s.observe(giver)
+        .item("item_sphere")
+        .cooldown
+        .assert_in(Interval::data(
+            "14 s from the block, some 0.3 s before",
+            13.s()..=14.s(),
         ));
 }

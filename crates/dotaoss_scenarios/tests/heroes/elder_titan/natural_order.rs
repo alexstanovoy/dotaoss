@@ -2,11 +2,12 @@
 //! hero/spirit split, Break on hero vs deployed Spirit, radius boundary + L20L + Gleipnir + linger,
 //! BKB dormancy, Manta illusions, and death cleanup (build 7029).
 
+use dotaoss_core::NeutralKind;
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, StatusFlags, TalentSlot,
 };
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
 use super::{SPIRIT_KEY, et_passive_vs, fx};
 
@@ -287,4 +288,30 @@ fn natural_order_holds_a_target_for_a_tenth_past_its_second() {
         .has_effect(Ef::NATURAL_ORDER_ARMOR)
         .assert_false();
     let _ = et;
+}
+
+/// An ogre beside the ancient shows the aura at work.
+#[test]
+#[ignore = "pv3 RED: Natural Order leaves ancient creeps alone (live no effect; dotaoss strips their armor)"]
+fn natural_order_leaves_an_ancient_creep_alone() {
+    let (mut s, [et, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::ELDER_TITAN)
+            .level(20)
+            .learn(Ab::NATURAL_ORDER, 4),
+        Seat::dire(HeroId::PUDGE).east(1900),
+    ])
+    .passive()
+    .build();
+    let ogre = s.spawn_demo_neutral_at(et, NeutralKind::OgreMauler, arena_offset(200, 120));
+    let golem = s.spawn_demo_neutral_at(et, NeutralKind::GraniteGolem, arena_offset(200, -120));
+    s.advance(300.ms());
+    s.observe(ogre)
+        .has_effect(Ef::NATURAL_ORDER_ARMOR)
+        .assert_true();
+    s.observe(golem)
+        .has_effect(Ef::NATURAL_ORDER_ARMOR)
+        .assert_false();
+    s.observe(golem)
+        .has_effect(Ef::NATURAL_ORDER_MAGIC_RESIST)
+        .assert_false();
 }

@@ -304,3 +304,22 @@ fn monkey_king_mischief_cooldown_observable_while_transformed() {
             23.5.s()..=24.0.s(),
         ));
 }
+
+#[test]
+#[ignore = "pv3 RED: no dispel ends Mischief"]
+fn mischief_ends_with_a_basic_dispel() {
+    let (mut s, [king]) = TestServer::arena([Seat::rad(HeroId::MONKEY_KING).level(18)])
+        .passive()
+        .build();
+    s.advance(200.ms());
+    s.hero(king).cast(Ab::MISCHIEF).until_cast();
+    s.advance(500.ms());
+    s.observe(king)
+        .has_effect(Ef::MISCHIEF_TRANSFORM)
+        .assert_true();
+    s.hero(king).dispel(false, true);
+    s.advance(200.ms());
+    s.observe(king)
+        .has_effect(Ef::MISCHIEF_TRANSFORM)
+        .assert_false();
+}

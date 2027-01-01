@@ -3,10 +3,11 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::prelude::{dire, duel};
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{fx, grim_passive_vs};
-use dotaoss_scenarios::helpers::ab_key;
+use dotaoss_scenarios::helpers::{ab_key, idle_spirit_bear_at, night_arena};
 use dotaoss_testkit::SeatHandle;
 use dotaoss_testkit::arena_offset;
 
@@ -1089,4 +1090,207 @@ fn dark_portrait_survives_a_meat_hook() {
         .until_cast();
     s.advance(1.s());
     s.observe(illusion).alive.assert_true();
+}
+
+/// Ink Swell charges its burst and stun by the time it has a hero in reach, and an illusion is no
+/// hero to it: beside Pudge's Manta image alone the tendrils go on, and the buff ends without a
+/// burst. Dota: the image is at full health and free to act after the buff has run out.
+#[test]
+#[ignore = "pv3 RED: an enemy illusion charges the burst and the stun of Ink Swell"]
+fn ink_swell_is_not_charged_by_an_enemy_illusion() {
+    let (mut s, [grim, foe]) = duel(
+        Seat::rad(HeroId::GRIMSTROKE)
+            .level(10)
+            .learn(Ab::INK_SWELL, 4),
+        dire(HeroId::PUDGE, 350).items([ItemId::HEART, ItemId::HEART, ItemId::MANTA]),
+    );
+    s.hero(foe).use_item(ItemId::MANTA).until_cast();
+    s.advance(200.ms());
+    let (image, spare) = (s.illusion(foe, 0), s.illusion(foe, 1));
+    s.hero(foe).at(arena_east(1600)).hold();
+    s.unit(spare).at(arena_east(1500)).hold();
+    s.unit(image).at(arena_east(200)).hold();
+    s.advance(100.ms());
+
+    let cast = s.checkpoint();
+    s.hero(grim)
+        .cast_on(Ab::INK_SWELL, grim)
+        .until_effect(grim, Ef::INK_SWELL_BUFF);
+    s.advance(2.s());
+    // Control: the tendrils do reach the image.
+    s.observe_damage_since(cast, image)
+        .by_ability(Ab::INK_SWELL)
+        .assert_gt(0);
+    s.advance(1250.ms());
+    s.observe(grim)
+        .has_effect(Ef::INK_SWELL_BUFF)
+        .assert_false();
+    s.observe(image).stunned.assert_false();
+}
+
+/// A Dark Portrait is an illusion of Grimstroke's own, and its attacks lay Ink Trail as well.
+#[test]
+#[ignore = "pv3 RED: an attack of a Dark Portrait lays no Ink Trail"]
+fn ink_trail_is_laid_by_an_attack_of_a_dark_portrait() {
+    let (mut s, [grimstroke, drawn, foe]) = TestServer::arena([
+        Seat::rad(HeroId::GRIMSTROKE).level(18).scepter(),
+        dire(HeroId::GRIMSTROKE, 350).item(ItemId::HEART),
+        dire(HeroId::LION, 650).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(grimstroke)
+        .cast_on(Ab::DARK_PORTRAIT, drawn)
+        .until_cast();
+    s.advance(200.ms());
+    let portrait = s.illusion(grimstroke, 0);
+    s.unit(portrait).attack(foe).until_hit_on_within(foe, 5.s());
+    s.unit(portrait).stop();
+    s.advance(100.ms());
+    s.observe(foe)
+        .has_effect(Ef::INK_TRAIL_DEBUFF)
+        .assert_true();
+}
+
+/// Dagon sent back by Lotus Orb strikes both heroes Soulbind holds, as it does when it is cast at
+/// one of them.
+#[test]
+#[ignore = "pv3 RED: an item reflected at a soulbound hero does not reach the other"]
+fn a_reflected_dagon_strikes_both_soulbound_heroes() {
+    let (mut s, [grimstroke, warded, caster, bound]) = TestServer::arena([
+        Seat::rad(HeroId::GRIMSTROKE)
+            .level(18)
+            .learn(Ab::SOULBIND, 3),
+        Seat::rad(HeroId::SVEN)
+            .offset(0, 250)
+            .level(18)
+            .item(ItemId::LOTUS_ORB),
+        dire(HeroId::LION, 400)
+            .level(18)
+            .items([ItemId::DAGON, ItemId::HEART]),
+        dire(HeroId::PUDGE, 550).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(grimstroke)
+        .cast_on(Ab::SOULBIND, caster)
+        .until_effect(caster, Ef::SOULBIND);
+    s.advance(200.ms());
+    s.observe(bound).has_effect(Ef::SOULBIND).assert_true();
+    s.hero(warded)
+        .use_item_on(ItemId::LOTUS_ORB, warded)
+        .until_cast();
+    let cast = s.checkpoint();
+    s.hero(caster)
+        .use_item_on(ItemId::DAGON, warded)
+        .until_cast();
+    s.advance(300.ms());
+    // Control: the Dagon came back to its caster.
+    s.observe_damage_since(cast, caster)
+        .by_item(ItemId::DAGON)
+        .assert_gt(0);
+    s.observe_damage_since(cast, bound)
+        .by_item(ItemId::DAGON)
+        .assert_gt(0);
+}
+
+const SHADOW_BLADE: &str = "item_invis_sword";
+
+/// Soulbind gives sight of both heroes it holds, an invisible one too.
+#[test]
+#[ignore = "pv3 RED: a hero Soulbind holds cannot be seen while invisible"]
+fn soulbind_shows_an_invisible_hero_it_holds() {
+    let (mut s, [grimstroke, foe, bound]) = night_arena([
+        Seat::rad(HeroId::GRIMSTROKE)
+            .level(18)
+            .learn(Ab::SOULBIND, 1),
+        dire(HeroId::LION, 600).level(18),
+        dire(HeroId::SVEN, 750).level(18).item(SHADOW_BLADE),
+    ]);
+    s.hero(grimstroke).cast_on(Ab::SOULBIND, foe).until_cast();
+    s.advance(200.ms());
+    s.observe(bound).has_effect(Ef::SOULBIND).assert_true();
+    s.hero(bound).use_item(SHADOW_BLADE).until_cast();
+    s.advance(800.ms());
+    s.observe_visible(grimstroke, bound).assert_true();
+}
+
+fn druid(east: i32) -> Seat {
+    dire(HeroId::LONE_DRUID, east).level(18)
+}
+
+/// A Spirit Bear is a hero: tendrils that reached him charge the burst and the stun of Ink Swell.
+#[test]
+#[ignore = "pv3 RED: a Spirit Bear does not charge the burst and the stun of Ink Swell"]
+fn ink_swell_is_charged_by_a_spirit_bear() {
+    let (mut s, [grimstroke, druid]) = duel(
+        Seat::rad(HeroId::GRIMSTROKE)
+            .level(18)
+            .learn(Ab::INK_SWELL, 4),
+        druid(1400),
+    );
+    let bear = idle_spirit_bear_at(&mut s, druid, arena_east(200));
+    s.hero(grimstroke)
+        .cast_on(Ab::INK_SWELL, grimstroke)
+        .until_cast();
+    s.hero(grimstroke).disarm_self(9.s());
+    s.advance(3300.ms());
+    s.observe(bear).stunned.assert_true();
+}
+
+/// Soulbind binds its target to a Spirit Bear nearby: he is an allied hero.
+#[test]
+#[ignore = "pv3 RED: Soulbind does not take a Spirit Bear for the second hero"]
+fn soulbind_binds_a_hero_to_a_spirit_bear() {
+    let (mut s, [grimstroke, druid]) = duel(
+        Seat::rad(HeroId::GRIMSTROKE)
+            .level(18)
+            .learn(Ab::SOULBIND, 1),
+        druid(1600),
+    );
+    let bear = idle_spirit_bear_at(&mut s, druid, arena_east(400));
+    s.hero(druid).at(arena_east(600)).hold();
+    s.hero(grimstroke)
+        .cast_on(Ab::SOULBIND, druid)
+        .until_effect(druid, Ef::SOULBIND);
+    s.advance(200.ms());
+    s.observe(bear).has_effect(Ef::SOULBIND).assert_true();
+}
+
+/// Soulbind can be cast on a Spirit Bear, and binds him to his druid.
+#[test]
+#[ignore = "pv3 RED: Soulbind cannot be cast on a Spirit Bear"]
+fn soulbind_can_be_cast_on_a_spirit_bear() {
+    let (mut s, [grimstroke, druid]) = duel(
+        Seat::rad(HeroId::GRIMSTROKE)
+            .level(18)
+            .learn(Ab::SOULBIND, 1),
+        druid(1600),
+    );
+    let bear = idle_spirit_bear_at(&mut s, druid, arena_east(400));
+    s.hero(druid).at(arena_east(600)).hold();
+    s.hero(grimstroke)
+        .try_cast_on(Ab::SOULBIND, bear)
+        .allow_rejected();
+    s.advance(1.s());
+    s.observe(bear).has_effect(Ef::SOULBIND).assert_true();
+}
+
+/// Dark Portrait can be cast on a Spirit Bear: it is spent on him, and leaves an image of him.
+#[test]
+#[ignore = "pv3 RED: Dark Portrait cannot be cast on a Spirit Bear"]
+fn dark_portrait_can_be_cast_on_a_spirit_bear() {
+    let (mut s, [grimstroke, druid]) = duel(
+        Seat::rad(HeroId::GRIMSTROKE).level(18).scepter(),
+        druid(1600),
+    );
+    let bear = idle_spirit_bear_at(&mut s, druid, arena_east(400));
+    s.hero(grimstroke)
+        .try_cast_on(Ab::DARK_PORTRAIT, bear)
+        .allow_rejected();
+    s.advance(1.s());
+    s.observe(grimstroke)
+        .ability(Ab::DARK_PORTRAIT)
+        .cooldown
+        .assert_gt(30.s());
 }

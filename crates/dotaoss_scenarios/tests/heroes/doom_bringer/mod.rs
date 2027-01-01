@@ -4,6 +4,7 @@
 mod dotaoss_only;
 
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::spirit_bear_at;
 use std::time::Duration;
 
 use dotaoss_core::{NeutralAbility, NeutralKind};
@@ -1297,4 +1298,163 @@ fn scorched_earth_l25l_stays_active_after_death_and_respawn() {
             "L25L permanent Scorched Earth resumes on respawn (live 7029 leaves it off until recast)",
         )
         .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Infernal Blade fixes its burn on the max HP at the hit"]
+fn infernal_blade_burns_for_the_max_hp_of_each_beat() {
+    let (mut s, [doom, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(18)
+            .skills(&[(Ab::INFERNAL_BLADE, 4)]),
+        Seat::dire(HeroId::SVEN).east(150).level(10),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    let hit = s.checkpoint();
+    s.hero(doom)
+        .cast_on(Ab::INFERNAL_BLADE, foe)
+        .until_hit_on(foe);
+    s.hero(doom).hold();
+    s.hero(foe)
+        .item(ItemId::HEART)
+        .item(ItemId::HEART)
+        .item(ItemId::HEART);
+    s.advance(4.4.s());
+
+    s.observe_damage_since(hit, foe)
+        .by_ability(Ab::INFERNAL_BLADE)
+        .assert_in(Interval::data(
+            "4 beats of 66 + 4.25% of the max HP with three Hearts, through Sven's magic resistance",
+            560..=575,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: the digestion of Devour is dropped as Doom dies"]
+fn devour_digestion_goes_on_after_doom_dies() {
+    let (mut s, [doom, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(7)
+            .skills(&[(Ab::DEVOUR, 4)]),
+        Seat::dire(HeroId::PUDGE).east(900),
+    ])
+    .passive()
+    .build();
+    let kobold = s.spawn_demo_neutral_at(doom, NeutralKind::Kobold, arena_offset(160, 100));
+    s.unit(kobold).hold();
+    s.advance(100.ms());
+
+    s.hero(doom).cast_on(Ab::DEVOUR, kobold).until_cast();
+    s.advance(1.s());
+    s.observe(doom).has_effect(Ef::DEVOUR).assert_true();
+
+    s.hero(doom).suicide();
+    s.advance(1.s());
+    s.hero(doom).respawn();
+    s.advance(500.ms());
+    s.observe(doom).has_effect(Ef::DEVOUR).assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Lvl ? Pain of a max level Doom is stronger on a multiple of six alone"]
+fn lvl_pain_of_a_max_level_doom_is_stronger_on_every_hero() {
+    let (mut s, [doom, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER).level(30),
+        Seat::dire(HeroId::SVEN)
+            .east(160)
+            .level(5)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    let curse = s.checkpoint();
+    s.hero(doom).attack(foe).until_hit_on(foe);
+    s.hero(doom).hold();
+    s.hero(doom).hit(foe, 1000, DamageKind::Pure);
+    s.advance(2.8.s());
+
+    s.observe_damage_since(curse, foe)
+        .by_ability(Ab::LVL_PAIN)
+        .assert_in(Interval::data(
+            "16.6% of 1000 and an attack of 140..=148, through Sven's magic resistance",
+            134..=139,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: an Infernal Blade that misses spends its mana and cooldown"]
+fn infernal_blade_that_misses_costs_nothing() {
+    let (mut s, [doom, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(18)
+            .learn(Ab::INFERNAL_BLADE, 4),
+        Seat::dire(HeroId::WINDRUNNER)
+            .east(150)
+            .level(10)
+            .learn(Ab::WINDRUN, 4),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(foe).cast(Ab::WINDRUN).until_cast();
+    let whole = s.observe(doom).mana;
+    s.hero(doom).cast_on(Ab::INFERNAL_BLADE, foe);
+    s.advance(1.s());
+    s.hero(doom).hold();
+
+    s.observe(foe)
+        .has_effect(Ef::INFERNAL_BLADE_BURN)
+        .assert_false();
+    s.observe(doom)
+        .ability(Ab::INFERNAL_BLADE)
+        .cooldown
+        .assert_eq(std::time::Duration::ZERO);
+    (whole - s.observe(doom).mana).assert_le(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Scorched Earth ends as Doom dies"]
+fn scorched_earth_goes_on_after_doom_dies() {
+    let (mut s, [doom, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(18)
+            .learn(Ab::SCORCHED_EARTH, 4),
+        Seat::dire(HeroId::SVEN).east(300).level(10),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(doom).cast(Ab::SCORCHED_EARTH).until_cast();
+    s.advance(3.s());
+    s.hero(doom).suicide();
+    s.advance(1.5.s());
+    s.hero(doom).respawn();
+    s.advance(1.s());
+    s.observe(doom).has_effect(Ef::SCORCHED_EARTH).assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Lvl ? Pain does not curse a Spirit Bear"]
+fn lvl_pain_curses_a_spirit_bear() {
+    let (mut s, [doom, druid]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER).level(18),
+        Seat::dire(HeroId::LONE_DRUID).level(7).east(1100),
+    ])
+    .passive()
+    .build();
+    let bear = spirit_bear_at(&mut s, druid, arena_east(140));
+    s.hero(doom).attack(bear).until_hit_on(bear);
+    s.hero(doom).hold();
+    s.observe(bear)
+        .has_effect(Ef::LVL_PAIN_DEBUFF)
+        .assert_true();
+    s.advance(2.8.s());
+    s.observe_damage(bear).by_ability(Ab::LVL_PAIN).assert_gt(0);
 }

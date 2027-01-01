@@ -1412,3 +1412,27 @@ fn mana_drain_does_not_destroy_an_illusion() {
     s.advance(500.ms());
     s.observe(illusion).alive.assert_true();
 }
+
+#[test]
+#[ignore = "pv3 RED: a Lotus Orb cuts the Mana Drain of a Shard Lion off"]
+fn mana_drain_of_a_shard_lion_goes_on_through_its_lotus_orb_reflection() {
+    let (mut s, [lion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(18)
+            .learn(Ab::MANA_DRAIN, 4)
+            .shard(),
+        Seat::dire(HeroId::SVEN)
+            .east(300)
+            .level(20)
+            .item("item_lotus_orb"),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(foe).use_item_on("item_lotus_orb", foe).until_cast();
+    s.hero(lion).cast_on(Ab::MANA_DRAIN, foe).until_cast();
+    s.advance(1.s());
+    s.observe(foe).has_effect(Ef::LION_MANA_DRAIN).assert_true();
+    s.observe(lion).debuff_immune.assert_true();
+}

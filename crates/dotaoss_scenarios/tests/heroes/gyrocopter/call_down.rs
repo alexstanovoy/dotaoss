@@ -4,9 +4,10 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::prelude::dire;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
-use dotaoss_scenarios::helpers::fx;
+use dotaoss_scenarios::helpers::{fx, night_arena};
 
 #[test]
 fn call_down_ranks_1_to_3_mana_cd_slow_dispel_l15l_and_strike_direction() {
@@ -260,4 +261,22 @@ fn gyrocopter_negative_orders_rooted_in_range_and_no_mana() {
     // 2. Out of mana rejects Rocket Barrage (75 mana cost, put hard check last!).
     s.hero(g).set_vitals(None, Some(20));
     s.hero(g).try_cast(Ab::ROCKET_BARRAGE).expect_any_rejected();
+}
+
+/// Call Down shows its team the ground it is called on, so the missiles fall on enemies in sight.
+#[test]
+#[ignore = "pv3 RED: Call Down gives no sight of the ground it strikes"]
+fn call_down_shows_the_ground_it_strikes() {
+    let (mut s, [gyrocopter, foe]) = night_arena([
+        Seat::rad(HeroId::GYROCOPTER)
+            .level(18)
+            .learn(Ab::CALL_DOWN, 1),
+        dire(HeroId::LION, 1060).level(18),
+    ]);
+    s.observe_visible(gyrocopter, foe).assert_false();
+    s.hero(gyrocopter)
+        .cast_on(Ab::CALL_DOWN, arena_east(960))
+        .until_cast();
+    s.advance(1.s());
+    s.observe_visible(gyrocopter, foe).assert_true();
 }

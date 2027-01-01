@@ -1095,3 +1095,31 @@ fn cast_ignores_dont_resume_attack_behavior_flag() {
 
     s.observe(tb).pos.assert_eq(ARENA_WEST);
 }
+
+#[test]
+#[ignore = "pv3 RED: a silence in the swing of an orb cast by hand stops the whole attack"]
+fn silence_in_the_swing_of_liquid_fire_leaves_a_plain_attack() {
+    let (mut s, [jakiro, lion]) = TestServer::arena([
+        Seat::rad(HeroId::JAKIRO)
+            .level(25)
+            .learn(AbilityId::LIQUID_FIRE, 4),
+        Seat::dire(HeroId::LION)
+            .east(400)
+            .level(25)
+            .item(ItemId::HEART),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+    let mark = s.checkpoint();
+    s.hero(jakiro).cast_on(AbilityId::LIQUID_FIRE, lion);
+    s.advance(166.ms());
+    s.hero(jakiro)
+        .control(Target::None, ControlKind::Silence, 3.s());
+    s.advance(1.5.s());
+    s.observe(lion)
+        .has_effect(EffectId::LIQUID_FIRE_BURN)
+        .assert_false();
+    s.observe_damage_since(mark, lion).by_attack().assert_gt(0);
+}

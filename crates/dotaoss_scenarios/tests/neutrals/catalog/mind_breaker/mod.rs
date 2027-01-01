@@ -9,6 +9,7 @@
 mod legacy_non_vscript;
 
 use dotaoss_scenarios::helpers::prelude::*;
+use dotaoss_scenarios::helpers::warlock_golem_at;
 use dotaoss_testkit::{Interval, arena_offset};
 
 /// Landing an attack with Mind Breaker applies `2.0s` Silence (`silenced == true` at `+0.5s` and
@@ -238,4 +239,34 @@ fn mind_breaker_procs_on_enemy_illusions() {
             "14.0s CD on enemy illusion",
             13.7.s()..=14.0.s(),
         ));
+}
+
+fn golem_keeper(east: i32) -> Seat {
+    dire(Hero::WARLOCK, east)
+        .level(18)
+        .learn(Ab::CHAOTIC_OFFERING, 1)
+        .item(Item::HEART)
+}
+
+/// Mind Breaker waits for a hero: an attack on a creep-hero neither silences it nor spends the
+/// strike.
+#[test]
+#[ignore = "pv3 RED: Mind Breaker silences a creep-hero and is spent on it"]
+fn mind_breaker_passes_a_creep_hero_by() {
+    let (mut s, [lina, warlock]) = duel(
+        Seat::rad(Hero::LINA)
+            .level(5)
+            .neutral(4, "item_mind_breaker", None),
+        golem_keeper(1200),
+    );
+    let golem = warlock_golem_at(&mut s, warlock, arena_east(300));
+    s.unit(golem).disarm_self(20.s()).root_self(20.s());
+    s.advance(100.ms());
+    s.hero(lina).attack(golem).until_hit_on(golem);
+    s.hero(lina).stop();
+    s.advance(100.ms());
+    s.observe(golem).silenced.assert_false();
+    s.hero(warlock).at(arena_east(450));
+    s.hero(lina).attack(warlock).until_hit_on(warlock);
+    s.observe(warlock).silenced.assert_true();
 }

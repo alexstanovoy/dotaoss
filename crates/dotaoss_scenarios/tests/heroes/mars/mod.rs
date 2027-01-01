@@ -1760,3 +1760,32 @@ fn spear_of_mars_arena_wall_pin_requires_outward_inside_and_pins_exterior_entry(
         0,
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: the spears of Arena of Blood spare a hero under Black King Bar"]
+fn arena_of_blood_spears_strike_a_hero_under_black_king_bar() {
+    let (mut s, [mars, immune, plain]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .level(25)
+            .learn(Ab::ARENA_OF_BLOOD, 3),
+        Seat::dire(HeroId::SVEN)
+            .east(900)
+            .level(20)
+            .item("item_black_king_bar"),
+        Seat::dire(HeroId::PUDGE).offset(500, 400).level(20),
+    ])
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(immune).use_item("item_black_king_bar").until_cast();
+    s.hero(mars)
+        .cast_on(Ab::ARENA_OF_BLOOD, arena_east(500))
+        .until_cast();
+    s.advance(1.5.s());
+    s.observe_damage(plain)
+        .by_ability(Ab::ARENA_OF_BLOOD)
+        .assert_gt(0);
+    s.observe_damage(immune)
+        .by_ability(Ab::ARENA_OF_BLOOD)
+        .assert_gt(0);
+}

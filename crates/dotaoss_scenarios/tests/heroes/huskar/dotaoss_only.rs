@@ -37,3 +37,29 @@ fn blood_magic_stands_before_life_break_on_the_bar() {
         ]
     );
 }
+
+/// The wait of a cauterizing Huskar is told by the name Dota has for it, the one its tooltip and
+/// icon go by.
+#[test]
+#[ignore = "pv3 RED: the Cauterize wait is told as modifier_huskar_berserkers_blood_shard, a name Dota has not"]
+fn cauterize_wait_goes_by_its_dota_name() {
+    let (mut s, [huskar, _]) = duel(
+        Seat::rad(Hero::HUSKAR)
+            .level(10)
+            .learn(Ab::BERSERKERS_BLOOD, 4)
+            .shard(),
+        dire(Hero::SVEN, 600),
+    );
+    s.hero(huskar).cast(Ab::BERSERKERS_BLOOD).until_cast();
+    s.advance(100.ms());
+    let keys: Vec<&'static str> = s
+        .view(huskar)
+        .effects
+        .iter()
+        .filter_map(|row| row.id.key())
+        .collect();
+    assert!(
+        keys.contains(&"modifier_huskar_cauterize_delay"),
+        "expected modifier_huskar_cauterize_delay on Huskar, got {keys:?}"
+    );
+}

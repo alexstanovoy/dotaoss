@@ -304,3 +304,30 @@ fn time_walk_reverse_window_duration_probe() {
         ),
     );
 }
+
+/// Time Walk takes back damage, and what Jidi Pollen Bag takes is a loss of health.
+#[test]
+#[ignore = "pv3 RED: Time Walk does not give back a loss of health (live 1497 health; dotaoss 1534)"]
+fn time_walk_does_not_give_back_the_health_lost_to_jidi_pollen_bag() {
+    let (mut s, [void, foe]) = TestServer::arena([
+        Seat::rad(HeroId::FACELESS_VOID)
+            .level(20)
+            .learn(Ab::TIME_WALK, 4)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE)
+            .east(400)
+            .level(20)
+            .neutral(2, "item_jidi_pollen_bag", None),
+    ])
+    .passive()
+    .build();
+    s.hero(void).set_vitals(Some(1500), None);
+    s.hero(foe).use_neutral().until_cast();
+    s.advance(1400.ms());
+    let before = s.observe(void).hp;
+    s.hero(void)
+        .cast_on(Ab::TIME_WALK, arena_east(-500))
+        .until_cast();
+    s.advance(100.ms());
+    (s.observe(void).hp - before).assert_lt(20);
+}

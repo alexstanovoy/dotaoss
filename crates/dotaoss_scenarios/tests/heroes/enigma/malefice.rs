@@ -1,10 +1,11 @@
 //! Section B: Q — Malefice (`enigma_malefice`).
 
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::spirit_bear_at;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, offset};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{enigma_passive_vs_pudge, fx};
 
@@ -383,4 +384,26 @@ fn malefice_shard_continues_spawning_eidolons_after_enigma_dies() {
             "post-death Shard Eidolon attacks Pudge after tick 2",
             8..=250,
         ));
+}
+
+/// The Shard "creates an Eidolon next to enemy Hero targets every instance of Malefice stun".
+#[test]
+#[ignore = "pv3 RED: Malefice's Shard calls its Eidolons for a Spirit Bear (live they strike it for 90 to 106; dotaoss 0)"]
+fn malefice_shard_calls_an_eidolon_beside_a_spirit_bear() {
+    let (mut s, [enigma, druid]) = TestServer::arena([
+        Seat::rad(HeroId::ENIGMA)
+            .level(20)
+            .learn(Ab::MALEFICE, 4)
+            .learn(Ab::DEMONIC_CONVERSION, 4)
+            .shard(),
+        Seat::dire(HeroId::LONE_DRUID).east(1500).level(20),
+    ])
+    .passive()
+    .build();
+    let bear = spirit_bear_at(&mut s, druid, arena_east(400));
+    let mark = s.checkpoint();
+    s.hero(enigma).cast_on(Ab::MALEFICE, bear).until_cast();
+    s.hero(enigma).hold();
+    s.advance(3500.ms());
+    s.observe_damage_since(mark, bear).by_attack().assert_gt(0);
 }

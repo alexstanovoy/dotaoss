@@ -2,7 +2,9 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_scenarios::helpers::idle_spirit_bear_at;
+use dotaoss_scenarios::helpers::prelude::{dire, duel};
+use dotaoss_testkit::{DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east};
 
 use super::{fx, grim_passive_vs, grim_vs};
 
@@ -305,4 +307,74 @@ fn grimstroke_manta_illusion_does_not_apply_ink_trail() {
     s.observe(lion)
         .has_effect(Ef::INK_TRAIL_DEBUFF)
         .assert_false();
+}
+
+/// Grimstroke at level 20 before a Lion who carries no Ink Trail yet.
+fn inker(grimstroke: Seat) -> (TestServer, [SeatHandle; 2]) {
+    let (s, [grimstroke, foe]) = duel(
+        grimstroke.level(20),
+        dire(HeroId::LION, 300).items([ItemId::HEART; 2]),
+    );
+    s.observe(foe)
+        .has_effect(Ef::INK_TRAIL_DEBUFF)
+        .assert_false();
+    (s, [grimstroke, foe])
+}
+
+/// Ink Trail lies on an enemy hero whom Grimstroke attacks, not only on one his spells hurt.
+#[test]
+#[ignore = "pv3 RED: an attack of Grimstroke lays no Ink Trail"]
+fn ink_trail_is_laid_by_an_attack_of_grimstroke() {
+    let (mut s, [grimstroke, foe]) = inker(Seat::rad(HeroId::GRIMSTROKE));
+    s.hero(grimstroke).attack(foe).until_hit_on(foe);
+    s.hero(grimstroke).stop();
+    s.advance(100.ms());
+    s.observe(foe)
+        .has_effect(Ef::INK_TRAIL_DEBUFF)
+        .assert_true();
+}
+
+/// The attacks of Grimstroke's images lay Ink Trail as his own do.
+#[test]
+#[ignore = "pv3 RED: an attack of Grimstroke's image lays no Ink Trail"]
+fn ink_trail_is_laid_by_an_attack_of_an_image_of_grimstroke() {
+    let (mut s, [grimstroke, foe]) = inker(Seat::rad(HeroId::GRIMSTROKE).item(ItemId::MANTA));
+    s.hero(grimstroke).use_item(ItemId::MANTA).until_cast();
+    s.advance(200.ms());
+    let image = s.illusion(grimstroke, 0);
+    s.hero(grimstroke).at(arena_east(-300)).hold();
+    s.unit(image).attack(foe).until_hit_on(foe);
+    s.unit(image).stop();
+    s.advance(100.ms());
+    s.observe(foe)
+        .has_effect(Ef::INK_TRAIL_DEBUFF)
+        .assert_true();
+}
+
+fn druid(east: i32) -> Seat {
+    dire(HeroId::LONE_DRUID, east).level(18)
+}
+
+/// Ink Trail lies on a Spirit Bear as on any enemy hero.
+#[test]
+#[ignore = "pv3 RED: a Spirit Bear gets no Ink Trail"]
+fn ink_trail_is_laid_on_a_spirit_bear() {
+    let (mut s, [grimstroke, druid]) = duel(
+        Seat::rad(HeroId::GRIMSTROKE)
+            .level(18)
+            .learn(Ab::STROKE_OF_FATE, 1),
+        druid(1600),
+    );
+    let bear = idle_spirit_bear_at(&mut s, druid, arena_east(400));
+    s.hero(grimstroke)
+        .cast_on(Ab::STROKE_OF_FATE, arena_east(600))
+        .until_cast();
+    s.advance(600.ms());
+    // Control: the wave struck him.
+    s.observe(bear)
+        .has_effect(Ef::STROKE_OF_FATE_SLOW)
+        .assert_true();
+    s.observe(bear)
+        .has_effect(Ef::INK_TRAIL_DEBUFF)
+        .assert_true();
 }

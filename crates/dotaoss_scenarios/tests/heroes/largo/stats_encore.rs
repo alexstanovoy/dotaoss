@@ -2,7 +2,8 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Seat, TestServer};
+use dotaoss_scenarios::helpers::spirit_bear_at;
+use dotaoss_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 use super::{fx, largo_passive_vs};
 
@@ -220,4 +221,30 @@ fn largo_encore_shard_repeats_healing_salve_and_clarity_onto_largo() {
     s.advance(100.ms());
     s.observe(largo).has_effect(Ef::MENDING).assert_true();
     s.observe(largo).has_effect(Ef::CLARITY).assert_true();
+}
+
+/// "Whenever Largo applies a Unit Target buff to a friendly hero, he also gets the buff." Live a
+/// creep-hero is a friendly hero to it.
+#[test]
+#[ignore = "pv3 RED: Encore does not repeat a buff laid on an allied creep-hero"]
+fn encore_shard_repeats_a_buff_laid_on_a_spirit_bear() {
+    let (mut s, [largo, druid, _]) = TestServer::arena([
+        Seat::rad(HeroId::LARGO)
+            .level(10)
+            .learn(Ab::CROAK_OF_GENIUS, 1)
+            .shard(),
+        Seat::rad(HeroId::LONE_DRUID).offset(0, 300).level(4),
+        Seat::dire(HeroId::AXE).east(1400),
+    ])
+    .passive()
+    .build();
+    let bear = spirit_bear_at(&mut s, druid, arena_east(200));
+    // Control: the bear itself takes the buff.
+    s.hero(largo)
+        .cast_on(Ab::CROAK_OF_GENIUS, bear)
+        .until_effect(bear, Ef::LARGO_CROAK_OF_GENIUS_BUFF);
+    s.advance(100.ms());
+    s.observe(largo)
+        .has_effect(Ef::LARGO_CROAK_OF_GENIUS_BUFF)
+        .assert_true();
 }

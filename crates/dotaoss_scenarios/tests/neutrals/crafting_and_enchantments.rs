@@ -3,6 +3,7 @@
 //! Manic, Tough, Nimble, Hulking, Keen-Eyed, Mystical, Titanic), and Tier 1–4 artifacts.
 
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::prelude::{dire, duel};
 use std::time::Duration;
 
 use dotaoss_client_sdk::IssuedOrder;
@@ -13,8 +14,8 @@ use dotaoss_proto::{
     StatusFlags, Target, Team, UnitKind, Vec2,
 };
 use dotaoss_testkit::{
-    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
-    dist_units, item,
+    ARENA_EAST, ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle,
+    arena_east, arena_offset, dist_units, item,
 };
 
 use dotaoss_scenarios::helpers::{
@@ -1869,5 +1870,50 @@ fn recrafting_tier_4_keeping_disgraced_regalia_keeps_new_enchantment_active() {
     assert_eq!(
         after_second_death, after_snap,
         "recrafted Tier 4 enchantment stays active across subsequent deaths"
+    );
+}
+
+/// A hero with the Tough enchantment of tier 3, which takes 40% off a push.
+fn tough(hero: HeroId, east: i32) -> Seat {
+    dire(hero, east)
+        .level(18)
+        .neutral(3, "item_rattlecage", Some(item("item_enhancement_tough")))
+}
+
+/// Inner Fire throws to a fixed 400 from Huskar, and Tough does not hold its target nearer.
+#[test]
+#[ignore = "pv3 RED: the Tough enchantment shortens the throw of Inner Fire"]
+fn tough_does_not_shorten_inner_fire() {
+    let (mut s, [huskar, foe]) = duel(
+        Seat::rad(HeroId::HUSKAR)
+            .level(18)
+            .learn(AbilityId::INNER_FIRE, 4),
+        tough(HeroId::LION, 150),
+    );
+    s.hero(huskar).cast(AbilityId::INNER_FIRE).until_cast();
+    s.advance(1.s());
+    s.observe(foe)
+        .pos
+        .assert_outside(ARENA_WEST, Fixed::from_int(390));
+}
+
+/// Bushwhack pulls a hero with Tough as far as any other, to 124 from the tree.
+#[test]
+#[ignore = "pv3 RED: the Tough enchantment holds back the pull of Bushwhack"]
+fn tough_does_not_hold_back_the_pull_of_bushwhack() {
+    let (mut s, [hoodwink, foe]) = duel(
+        Seat::rad(HeroId::HOODWINK)
+            .level(18)
+            .learn(AbilityId::HOODWINK_BUSHWHACK, 4),
+        tough(HeroId::LION, 600),
+    );
+    let map_tree = arena_offset(512, -200);
+    s.hero(hoodwink)
+        .cast_on(AbilityId::HOODWINK_BUSHWHACK, arena_offset(560, -60))
+        .until_damage_on(foe);
+    s.advance(1.s());
+    s.observe(foe).pos.assert_within(
+        map_tree,
+        Interval::data("124 and a tick's step", Fixed::ZERO..=Fixed::from_int(130)),
     );
 }

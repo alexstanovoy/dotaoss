@@ -1,6 +1,8 @@
 //! Base stats, level 1–30 growth, and Admiral's Rum innate tests for Kunkka (7.42a build 7029).
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_proto::{
+    AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, TalentSlot, Team,
+};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
 
@@ -346,4 +348,38 @@ fn kunkka_manta_illusion_does_not_trigger_tidebringer_cleave() {
     s.observe_damage_since(m, behind)
         .by_ability(Ab::TIDEBRINGER)
         .assert_eq(0);
+}
+
+/// "Damage that would reduce Kunkka below 65% threshold causes him to douse himself with The
+/// Admiral's Rum, receiving a delayed reaction to 18% of incoming damage": the blow that brings
+/// the rum is the first it takes its share of.
+#[test]
+#[ignore = "pv3 RED: Admiral's Rum absorbs nothing of the blow that brings it"]
+fn admirals_rum_absorbs_its_share_of_the_blow_that_brings_it() {
+    let (mut s, [kunkka, foe]) = TestServer::arena([
+        Seat::rad(HeroId::KUNKKA).level(10),
+        Seat::dire(HeroId::AXE).east(400),
+    ])
+    .passive()
+    .build();
+    let first = s.checkpoint();
+    s.hero(foe).hit(kunkka, 100, DamageKind::Pure);
+    s.advance(66.ms());
+    // Controls: a blow that leaves him above 65% is taken whole, and brings no rum.
+    s.observe_damage_since(first, kunkka)
+        .total()
+        .assert_in(Interval::data("100 pure", 99..=101));
+    s.observe(kunkka)
+        .has_effect(Ef::GHOSTSHIP_RUM_ABSORB)
+        .assert_false();
+    s.set_hp(kunkka, 700);
+    let second = s.checkpoint();
+    s.hero(foe).hit(kunkka, 300, DamageKind::Pure);
+    s.advance(66.ms());
+    s.observe(kunkka)
+        .has_effect(Ef::GHOSTSHIP_RUM_ABSORB)
+        .assert_true();
+    s.observe_damage_since(second, kunkka)
+        .total()
+        .assert_in(Interval::data("300 pure less 18%", 245..=247));
 }

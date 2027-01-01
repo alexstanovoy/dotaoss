@@ -10,6 +10,7 @@ use dotaoss_proto::{
     AbilityId as Ab, EffectId as Ef, Fixed, HeroId as Hero, ItemId as Item, TalentSlot, Team,
 };
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::spirit_bear_at;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
 };
@@ -1957,4 +1958,30 @@ fn lich_ice_spire_debuff_survives_basic_dispel() {
     s.observe(foe)
         .has_effect(Ef::LICH_ICE_SPIRE_DEBUFF)
         .assert_true();
+}
+
+/// The spire falls to 4 blows of heroes or 16 of creeps. Live a creep-hero strikes as a hero does.
+#[test]
+#[ignore = "pv3 RED: a creep-hero takes a quarter of a pip off Ice Spire"]
+fn ice_spire_loses_a_whole_pip_to_a_spirit_bear() {
+    let (mut s, [lich, druid]) = TestServer::arena([
+        Seat::rad(Hero::LICH).level(6).shard(),
+        Seat::dire(Hero::LONE_DRUID).east(1700).level(4),
+    ])
+    .passive()
+    .build();
+    s.hero(lich)
+        .cast_on(Ab::ICE_SPIRE, arena_east(300))
+        .until_cast();
+    let spire = s.summoned(lich, Ab::ICE_SPIRE, "npc_dota_lich_ice_spire", 0);
+    let bear = spirit_bear_at(&mut s, druid, arena_east(430));
+    // Control: the spire stands whole until the bear strikes it.
+    s.observe(spire).health_fraction.assert_eq(Fixed::ONE);
+    s.unit(bear).attack(spire);
+    s.advance(1.s());
+    s.unit(bear).hold();
+    s.advance(100.ms());
+    s.observe(spire)
+        .health_fraction
+        .assert_eq(Fixed::from_ratio(3, 4));
 }

@@ -2,7 +2,9 @@
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, ItemSlot};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_offset, item};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_offset, item,
+};
 
 use super::fx;
 
@@ -311,4 +313,32 @@ fn switch_discipline_mid_tp_scroll_completes_teleport() {
     s.hero(kez).cast(Ab::SWITCH_DISCIPLINE).until_cast();
     s.advance(3.s());
     s.observe(kez).pos.assert_outside(ARENA_WEST, fx(500));
+}
+
+/// Kez of level 20 facing an enemy Lion, who as a ranged hero blocks no attack damage.
+fn kez_and_lion(east: i32, skills: &[(Ab, u8)]) -> (TestServer, [SeatHandle; 2]) {
+    let (mut s, seats) = TestServer::arena([
+        Seat::rad(HeroId::KEZ).level(20).skills(skills),
+        Seat::dire(HeroId::LION)
+            .east(east)
+            .level(20)
+            .items([ItemId::HEART, ItemId::HEART]),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(300.ms());
+    (s, seats)
+}
+
+#[test]
+#[ignore = "pv3 RED: a hex bars Switch Discipline"]
+fn switch_discipline_works_under_a_hex() {
+    let (mut s, [kez, _]) = kez_and_lion(700, &[]);
+    s.hero(kez).hex(1.s());
+    s.advance(66.ms());
+    s.observe(kez).hexed.assert_true();
+    s.hero(kez)
+        .try_cast(Ab::SWITCH_DISCIPLINE)
+        .expect_accepted();
 }

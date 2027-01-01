@@ -9,7 +9,7 @@ use dotaoss_proto::{
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    fixed,
+    effect, fixed,
 };
 
 fn duel(a: Seat, b: Seat) -> (TestServer, [SeatHandle; 2]) {
@@ -1252,4 +1252,24 @@ mod dotaoss_only {
         let row = effect_stat(Ef::ENCHANT_TOTEM, &Laying::unbonused(3));
         assert_eq!(row.map(|s| s.delta.damage_bp), Some(40_000));
     }
+}
+
+#[test]
+#[ignore = "pv3 RED: an Aftershock victim wears the passive of Earthshaker in place of a stun"]
+fn aftershock_victim_wears_the_plain_stun() {
+    let (mut s, [shaker, foe]) = TestServer::arena([
+        Seat::rad(Hero::EARTHSHAKER)
+            .level(18)
+            .skills(&[(Ab::AFTERSHOCK, 4), (Ab::ENCHANT_TOTEM, 4)]),
+        Seat::dire(Hero::SVEN).east(180).level(10),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(shaker).cast(Ab::ENCHANT_TOTEM).until_cast();
+    s.advance(200.ms());
+    s.observe(foe).stunned.assert_true();
+    s.observe(foe)
+        .has_effect(effect("modifier_earthshaker_aftershock"))
+        .assert_false();
 }

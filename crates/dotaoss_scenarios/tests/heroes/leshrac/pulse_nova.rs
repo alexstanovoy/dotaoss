@@ -1,10 +1,15 @@
 //! Pulse Nova (R) ranks, activation/drain/OOM, L15L resistance, L20L damage, L25L lightning,
 //! live rank-up/talent while ON, BKB, Silence/Stun, Kaya drop, Manta illusion, and TP Scroll.
 
-use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, ItemId, TalentSlot, Vec2};
+use dotaoss_proto::{
+    AbilityId as Ab, CreepTier, DamageKind, EffectId as Ef, HeroId, ItemId, TalentSlot, Team,
+    UnitKind, Vec2,
+};
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::spirit_bear_at;
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Interval, SeatHandle, TestServer, arena_east, offset,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    offset,
 };
 
 use super::{fx, leshrac_passive_vs_axe, leshrac_vs_axe, use_bkb};
@@ -426,4 +431,50 @@ fn leshrac_pulse_nova_continues_during_euls_and_l25_lightning_single_target_need
             "2 Pulse Nova waves during Cyclone (~262)",
             250..=280,
         ));
+}
+
+/// "Lightning Storm hits a random enemy in Pulse Nova radius [...] Prioritizes heroes." Live a
+/// creep-hero is one of them: all four bolts of 8.5 s go to the bear and none to the catapults.
+#[test]
+#[ignore = "pv3 RED: Pulse Nova's lightning does not prefer a creep-hero to creeps"]
+fn pulse_nova_lightning_prefers_a_spirit_bear_to_creeps() {
+    let (mut s, [leshrac, druid]) = TestServer::arena([
+        Seat::rad(HeroId::LESHRAC)
+            .level(25)
+            .learn(Ab::LIGHTNING_STORM, 1)
+            .learn(Ab::PULSE_NOVA, 1)
+            .talent(TalentSlot::of::<6>()),
+        Seat::dire(HeroId::LONE_DRUID).east(1500).level(20),
+    ])
+    .passive()
+    .build();
+    let bear = spirit_bear_at(&mut s, druid, arena_offset(200, 200));
+    let catapults = [arena_east(200), arena_offset(200, -200)].map(|at| {
+        let catapult = s.spawn_demo_lane_creep(
+            leshrac,
+            Team::Dire,
+            UnitKind::CreepSiege,
+            CreepTier::Normal,
+            at,
+        );
+        s.unit(catapult).hold();
+        catapult
+    });
+    let mark = s.checkpoint();
+    s.hero(leshrac)
+        .cast(Ab::PULSE_NOVA)
+        .until_effect(leshrac, Ef::LESHRAC_PULSE_NOVA);
+    s.advance(8.5.s());
+    for catapult in catapults {
+        // Control: the waves reach them.
+        s.observe_damage_since(mark, catapult)
+            .by_ability(Ab::PULSE_NOVA)
+            .assert_gt(0);
+        s.observe_damage_since(mark, catapult)
+            .by_ability(Ab::LIGHTNING_STORM)
+            .assert_eq(0);
+    }
+    s.observe_damage_since(mark, bear)
+        .by_ability(Ab::LIGHTNING_STORM)
+        .assert_in(Interval::data("four bolts of 67", 264..=272));
 }

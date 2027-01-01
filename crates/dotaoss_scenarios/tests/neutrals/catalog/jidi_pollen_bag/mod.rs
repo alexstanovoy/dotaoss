@@ -373,3 +373,31 @@ fn jidi_pollen_bag_bkb_suppresses_damage_and_regen_loss() {
         58..=76,
     ));
 }
+
+/// "Damage is non-lethal and classified as HP Loss", and Blade Mail returns no loss of health.
+#[test]
+#[ignore = "pv3 RED: Blade Mail returns nothing of Jidi Pollen Bag (live 0; dotaoss returns each pulse)"]
+fn blade_mail_returns_nothing_of_jidi_pollen_bag() {
+    let (mut s, [lina, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(20)
+            .neutral(2, "item_jidi_pollen_bag", None),
+        Seat::dire(HeroId::PUDGE)
+            .east(600)
+            .level(20)
+            .item("item_blade_mail"),
+    ])
+    .passive()
+    .build();
+    s.hero(pudge).use_item("item_blade_mail").until_cast();
+    let attacked = s.checkpoint();
+    s.hero(lina).attack(pudge).until_hit();
+    s.hero(lina).hold();
+    s.advance(100.ms());
+    s.observe_damage_since(attacked, lina).assert_gt(0);
+
+    let pollinated = s.checkpoint();
+    s.hero(lina).use_neutral().until_cast();
+    s.advance(1500.ms());
+    s.observe_damage_since(pollinated, lina).assert_eq(0);
+}

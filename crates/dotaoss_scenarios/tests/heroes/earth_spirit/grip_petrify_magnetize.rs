@@ -1,8 +1,11 @@
 //! Geomagnetic Grip (E), Enchant Remnant (Scepter), and Magnetize (R) scenarios for Earth Spirit.
 
+use dotaoss_core::NeutralKind;
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, TalentSlot};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+};
 
 use super::fx;
 
@@ -700,4 +703,81 @@ fn earth_spirit_shard_grip_with_gleipnir_stops_pulled_ally_at_widened_radius() {
             fx(0)..=fx(210),
         ),
     );
+}
+
+#[test]
+#[ignore = "pv3 RED: an enchanted Stone Remnant shatters at once"]
+fn enchanted_stone_remnant_shatters_after_its_duration() {
+    let (mut s, [spirit, foe]) = TestServer::arena([
+        Seat::rad(HeroId::EARTH_SPIRIT).level(18).scepter(),
+        Seat::dire(HeroId::PUDGE)
+            .east(350)
+            .level(10)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(spirit)
+        .cast_on(Ab::STONE_CALLER, arena_offset(100, 0))
+        .until_cast();
+    s.advance(200.ms());
+
+    let enchanted = s.checkpoint();
+    s.hero(spirit)
+        .cast_on(Ab::PETRIFY, arena_offset(100, 0))
+        .until_cast();
+    s.advance(2.s());
+    s.observe_damage_since(enchanted, foe)
+        .by_ability(Ab::PETRIFY)
+        .assert_eq(0);
+    s.advance(700.ms());
+    s.observe_damage_since(enchanted, foe)
+        .by_ability(Ab::PETRIFY)
+        .assert_in(Interval::data(
+            "450 magic damage on Pudge's resistance",
+            317..=322,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Magnetize hands a silence on to creeps"]
+fn magnetized_creep_does_not_share_the_silence_of_a_hero() {
+    let (mut s, [spirit, sharer, gripped]) = TestServer::arena([
+        Seat::rad(HeroId::EARTH_SPIRIT)
+            .level(18)
+            .skills(&[(Ab::MAGNETIZE, 3), (Ab::GEOMAGNETIC_GRIP, 4)]),
+        Seat::dire(HeroId::PUDGE)
+            .offset(-200, 100)
+            .level(10)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN)
+            .offset(100, -250)
+            .level(10)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    let khan = s.spawn_demo_neutral_at(spirit, NeutralKind::CentaurKhan, arena_offset(-250, -100));
+    s.unit(khan).hold();
+    s.advance(100.ms());
+    s.hero(spirit).cast(Ab::MAGNETIZE).until_cast();
+    s.advance(100.ms());
+
+    // The stone is dragged through Sven alone.
+    s.hero(spirit)
+        .cast_on(Ab::STONE_CALLER, arena_offset(100, -500))
+        .until_cast();
+    s.advance(100.ms());
+    s.hero(spirit)
+        .cast_on(Ab::GEOMAGNETIC_GRIP, arena_offset(100, -500))
+        .until_cast();
+    s.advance(400.ms());
+
+    s.observe(gripped).silenced.assert_true();
+    s.observe(sharer).silenced.assert_true();
+    s.observe(khan)
+        .has_effect(Ef::EARTH_SPIRIT_MAGNETIZE)
+        .assert_true();
+    s.observe(khan).silenced.assert_false();
 }

@@ -1,8 +1,8 @@
 //! Base stats, per-level growth, and Bladeform innate (12-stack cap, hero-level scaling, linger, Break, L10L, hero-relative timer) (build 7029).
 
-use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId};
+use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
+use dotaoss_testkit::{DurationExt, Interval, Seat, SeatHandle, TestServer};
 
 use super::{fx, jugg_passive_vs};
 
@@ -187,4 +187,51 @@ fn bladeform_stack_clock_runs_during_linger_from_damage_time() {
         100,
         "Bladeform L10L 2 stacks active 2.2s after hit",
     );
+}
+
+/// A Juggernaut with Bladeform stacks beside an ally.
+fn juggernaut_with_bladeform() -> (TestServer, [SeatHandle; 2]) {
+    let (mut s, [juggernaut, ally]) = TestServer::arena([
+        Seat::rad(HeroId::JUGGERNAUT).level(1),
+        Seat::rad(HeroId::LION).east(200).level(10),
+    ])
+    .passive()
+    .build();
+    s.advance(6500.ms());
+    s.observe(juggernaut)
+        .has_effect(Ef::BLADEFORM)
+        .assert_true();
+    s.observe(juggernaut)
+        .has_effect(Ef::BLADEFORM_LINGER)
+        .assert_false();
+    (s, [juggernaut, ally])
+}
+
+#[test]
+#[ignore = "pv3 RED: only an enemy's damage makes the Bladeform stacks fade"]
+fn bladeform_stacks_fade_after_damage_from_an_ally() {
+    // "Stacks fade after 2 s upon taking any damage": a deny counts like any other blow.
+    let (mut s, [juggernaut, ally]) = juggernaut_with_bladeform();
+    s.hero(ally).hit(juggernaut, 30, DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe(juggernaut)
+        .has_effect(Ef::BLADEFORM_LINGER)
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: images of Juggernaut never gain Bladeform stacks"]
+fn images_of_juggernaut_gain_bladeform_stacks_of_their_own() {
+    let (mut s, [juggernaut, _]) = TestServer::arena([
+        Seat::rad(HeroId::JUGGERNAUT).level(20).item(ItemId::MANTA),
+        Seat::dire(HeroId::LION).east(1500),
+    ])
+    .passive()
+    .build();
+    s.hero(juggernaut).use_item(ItemId::MANTA).until_cast();
+    s.advance(300.ms());
+    let image = s.illusions_of(juggernaut)[0];
+    // A stack every 2 s, as for the hero himself.
+    s.advance(5.s());
+    s.observe(image).has_effect(Ef::BLADEFORM).assert_true();
 }

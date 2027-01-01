@@ -334,3 +334,30 @@ fn meld_strike_on_an_illusion_goes_through_its_whole_armor() {
         "Meld takes no armor off it"
     );
 }
+
+#[test]
+#[ignore = "pv3 RED: no dispel takes the armor loss of Meld off"]
+fn meld_armor_loss_is_taken_off_by_a_basic_dispel() {
+    let (mut s, [assassin, foe]) = TestServer::arena([
+        Seat::rad(HeroId::TEMPLAR_ASSASSIN)
+            .level(18)
+            .learn(Ab::MELD, 4),
+        Seat::dire(HeroId::SVEN)
+            .east(150)
+            .level(20)
+            .item("item_manta"),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(assassin).cast(Ab::MELD).until_cast();
+    s.advance(300.ms());
+    s.hero(assassin).attack(foe).until_hit_on(foe);
+    s.hero(assassin).hold();
+    s.observe(foe).has_effect(Ef::MELD_ARMOR).assert_true();
+
+    s.hero(foe).use_item("item_manta").until_cast();
+    s.advance(200.ms());
+    s.observe(foe).has_effect(Ef::MELD_ARMOR).assert_false();
+}

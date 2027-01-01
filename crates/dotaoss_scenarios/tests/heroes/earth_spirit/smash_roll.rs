@@ -1,11 +1,13 @@
 //! Boulder Smash (Q) and Rolling Boulder (W) scenarios for Earth Spirit.
 
+use dotaoss_core::NeutralKind;
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::spirit_bear_at;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
 };
 
 use super::{DIRE_FOUNTAIN, fx};
@@ -758,4 +760,152 @@ fn rolling_boulder_disarms_earth_spirit() {
     // Control: he has not set off yet.
     s.observe(earth).pos.assert_eq(ARENA_WEST);
     s.observe(earth).disarmed.assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Rolling Boulder stops at an illusion"]
+fn rolling_boulder_rolls_on_through_an_illusion() {
+    let (mut s, [spirit, foe]) = TestServer::arena([
+        Seat::rad(HeroId::EARTH_SPIRIT)
+            .level(18)
+            .learn(Ab::ROLLING_BOULDER, 4),
+        Seat::dire(HeroId::TERRORBLADE)
+            .offset(400, 900)
+            .level(10)
+            .learn(Ab::CONJURE_IMAGE, 4),
+    ])
+    .passive()
+    .build();
+    s.hero(foe).cast(Ab::CONJURE_IMAGE).until_cast();
+    s.advance(200.ms());
+    let image = s.illusion(foe, 0);
+    s.unit(image).at(arena_east(400)).hold();
+    s.advance(100.ms());
+
+    s.hero(spirit)
+        .cast_on(Ab::ROLLING_BOULDER, arena_east(800))
+        .until_cast();
+    s.advance(1.8.s());
+    s.observe(spirit).pos.assert_within(
+        arena_east(800),
+        Interval::data("one step of the roll", fx(0)..=fx(34)),
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Rolling Boulder rolls through a Spirit Bear"]
+fn rolling_boulder_stops_behind_a_spirit_bear() {
+    let (mut s, [spirit, druid]) = TestServer::arena([
+        Seat::rad(HeroId::EARTH_SPIRIT)
+            .level(18)
+            .learn(Ab::ROLLING_BOULDER, 4),
+        Seat::dire(HeroId::LONE_DRUID).level(7).east(1100),
+    ])
+    .passive()
+    .build();
+    let bear = spirit_bear_at(&mut s, druid, arena_east(400));
+
+    s.hero(spirit)
+        .cast_on(Ab::ROLLING_BOULDER, arena_east(800))
+        .until_cast();
+    s.advance(1.8.s());
+    s.observe_damage(bear)
+        .by_ability(Ab::ROLLING_BOULDER)
+        .assert_gt(0);
+    s.observe(spirit).pos.assert_within(
+        arena_east(480),
+        Interval::data("80 units past the bear", fx(0)..=fx(2)),
+    );
+}
+
+/// Earth Spirit beside Sven, who holds `item`.
+fn smash_arena(item: &str) -> (TestServer, [SeatHandle; 2]) {
+    let (mut s, seats) = TestServer::arena([
+        Seat::rad(HeroId::EARTH_SPIRIT)
+            .level(18)
+            .learn(Ab::BOULDER_SMASH, 4),
+        Seat::dire(HeroId::SVEN).east(130).level(18).item(item),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(100.ms());
+    (s, seats)
+}
+
+#[test]
+#[ignore = "pv3 RED: Linken's Sphere does not block a Boulder Smash cast at the ground"]
+fn boulder_smash_at_the_ground_is_blocked_by_linkens_sphere() {
+    let (mut s, [spirit, foe]) = smash_arena("item_sphere");
+    s.hero(spirit)
+        .cast_on(Ab::BOULDER_SMASH, arena_east(400))
+        .until_cast();
+    s.advance(1.s());
+    s.observe_damage(foe).assert_eq(0);
+    s.observe(foe)
+        .pos
+        .assert_within(arena_east(130), Interval::data("not kicked", fx(0)..=fx(2)));
+}
+
+#[test]
+#[ignore = "pv3 RED: Lotus Orb does not send back a Boulder Smash cast at the ground"]
+fn boulder_smash_at_the_ground_is_sent_back_by_lotus_orb() {
+    let (mut s, [spirit, foe]) = smash_arena("item_lotus_orb");
+    s.hero(foe).use_item_on("item_lotus_orb", foe).until_cast();
+    s.hero(spirit)
+        .cast_on(Ab::BOULDER_SMASH, arena_east(400))
+        .until_cast();
+    s.advance(1.s());
+    s.observe_damage(spirit)
+        .by_ability(Ab::BOULDER_SMASH)
+        .assert_gt(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Earth Spirit rolls on when he is hexed as he gathers himself"]
+fn rolling_boulder_ends_when_earth_spirit_is_hexed_before_he_rolls() {
+    let (mut s, [spirit, lion]) = TestServer::arena([
+        Seat::rad(HeroId::EARTH_SPIRIT)
+            .level(18)
+            .learn(Ab::ROLLING_BOULDER, 4),
+        Seat::dire(HeroId::LION)
+            .offset(200, 250)
+            .level(18)
+            .learn(Ab::HEX, 4),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(200.ms());
+    s.hero(spirit)
+        .cast_on(Ab::ROLLING_BOULDER, arena_east(800))
+        .until_cast();
+    s.hero(lion).cast_on(Ab::HEX, spirit).until_cast();
+    s.observe(spirit).hexed.assert_true();
+    s.advance(1.8.s());
+    s.observe(spirit).pos.assert_within(
+        ARENA_WEST,
+        Interval::data("where he was hexed", fx(0)..=fx(2)),
+    );
+}
+
+#[test]
+#[ignore = "pv3 RED: Boulder Smash kicks ancient creeps"]
+fn boulder_smash_at_the_ground_leaves_an_ancient_alone() {
+    let (mut s, [spirit, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::EARTH_SPIRIT)
+            .level(18)
+            .learn(Ab::BOULDER_SMASH, 4),
+        Seat::dire(HeroId::SVEN).offset(900, 600).level(10),
+    ])
+    .passive()
+    .build();
+    let dragon = s.spawn_demo_neutral_at(spirit, NeutralKind::BlackDragon, arena_east(160));
+    s.unit(dragon).hold();
+    s.advance(100.ms());
+    s.hero(spirit)
+        .try_cast_on(Ab::BOULDER_SMASH, arena_east(400))
+        .allow_rejected();
+    s.advance(1.5.s());
+    s.observe_damage(dragon).assert_eq(0);
 }

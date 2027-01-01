@@ -724,6 +724,67 @@ pub fn find_flat_isolated_tree(
         .expect("flat isolated standing tree on Dota map")
 }
 
+/// [`spirit_bear_at`], disarmed and rooted so that nothing it does is in the way.
+#[track_caller]
+pub fn idle_spirit_bear_at(s: &mut TestServer, druid: SeatHandle, spot: Vec2) -> UnitHandle {
+    let bear = spirit_bear_at(s, druid, spot);
+    s.unit(bear).disarm_self(30.s()).root_self(30.s());
+    bear
+}
+
+/// One Manta image of `owner` held at `image`, with the owner put back at `home`.
+#[track_caller]
+pub fn manta_image_at(
+    s: &mut TestServer,
+    owner: SeatHandle,
+    home: (i32, i32),
+    image: (i32, i32),
+) -> UnitHandle {
+    s.hero(owner).use_item(ItemId::MANTA).until_cast();
+    s.advance(500.ms());
+    let (first, second) = (s.illusion(owner, 0), s.illusion(owner, 1));
+    s.hero(owner).destroy(second);
+    s.hero(owner).at(arena_offset(home.0, home.1)).hold();
+    s.unit(first).at(arena_offset(image.0, image.1)).hold();
+    first
+}
+
+/// Passive seats in the fog of war by night, where most heroes see 800.
+pub fn night_arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    let (mut s, seats) = TestServer::arena(seats)
+        .with_fog()
+        .night()
+        .passive()
+        .build();
+    // Live the sight of the day takes a second and more to fade.
+    s.advance(2.s());
+    (s, seats)
+}
+
+/// Lone Druid's Spirit Bear, a hero to most of Dota's rules, called and held at `spot`.
+#[track_caller]
+pub fn spirit_bear_at(s: &mut TestServer, druid: SeatHandle, spot: Vec2) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    s.advance(300.ms());
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    // Rooted for the move: an idle bear goes for the nearest enemy before `hold` reaches it.
+    s.unit(bear).root_self(66.ms()).at(spot).hold();
+    s.advance(100.ms());
+    bear
+}
+
+/// A Warlock Golem, a creep-hero, called out of the way and then held at `spot`.
+#[track_caller]
+pub fn warlock_golem_at(s: &mut TestServer, warlock: SeatHandle, spot: Vec2) -> UnitHandle {
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_offset(400, 700))
+        .until_cast();
+    s.advance(800.ms());
+    let golem = s.summoned(warlock, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
+    s.unit(golem).at(spot).hold();
+    golem
+}
+
 /// Concise seat-first arena prelude used by hero suites migrated from `heroes_s_z`.
 pub mod prelude {
     pub use dotaoss_proto::{

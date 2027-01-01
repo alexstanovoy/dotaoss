@@ -5,7 +5,7 @@
 use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, Vec2};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, Vec2};
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
 };
@@ -744,4 +744,34 @@ fn ranged_attack_projectile_launches_from_hand_and_strikes_target_hull() {
         arena_east(590),
         impact_at
     );
+}
+
+/// A physical attack is lost on a target that is ethereal as the missile lands. One that was
+/// ethereal for a part of the flight and no longer is takes the blow.
+#[test]
+#[ignore = "pv3 RED: a missile is given up by a ghost form that ends before it lands"]
+fn missile_hits_a_target_whose_ghost_form_ended_in_its_flight() {
+    let (mut s, [thrower, target]) = TestServer::arena([
+        Seat::rad(HeroId::LICH).level(10),
+        Seat::dire(HeroId::SVEN)
+            .east(550)
+            .item(ItemId::GHOST_SCEPTER),
+    ])
+    .passive()
+    .build();
+    let launch = s.checkpoint();
+    s.hero(thrower).attack(target).until_launched();
+    s.hero(thrower).hold();
+    s.hero(target).use_item(ItemId::GHOST_SCEPTER).until_cast();
+    s.advance(100.ms());
+    // Controls: the ghost form was on, and is off with the missile still on its way.
+    s.observe(target).ethereal.assert_true();
+    s.dispel(target, false, true);
+    s.advance(33.ms());
+    s.observe(target).ethereal.assert_false();
+    s.observe_damage_since(launch, target).total().assert_eq(0);
+    s.advance(1.s());
+    s.observe_damage_since(launch, target)
+        .by_attack()
+        .assert_in(Interval::data("one attack of Lich", 50..=85));
 }

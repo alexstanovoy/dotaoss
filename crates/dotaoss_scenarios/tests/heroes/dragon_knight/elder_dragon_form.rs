@@ -1,6 +1,6 @@
 //! Elder Dragon Form (R) R1/R2/R3/Scepter Black Dragon, Corrosive/Frost timelines, splash armor math, Scepter swap, Manta illusions (build 7029).
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, ItemSlot};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, ItemSlot, Team};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, item,
@@ -399,4 +399,36 @@ fn dota_bug_dragon_knight_elder_splash_no_wyrms_wrath_secondary() {
             "Elder Dragon splash does not apply Wyrm's Wrath to secondary targets (Dota 7.42a applies to splash)",
         )
         .assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: Elder Dragon Form does not splash off an allied creep"]
+fn elder_dragon_form_splashes_enemies_beside_a_denied_creep() {
+    let (mut s, [dragon, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DRAGON_KNIGHT)
+            .level(18)
+            .skills(&[(Ab::ELDER_DRAGON_FORM, 3)]),
+        Seat::dire(HeroId::SVEN).east(500).level(10),
+    ])
+    .passive()
+    .build();
+    let creep = s.spawn_demo_melee_creep(dragon, Team::Radiant, arena_offset(400, 0));
+    s.unit(creep).hold();
+    s.advance(100.ms());
+    s.hero(dragon).cast(Ab::ELDER_DRAGON_FORM).until_cast();
+    s.advance(500.ms());
+    s.set_hp(creep, 250);
+
+    let deny = s.checkpoint();
+    s.hero(dragon).attack(creep).until_hit_on(creep);
+    s.hero(dragon).hold();
+    s.advance(200.ms());
+
+    s.observe_damage_since(deny, foe).assert_gt(0);
+    s.observe(foe)
+        .has_effect(Ef::FROST_BREATH_SLOW)
+        .assert_true();
+    s.observe(foe)
+        .has_effect(Ef::CORROSIVE_BREATH_DOT)
+        .assert_true();
 }

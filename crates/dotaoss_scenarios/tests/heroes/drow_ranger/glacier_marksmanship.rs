@@ -2,6 +2,7 @@
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::spirit_bear_at;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{drow_passive_vs_sven, fx};
@@ -382,4 +383,37 @@ fn glacier_grants_attack_range_bonus_to_allied_ranged_hero() {
     s.observe_damage_since(m, foe)
         .by_attack()
         .assert_in(Interval::data("Sniper hit from Glacier", 55..=80));
+}
+
+#[test]
+#[ignore = "pv3 RED: a Spirit Bear beside Drow Ranger leaves Marksmanship on"]
+fn marksmanship_is_off_with_an_enemy_spirit_bear_beside_drow() {
+    let (mut s, [drow, runner, druid]) = TestServer::arena([
+        Seat::rad(HeroId::DROW_RANGER)
+            .level(25)
+            .learn(Ab::MARKSMANSHIP, 3)
+            .items(["item_moon_shard", "item_hyperstone"]),
+        Seat::dire(HeroId::WINDRUNNER)
+            .east(550)
+            .level(7)
+            .learn(Ab::WINDRUN, 4)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::LONE_DRUID).level(7).east(1100),
+    ])
+    .passive()
+    .build();
+    let bear = spirit_bear_at(&mut s, druid, arena_east(200));
+    s.hero(runner).cast(Ab::WINDRUN).until_cast();
+    s.advance(200.ms());
+
+    // Only the True Strike of Marksmanship gets an arrow through Windrun.
+    let volley = s.checkpoint();
+    s.hero(drow).attack(runner);
+    s.advance(2.5.s());
+    s.hero(drow).hold();
+    s.advance(600.ms());
+    s.observe(bear).alive.assert_true();
+    s.observe_damage_since(volley, runner)
+        .by_attack()
+        .assert_eq(0);
 }

@@ -4,7 +4,9 @@ use dotaoss_proto::{
     AbilityId as Ab, CreepTier, EffectId as Ef, HeroId, ItemId, TalentSlot, Team, UnitKind,
 };
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
+use dotaoss_testkit::{
+    DurationExt, Interval, Seat, SeatHandle, SeatSpec, TestServer, arena_east, arena_offset,
+};
 
 use super::{E, Q, W, fx, invoke_orbs, invoker_passive_vs, press_invoke, press_orb};
 
@@ -839,4 +841,49 @@ fn emp_does_not_restore_mana_from_enemy_illusions() {
         "illusions restore 0 EMP mana (175 + natural regen only over 3.1s)",
         185..=230,
     ));
+}
+
+/// Invoker with level 7 orbs, and what he is to invoke ready in his first slot.
+fn invoker_with(orbs: [Ab; 3], foe: SeatSpec) -> (TestServer, [SeatHandle; 2]) {
+    let (mut s, [invoker, foe]) = TestServer::arena([
+        Seat::rad(HeroId::INVOKER)
+            .level(25)
+            .skills(&[(Ab::QUAS, 7), (Ab::WEX, 7), (Ab::EXORT, 7)])
+            .item(ItemId::HEART),
+        foe,
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    for orb in orbs {
+        s.hero(invoker).cast(orb);
+        s.advance(66.ms());
+    }
+    s.hero(invoker).cast(Ab::INVOKE).until_cast();
+    s.advance(100.ms());
+    (s, [invoker, foe])
+}
+
+#[test]
+#[ignore = "pv3 RED: a unit's own damage sets off the Cold Snap on it"]
+fn cold_snap_is_not_set_off_by_the_damage_a_unit_deals_itself() {
+    let pudge = Seat::dire(HeroId::PUDGE)
+        .east(600)
+        .level(20)
+        .skills(&[(Ab::ROT, 4)])
+        .item(ItemId::HEART);
+    let (mut s, [invoker, pudge]) = invoker_with([Ab::QUAS, Ab::QUAS, Ab::QUAS], pudge);
+    s.hero(invoker).cast_on(Ab::COLD_SNAP, pudge).until_cast();
+    s.advance(900.ms());
+    s.observe(pudge).stunned.assert_false();
+    let mark = s.checkpoint();
+    // Rot takes 24 magical damage from Pudge himself every 0.2 s, over the trigger of 10.
+    s.hero(pudge).cast(Ab::ROT);
+    s.advance(1.s());
+    s.observe_damage_since(mark, pudge)
+        .by_ability(Ab::ROT)
+        .assert_gt(0);
+    s.observe_damage_since(mark, pudge)
+        .by_ability(Ab::COLD_SNAP)
+        .assert_eq(0);
 }

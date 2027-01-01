@@ -3,7 +3,8 @@
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, ItemSlot};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, item,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, SeatSpec, TestServer, arena_east,
+    arena_offset, item,
 };
 
 use super::fx;
@@ -710,4 +711,235 @@ fn shodo_sai_crit_does_not_stack_multiplicatively_with_daedalus() {
             "Shodo Sai (200%) + 6x Daedalus (225%) takes max (~810..=911), not 450% (~1822)",
             760..=960,
         ));
+}
+
+/// Kez of level 20 facing an enemy Lion, who as a ranged hero blocks no attack damage.
+fn kez_and_lion(east: i32, skills: &[(Ab, u8)]) -> (TestServer, [SeatHandle; 2]) {
+    let (mut s, seats) = TestServer::arena([
+        Seat::rad(HeroId::KEZ).level(20).skills(skills),
+        Seat::dire(HeroId::LION)
+            .east(east)
+            .level(20)
+            .items([ItemId::HEART, ItemId::HEART]),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.advance(300.ms());
+    (s, seats)
+}
+
+#[test]
+#[ignore = "pv3 RED: Falcon Rush's echo lands on the tick of the attack it echoes"]
+fn falcon_rush_echo_lands_after_the_attack_it_echoes() {
+    // Live the echo is a strike of its own: 16 to 17 ticks after the attack at 1.36 attacks a
+    // second, 14 at 2.29 and 10 to 11 at 3.22.
+    let (mut s, [kez, lion]) = kez_and_lion(130, &[(Ab::ECHO_SLASH, 4)]);
+    s.hero(kez).cast(Ab::SWITCH_DISCIPLINE).until_cast();
+    s.advance(200.ms());
+    s.hero(kez)
+        .cast(Ab::FALCON_RUSH)
+        .until_effect(kez, Ef::FALCON_RUSH);
+    let mark = s.checkpoint();
+    s.hero(kez).attack(lion).until_hit_on(lion);
+    s.hero(kez).hold();
+    s.advance(100.ms());
+    s.observe_damage_since(mark, lion).by_attack().assert_gt(0);
+    s.observe_damage_since(mark, lion)
+        .by_ability(Ab::FALCON_RUSH)
+        .assert_eq(0);
+}
+
+/// Kez in the Sai discipline, able to parry, before an enemy of `hero` with a Manta Style.
+fn kez_parrying(hero: HeroId, skills: &[(Ab, u8)]) -> (TestServer, [SeatHandle; 2]) {
+    let (mut s, [kez, foe]) = TestServer::arena([
+        Seat::rad(HeroId::KEZ)
+            .level(20)
+            .skills(&[(Ab::KAZURAI_KATANA, 4)])
+            .item(ItemId::HEART),
+        Seat::dire(hero)
+            .east(400)
+            .level(20)
+            .skills(skills)
+            .items([ItemId::MANTA, ItemId::RAPIER]),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.hero(kez).cast(Ab::SWITCH_DISCIPLINE).until_cast();
+    s.advance(300.ms());
+    (s, [kez, foe])
+}
+
+#[test]
+#[ignore = "pv3 RED: Shodo Sai lets the attacks of illusions through"]
+fn shodo_sai_parries_an_illusion_and_marks_it() {
+    let (mut s, [kez, sven]) = kez_parrying(HeroId::SVEN, &[]);
+    s.hero(sven).use_item(ItemId::MANTA).until_cast();
+    s.advance(300.ms());
+    let images = s.illusions_of(sven);
+    s.hero(sven).at(arena_east(1500));
+    s.unit(images[1]).at(arena_east(1300));
+    s.unit(images[0]).at(arena_offset(130, 0));
+    s.advance(300.ms());
+    let mark = s.checkpoint();
+    s.hero(kez)
+        .cast_on(Ab::SHODO_SAI, arena_east(200))
+        .until_effect(kez, Ef::SHODO_SAI_PARRY);
+    s.unit(images[0]).attack(kez);
+    s.advance(1.s());
+    s.observe_damage_since(mark, kez).total().assert_eq(0);
+    s.observe(images[0])
+        .has_effect(Ef::SHODO_SAI_MARK)
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Shodo Sai lets the attacks of creeps through"]
+fn shodo_sai_parries_the_attacks_of_creeps() {
+    // "Parry attacks and attack effects from the targeted direction"; only the stun and the mark
+    // are for heroes.
+    let (mut s, [kez, lycan]) = kez_parrying(HeroId::LYCAN, &[(Ab::SUMMON_WOLVES, 4)]);
+    s.hero(lycan).cast(Ab::SUMMON_WOLVES).until_cast();
+    s.advance(300.ms());
+    let wolf = s.summons_of(lycan)[0];
+    s.unit(wolf).at(arena_offset(110, 0));
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(kez)
+        .cast_on(Ab::SHODO_SAI, arena_east(200))
+        .until_effect(kez, Ef::SHODO_SAI_PARRY);
+    s.unit(wolf).attack(kez);
+    s.advance(1.s());
+    s.observe_damage_since(mark, kez).total().assert_eq(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: images of Kez never strike critically with Shodo Sai"]
+fn images_of_kez_strike_critically_with_shodo_sai() {
+    let (mut s, [kez, lion]) = kez_and_lion(500, &[(Ab::KAZURAI_KATANA, 4)]);
+    s.hero(kez).item(ItemId::MANTA);
+    s.hero(kez).cast(Ab::SWITCH_DISCIPLINE).until_cast();
+    s.hero(kez).use_item(ItemId::MANTA).until_cast();
+    s.advance(300.ms());
+    let images = s.illusions_of(kez);
+    s.unit(images[1]).at(arena_offset(-300, 0));
+    s.unit(images[1]).hold();
+    s.unit(images[0]).at(arena_east(370));
+    let mark = s.checkpoint();
+    s.unit(images[0]).attack(lion);
+    // Some 29 attacks at a 24% chance for 200%: none critical has a chance of 1 in 2,800.
+    s.advance(17.s());
+    let hits = s.events_for(kez).since(mark).damaged(lion).amounts();
+    let weakest = hits.iter().copied().min().unwrap_or(0);
+    assert!(weakest > 0, "the image attacks Lion");
+    assert!(
+        hits.iter().any(|&hit| hit > weakest * 3 / 2),
+        "no critical strike among {hits:?}"
+    );
+}
+
+/// The wave marks whom it meets on its way out: not one who has left before it comes.
+#[test]
+#[ignore = "pv3 RED: Raven's Veil marks a hero its wave never reached"]
+fn ravens_veil_does_not_mark_who_has_left_before_its_wave_comes() {
+    let (mut s, [kez, leaver, stayer]) = TestServer::arena([
+        Seat::rad(HeroId::KEZ)
+            .level(20)
+            .skills(&[(Ab::KAZURAI_KATANA, 1), (Ab::RAPTOR_DANCE, 3)]),
+        Seat::dire(HeroId::SNIPER).east(1400).level(20),
+        Seat::dire(HeroId::LION).offset(1300, -300).level(20),
+    ])
+    .passive()
+    .build();
+    s.hero(kez).cast(Ab::SWITCH_DISCIPLINE).until_cast();
+    s.advance(100.ms());
+    s.hero(kez).cast(Ab::RAVENS_VEIL).until_cast();
+    // The wave needs 0.93 s to 1400; he is out of its 1500 long before.
+    s.advance(300.ms());
+    s.hero(leaver).at(arena_offset(1500, 900));
+    s.advance(1.5.s());
+    // Control: whoever is still there is marked.
+    s.observe(stayer)
+        .has_effect(Ef::SHODO_SAI_MARK)
+        .assert_true();
+    s.observe(leaver)
+        .has_effect(Ef::SHODO_SAI_MARK)
+        .assert_false();
+}
+
+/// Casts Raven's Veil at level 3 with `foe` in its reach.
+fn kez_before_ravens_veil(foe: SeatSpec) -> (TestServer, [SeatHandle; 2]) {
+    let (mut s, [kez, foe]) = TestServer::arena([
+        Seat::rad(HeroId::KEZ)
+            .level(20)
+            .skills(&[(Ab::KAZURAI_KATANA, 1), (Ab::RAPTOR_DANCE, 3)]),
+        foe,
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.hero(kez).cast(Ab::SWITCH_DISCIPLINE).until_cast();
+    s.advance(100.ms());
+    (s, [kez, foe])
+}
+
+#[test]
+#[ignore = "pv3 RED: Raven's Veil passes illusions by"]
+fn ravens_veil_marks_an_illusion() {
+    let lancer = Seat::dire(HeroId::PHANTOM_LANCER)
+        .east(400)
+        .level(20)
+        .item(ItemId::MANTA);
+    let (mut s, [kez, lancer]) = kez_before_ravens_veil(lancer);
+    s.hero(lancer).use_item(ItemId::MANTA).until_cast();
+    s.advance(300.ms());
+    let image = s.illusions_of(lancer)[0];
+    s.hero(kez).cast(Ab::RAVENS_VEIL).until_cast();
+    s.advance(700.ms());
+    s.observe(lancer)
+        .has_effect(Ef::SHODO_SAI_MARK)
+        .assert_true();
+    s.observe(image)
+        .has_effect(Ef::SHODO_SAI_MARK)
+        .assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Raven's Veil passes a Spirit Bear by"]
+fn ravens_veil_marks_a_spirit_bear() {
+    let druid = Seat::dire(HeroId::LONE_DRUID).east(600).level(20);
+    let (mut s, [kez, druid]) = kez_before_ravens_veil(druid);
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.hero(kez).cast(Ab::RAVENS_VEIL).until_cast();
+    s.advance(1.s());
+    s.observe(druid)
+        .has_effect(Ef::SHODO_SAI_MARK)
+        .assert_true();
+    s.observe(bear).has_effect(Ef::SHODO_SAI_MARK).assert_true();
+}
+
+#[test]
+#[ignore = "pv3 RED: Raven's Veil leaves half the vision instead of almost none"]
+fn ravens_veil_blinds_to_a_vision_of_fifty() {
+    // Live the blind drops any vision to 50 at once and gives it back over the last 3 of its 4 s.
+    let (mut s, [kez, sniper, ally]) = TestServer::arena([
+        Seat::rad(HeroId::KEZ)
+            .level(20)
+            .skills(&[(Ab::RAPTOR_DANCE, 3)]),
+        Seat::dire(HeroId::SNIPER).east(300).level(20),
+        Seat::rad(HeroId::LION).east(800).level(20),
+    ])
+    .with_fog()
+    .passive()
+    .build();
+    s.hero(kez).cast(Ab::SWITCH_DISCIPLINE).until_cast();
+    s.advance(100.ms());
+    s.observe_visible(sniper, ally).assert_true();
+    s.hero(kez)
+        .cast(Ab::RAVENS_VEIL)
+        .until_effect(sniper, Ef::SHODO_SAI_MARK);
+    s.advance(300.ms());
+    s.observe_visible(sniper, ally).assert_false();
 }

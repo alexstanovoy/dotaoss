@@ -1,5 +1,6 @@
 //! Section D: E — Midnight Pulse (`enigma_midnight_pulse`) & R — Black Hole (`enigma_black_hole`).
 
+use dotaoss_core::NeutralKind;
 use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
@@ -483,4 +484,35 @@ fn black_hole_releases_roshan_immediately_when_channel_ends() {
     after.has_effect(Ef::ENIGMA_BLACK_HOLE).assert_false();
     after.stunned.assert_false();
     after.silenced.assert_false();
+}
+
+/// Casts `spell` on a neutral of `kind` and tells the damage it dealt by the end of `wait`.
+fn cast_on_neutral(caster: Seat, spell: Ab, kind: NeutralKind, wait: u64) -> TestServer {
+    let (mut s, [hero, _foe]) = TestServer::arena([caster, Seat::dire(HeroId::PUDGE).east(1900)])
+        .passive()
+        .build();
+    let creep = s.spawn_demo_neutral_at(hero, kind, arena_east(320));
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(hero).cast_on(spell, arena_east(320)).until_cast();
+    s.advance(wait.ms());
+    let struck = s.observe_damage_since(mark, creep).by_ability(spell);
+    if kind.def().ancient {
+        struck.assert_eq(0);
+    } else {
+        struck.assert_gt(0);
+    }
+    s
+}
+
+#[test]
+#[ignore = "pv3 RED: Midnight Pulse leaves ancient creeps alone (live 0; dotaoss 152 in two pulses)"]
+fn midnight_pulse_leaves_an_ancient_creep_alone() {
+    let enigma = || {
+        Seat::rad(HeroId::ENIGMA)
+            .level(20)
+            .learn(Ab::MIDNIGHT_PULSE, 4)
+    };
+    cast_on_neutral(enigma(), Ab::MIDNIGHT_PULSE, NeutralKind::CentaurKhan, 1100);
+    cast_on_neutral(enigma(), Ab::MIDNIGHT_PULSE, NeutralKind::BlackDragon, 1100);
 }

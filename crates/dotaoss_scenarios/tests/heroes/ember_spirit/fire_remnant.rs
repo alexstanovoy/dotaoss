@@ -1,8 +1,11 @@
 //! Section E: R — Fire Remnant (`ember_spirit_fire_remnant`) & D — Activate Fire Remnant
 //! (`ember_spirit_activate_fire_remnant`).
 
-use dotaoss_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_proto::{
+    AbilityId as Ab, ControlKind, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot,
+};
 use dotaoss_scenarios::Build as _;
+use dotaoss_scenarios::helpers::spirit_bear_at;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{ember_passive_vs_sven, fx, sven_l1_magic};
@@ -456,4 +459,67 @@ fn ember_fire_remnant_dash_path_radius_does_not_double_add_aoe_bonus() {
     s.observe_damage_since(m, off_foe)
         .by_ability(Ab::ACTIVATE_FIRE_REMNANT)
         .assert_eq(0);
+}
+
+/// The Shard gives a charge back for an enemy hero that dies near Ember Spirit.
+#[test]
+#[ignore = "pv3 RED: the Shard restores a Fire Remnant charge when a Spirit Bear dies (live 1; dotaoss 0)"]
+fn ember_shard_restores_a_charge_when_a_spirit_bear_dies_nearby() {
+    let (mut s, [ember, druid]) = TestServer::arena([
+        Seat::rad(HeroId::EMBER_SPIRIT)
+            .level(20)
+            .learn(Ab::FIRE_REMNANT, 3)
+            .shard(),
+        Seat::dire(HeroId::LONE_DRUID).east(1500).level(20),
+    ])
+    .passive()
+    .build();
+    let bear = spirit_bear_at(&mut s, druid, arena_east(250));
+    for _ in 0..3 {
+        s.hero(ember)
+            .cast_on(Ab::FIRE_REMNANT, arena_east(700))
+            .until_cast();
+        s.advance(700.ms());
+    }
+    s.observe(ember)
+        .ability(Ab::FIRE_REMNANT)
+        .charges
+        .assert_eq(0);
+    s.hero(ember).hit(bear, 50_000, DamageKind::Pure);
+    s.advance(300.ms());
+    s.observe(ember)
+        .ability(Ab::FIRE_REMNANT)
+        .charges
+        .assert_eq(1);
+}
+
+/// 1100 units take 0.85 s at the dash's 1300 speed. Only a longer way is flown in 0.4 s.
+#[test]
+#[ignore = "pv3 RED: Activate Fire Remnant flies 1100 units at 1300 speed (live 649 units in 0.5 s; dotaoss 1100)"]
+fn activate_fire_remnant_flies_a_middling_way_at_its_own_speed() {
+    let (mut s, [ember, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::EMBER_SPIRIT)
+            .level(18)
+            .learn(Ab::FIRE_REMNANT, 3),
+        Seat::dire(HeroId::PUDGE).east(1900),
+    ])
+    .passive()
+    .build();
+    s.hero(ember)
+        .cast_on(Ab::FIRE_REMNANT, arena_east(1100))
+        .until_cast();
+    s.advance(2500.ms());
+    s.hero(ember)
+        .cast_on(Ab::ACTIVATE_FIRE_REMNANT, arena_east(1100))
+        .until_cast();
+    s.advance(500.ms());
+    s.observe(ember).pos.assert_within(
+        arena_east(0),
+        Interval::data("0.5 s at 1300 speed", Fixed::ZERO..=Fixed::from_int(750)),
+    );
+    s.advance(500.ms());
+    s.observe(ember).pos.assert_within(
+        arena_east(1100),
+        Interval::data("the remnant", Fixed::ZERO..=Fixed::from_int(50)),
+    );
 }

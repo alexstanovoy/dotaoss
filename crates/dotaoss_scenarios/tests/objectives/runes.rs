@@ -1815,3 +1815,24 @@ fn arcane_rune_cast_rates_visible_to_allies_and_spectator_only() {
     );
     assert_eq!(s.seen_hero(d, r).cast_rates(), None);
 }
+
+#[test]
+#[ignore = "pv3 RED: a basic dispel takes the Invisibility rune off"]
+fn invisibility_rune_stays_through_a_dispel() {
+    let spot = map_of(DOTA_ID).rune_spots[0].at;
+    let (mut s, [axe]) =
+        TestServer::arena([Seat::rad(HeroId::AXE).level(10).at(spot + pt(-120, 120))])
+            .passive()
+            .build();
+    let rune = s.spawn_rune_at(axe, RuneKind::Invisibility, spot);
+    s.hero(axe).take(rune);
+    s.advance(3.s());
+    s.observe(axe)
+        .has_effect(EffectId::RUNE_INVISIBILITY)
+        .assert_true();
+    s.hero(axe).dispel(false, true);
+    s.advance(100.ms());
+    s.observe(axe)
+        .has_effect(EffectId::RUNE_INVISIBILITY)
+        .assert_true();
+}
