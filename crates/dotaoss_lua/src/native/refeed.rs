@@ -249,7 +249,10 @@ impl Refeed {
         let session = self.session.as_mut().expect("started session");
         let host = self.host.as_mut().expect("started host");
         let began = crate::statistics::cpu_now();
-        let snapshot = host.spare_snapshot().capture(session).map_err(failed)?;
+        let snapshot = host
+            .spare_snapshot()
+            .capture_team(&[session])
+            .map_err(failed)?;
         let capture = crate::statistics::cpu_now().saturating_sub(began);
         let mut turn =
             super::worker::guarded_call(|| host.think_snapshot(snapshot)).map_err(failed)?;

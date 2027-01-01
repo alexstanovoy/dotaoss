@@ -23,13 +23,6 @@ impl From<dotaoss_bot_sdk::memory::MemoryError> for BindingError {
 pub(crate) struct SpareSnapshot(std::sync::Arc<std::sync::Mutex<Option<Snapshot>>>);
 
 impl SpareSnapshot {
-    pub fn capture(
-        &self,
-        session: &dotaoss_bot_sdk::BotSession,
-    ) -> Result<Snapshot, dotaoss_bot_sdk::memory::MemoryError> {
-        self.capture_team(&[session])
-    }
-
     pub fn capture_team(
         &self,
         sessions: &[&dotaoss_bot_sdk::BotSession],

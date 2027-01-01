@@ -33,12 +33,13 @@ fn unit_mut(snapshot: &mut Snapshot, id: EntityId) -> &mut dotaoss_proto::UnitVi
 }
 
 fn item(key: &str) -> ItemView {
+    let id = dotaoss_core::item_by_key(key).expect("item");
     ItemView {
-        id: dotaoss_core::item_by_key(key).expect("item"),
+        id,
         charges: None,
         mode: None,
         on: None,
-        aim: None,
+        aim: dotaoss_core::item_def(id).and_then(|def| def.aim),
         owner: SlotId::of::<0>(),
         dispenser: None,
         rune: None,
@@ -176,6 +177,30 @@ fn invisibility_comes_from_a_learned_ability_or_an_inventory_item() {
     .expect(
         "HasInvisibility(true) must return false while invisibility ability or item is on cooldown",
     );
+
+    // Ready off cooldown, but silenced / muted must still report HasInvisibility(true) == false.
+    {
+        let mut state = rig.state.borrow_mut();
+        let snapshot = state.snapshot.as_mut().expect("snapshot");
+        let walker = unit_mut(snapshot, entity(SUMMON));
+        walker
+            .abilities
+            .last_mut()
+            .expect("shadow walk")
+            .set_cooldown_left(dotaoss_proto::Ticks::ZERO);
+        walker.statuses.bits |= dotaoss_proto::StatusFlags::SILENCED;
+        let carrier = unit_mut(snapshot, entity(WARD));
+        carrier.items[0]
+            .as_mut()
+            .expect("shadow amulet")
+            .set_cooldown_left(dotaoss_proto::Ticks::ZERO);
+        carrier.statuses.bits |= dotaoss_proto::StatusFlags::MUTED;
+    }
+    rig.run(
+        "assert(walker:HasInvisibility(false)) assert(not walker:HasInvisibility(true)) \
+         assert(carrier:HasInvisibility(false)) assert(not carrier:HasInvisibility(true))",
+    )
+    .expect("HasInvisibility(true) must respect silence and mute via core readiness");
 }
 
 #[test]

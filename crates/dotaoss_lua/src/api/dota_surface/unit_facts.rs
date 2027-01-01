@@ -8,9 +8,7 @@
 
 use crate::engine::{Args, Lua, LuaError, Value, Vm};
 use dotaoss_core::rules;
-use dotaoss_proto::{
-    AbilityView, Attributes, EntityId, StatusFlags, TalentSlot, UnitKind, UnitView,
-};
+use dotaoss_proto::{Attributes, EntityId, StatusFlags, TalentSlot, UnitKind, UnitView};
 
 use crate::{
     BindingError,
@@ -410,33 +408,36 @@ fn ground_height(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
 
 /// Whether an ability or item of the unit is what `wanted` names, and (with `available`) can be used now.
 fn can_use(unit: &UnitView, available: bool, wanted: impl Fn(&str) -> bool) -> bool {
-    let ability = unit.abilities.iter().any(|view| {
-        view.level.is_some_and(|level| level > 0)
-            && dotaoss_core::ability_def(view.id).is_some_and(|definition| wanted(definition.key))
-            && (!available || ready_ability(unit, view))
-    });
-    ability
+    can_use_ability_only(unit, available, &wanted)
         || unit
             .items
             .iter()
             .take(rules::INVENTORY_SLOTS)
-            .flatten()
-            .any(|item| {
-                dotaoss_core::item_def(item.id).is_some_and(|definition| wanted(definition.key))
-                    && (!available
-                        || (item.cooldown_left().is_zero() && unit.mana >= item.mana_cost()))
+            .enumerate()
+            .any(|(slot, item)| {
+                item.as_ref().is_some_and(|item| {
+                    dotaoss_core::item_def(item.id).is_some_and(|definition| wanted(definition.key))
+                        && (!available
+                            || u8::try_from(slot)
+                                .ok()
+                                .and_then(dotaoss_proto::ItemSlot::new)
+                                .is_some_and(|slot| {
+                                    dotaoss_bot_sdk::estimate::fully_castable(
+                                        dotaoss_core::admission::item_readiness(unit, slot, item),
+                                    )
+                                }))
+                })
             })
-}
-
-fn ready_ability(unit: &UnitView, view: &AbilityView) -> bool {
-    view.cooldown_left().is_zero() && view.mana_cost().is_none_or(|cost| unit.mana >= cost)
 }
 
 fn can_use_ability_only(unit: &UnitView, available: bool, wanted: impl Fn(&str) -> bool) -> bool {
     unit.abilities.iter().any(|view| {
         view.level.is_some_and(|level| level > 0)
             && dotaoss_core::ability_def(view.id).is_some_and(|definition| wanted(definition.key))
-            && (!available || ready_ability(unit, view))
+            && (!available
+                || dotaoss_bot_sdk::estimate::fully_castable(
+                    dotaoss_core::admission::ability_readiness(unit, view),
+                ))
     })
 }
 
@@ -693,7 +694,13 @@ fn disable_duration(
             let unit = &known.unit;
             unit.abilities
                 .iter()
-                .filter(|view| !available || ready_ability(unit, view))
+                .filter(|view| {
+                    !available
+                        || view.passive
+                        || dotaoss_bot_sdk::estimate::fully_castable(
+                            dotaoss_core::admission::ability_readiness(unit, view),
+                        )
+                })
                 .filter_map(|view| {
                     let level = view.level.filter(|&level| level > 0)?;
                     let key = dotaoss_core::ability_def(view.id)?.key;

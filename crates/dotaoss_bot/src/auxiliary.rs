@@ -126,11 +126,9 @@ fn casting(state: &Seat<'_>, snapshot: &Snapshot, own: &UnitView) -> Option<Orde
         .map(|known| &known.unit)
         .min_by_key(|target| (distance(own.pos, target.pos), target.id));
     for (slot, ability) in state.ability_book(own.id)?.iter().enumerate() {
-        if !ability.level.is_some_and(|level| level > 0)
-            || ability.passive
-            || !ability.cooldown_left().is_zero()
-            || ability.mana_cost().unwrap_or(i32::MAX).max(0) > own.mana
-        {
+        if !dotaoss_bot_sdk::estimate::fully_castable(dotaoss_core::admission::ability_readiness(
+            own, ability,
+        )) {
             continue;
         }
         let Some(slot) = u8::try_from(slot).ok().and_then(AbilitySlot::new) else {

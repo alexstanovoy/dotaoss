@@ -936,23 +936,32 @@ fn compat_predicate(
                     ability.level.is_some_and(|level| level > 0)
                         && abilities.contains(&ability.id)
                         && (!check_cooldown
-                            || (ability.cooldown_left().is_zero()
-                                && ability.mana_cost().is_none_or(|cost| unit.mana >= cost)))
+                            || ability.passive
+                            || dotaoss_bot_sdk::estimate::fully_castable(
+                                dotaoss_core::admission::ability_readiness(unit, ability),
+                            ))
                 });
-                let item = !state.workshop_layout
-                    && unit
-                        .items
-                        .iter()
-                        .take(INVENTORY_SLOTS)
-                        .flatten()
-                        .any(|item| {
-                            dotaoss_core::item_def(item.id).is_some_and(|def| {
-                                matches!(def.effect, dotaoss_core::UseSpec::Invisibility(_))
-                            }) && (!check_cooldown
-                                || (item.cooldown_left().is_zero()
-                                    && item.mute_left().is_zero()
-                                    && unit.mana >= item.mana_cost()))
-                        });
+                let item =
+                    !state.workshop_layout
+                        && unit.items.iter().take(INVENTORY_SLOTS).enumerate().any(
+                            |(slot, item)| {
+                                item.as_ref().is_some_and(|item| {
+                                    dotaoss_core::item_def(item.id).is_some_and(|def| {
+                                        matches!(def.effect, dotaoss_core::UseSpec::Invisibility(_))
+                                    }) && (!check_cooldown
+                                        || u8::try_from(slot)
+                                            .ok()
+                                            .and_then(dotaoss_proto::ItemSlot::new)
+                                            .is_some_and(|slot| {
+                                                dotaoss_bot_sdk::estimate::fully_castable(
+                                                    dotaoss_core::admission::item_readiness(
+                                                        unit, slot, item,
+                                                    ),
+                                                )
+                                            }))
+                                })
+                            },
+                        );
                 ability || item
             }
             "IsBuilding" => dotaoss_core::kind_def(unit.kind).structure,
@@ -1133,20 +1142,18 @@ fn offensive_power(unit: &UnitView) -> f64 {
     } else {
         1000.0 * f64::from(unit.attack_damage.max(0)) / f64::from(unit.attack_time.millis().max(1))
     };
-    let spells: f64 = if unit.statuses.bits & StatusFlags::SILENCED != 0 {
-        0.0
-    } else {
-        unit.abilities
-            .iter()
-            .filter(|ab| {
-                ab.level.is_some_and(|level| level > 0)
-                    && ab.cooldown_left().is_zero()
-                    && ab.mana_cost().is_some_and(|cost| cost <= unit.mana)
-            })
-            .map(|ab| {
-                f64::from(dotaoss_bot_sdk::ability_base_damage(ab.id, ab.level.unwrap_or(0)).max(0))
-            })
-            .sum()
-    };
+    let spells: f64 = unit
+        .abilities
+        .iter()
+        .filter(|ab| {
+            ab.mana_cost().is_some()
+                && dotaoss_bot_sdk::estimate::fully_castable(
+                    dotaoss_core::admission::ability_readiness(unit, ab),
+                )
+        })
+        .map(|ab| {
+            f64::from(dotaoss_bot_sdk::ability_base_damage(ab.id, ab.level.unwrap_or(0)).max(0))
+        })
+        .sum();
     attack + spells
 }

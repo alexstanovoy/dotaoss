@@ -884,3 +884,118 @@ fn second_seat_item_refusal_releases_team_lua_bot_in_one_tick() {
     assert_eq!(buy_refusal.reason, RejectReason::NotEnoughGold);
     assert!(buy_refusal.sequence.is_some());
 }
+
+#[test]
+fn silenced_hexed_and_muted_stock_bot_issues_zero_refused_casts_or_items() {
+    use dotaoss_client_sdk::IssuedOrder;
+    use dotaoss_proto::{
+        AbilitySlot, Cheat, ControlKind, ItemId, ModifierTicks, Order, Target, Vec2,
+    };
+
+    for control in [ControlKind::Silence, ControlKind::Hex, ControlKind::Mute] {
+        let picks = vec![
+            Pick {
+                slot: SlotId::of::<0>(),
+                team: Team::Radiant,
+                hero: HeroId::SHADOW_FIEND,
+            },
+            Pick {
+                slot: SlotId::of::<5>(),
+                team: Team::Dire,
+                hero: HeroId::AXE,
+            },
+        ];
+        let mut spec = MatchSpec::solo_mid(picks, 91, 600);
+        spec.cheats = true;
+        let mut game = Seated::<Player>::new(&spec).expect("seated");
+        let mid = Vec2::from_ints(9_216, 9_216);
+
+        game.issue(SlotId::of::<0>(), IssuedOrder::cheat(Cheat::StartGame))
+            .expect("start");
+        game.issue(
+            SlotId::of::<0>(),
+            IssuedOrder::cheat(Cheat::Levels { count: 4 }),
+        )
+        .expect("levels");
+        game.issue(
+            SlotId::of::<0>(),
+            IssuedOrder::cheat(Cheat::Teleport { at: mid }),
+        )
+        .expect("tp radiant");
+        game.issue(
+            SlotId::of::<5>(),
+            IssuedOrder::cheat(Cheat::Teleport {
+                at: mid + Vec2::from_ints(200, 0),
+            }),
+        )
+        .expect("tp dire");
+        if control == ControlKind::Mute {
+            game.issue(
+                SlotId::of::<0>(),
+                IssuedOrder::cheat(Cheat::Item {
+                    item: ItemId::FAERIE_FIRE,
+                }),
+            )
+            .expect("faerie fire");
+            game.issue(
+                SlotId::of::<0>(),
+                IssuedOrder::cheat(Cheat::SetVitals {
+                    target: Target::None,
+                    vitals: dotaoss_proto::CheatVitals::from_options(
+                        Some(dotaoss_proto::CheatHp::of::<150>()),
+                        None,
+                    )
+                    .expect("vitals"),
+                }),
+            )
+            .expect("low hp");
+        }
+        game.step().expect("init step 1");
+        game.issue(
+            SlotId::of::<0>(),
+            IssuedOrder::hero(Order::Learn {
+                slot: AbilitySlot::of::<0>(),
+            }),
+        )
+        .expect("learn raze");
+        game.issue(
+            SlotId::of::<0>(),
+            IssuedOrder::cheat(Cheat::Control {
+                target: Target::None,
+                control,
+                ticks: ModifierTicks::new(200).expect("ticks"),
+            }),
+        )
+        .expect("apply control");
+        game.step().expect("init step 2");
+
+        let mut radiant = StockBot::new(vec![SlotId::of::<0>()]).expect("stock");
+        let mut dire = Probe::single(5);
+        for _ in 0..90 {
+            game.step_with(&mut [&mut radiant, &mut dire])
+                .expect("step_with");
+        }
+        let refused: Vec<_> = game
+            .session(SlotId::of::<0>())
+            .expect("s0")
+            .refusals()
+            .iter()
+            .filter(|r| {
+                matches!(
+                    r.order,
+                    IssuedOrder::Unit {
+                        order: Order::Cast { .. } | Order::Use { .. },
+                        ..
+                    }
+                )
+            })
+            .cloned()
+            .collect();
+        assert!(
+            refused.is_empty(),
+            "StockBot under {control:?} must emit 0 refused casts/item uses, got {} (first: {:?})",
+            refused.len(),
+            refused.first()
+        );
+    }
+}
