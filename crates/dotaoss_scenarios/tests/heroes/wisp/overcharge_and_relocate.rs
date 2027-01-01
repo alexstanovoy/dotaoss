@@ -8,7 +8,9 @@ use dotaoss_proto::{
     AbilityId as Ab, ControlKind, DamageKind, EffectId as Ef, HeroId, ItemId, Team,
 };
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, offset,
+};
 
 use super::fx;
 
@@ -527,4 +529,37 @@ fn wisp_relocate_return_teleports_io_back_during_legion_commander_duel() {
             fx(0)..=fx(700),
         ),
     );
+}
+
+/// Io fells the trees within 150 of where he arrives.
+#[test]
+#[ignore = "pv3 RED: Relocate leaves the trees around the spot standing (live fells them out to 150)"]
+fn relocate_fells_the_trees_where_io_arrives() {
+    let (mut s, [io, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::WISP)
+            .level(20)
+            .learn(Ab::WISP_RELOCATE, 3),
+        Seat::dire(HeroId::SVEN).east(2500),
+    ])
+    .passive()
+    .build();
+    // In his sight at night, and neither hides the other.
+    let (near, far) = (arena_east(550), arena_offset(450, 250));
+    s.plant_tree(io, near);
+    s.plant_tree(io, far);
+    s.advance(100.ms());
+    assert_eq!(s.view_of(io).planted_trees.len(), 2);
+    s.hero(io)
+        .cast_on(Ab::WISP_RELOCATE, arena_east(450))
+        .until_cast();
+    s.advance(4.s());
+    // Control: he has arrived.
+    assert!(s.view(io).pos.x > arena_east(350).x);
+    let standing: Vec<_> = s
+        .view_of(io)
+        .planted_trees
+        .iter()
+        .map(|tree| tree.pos)
+        .collect();
+    assert_eq!(standing, [far]);
 }

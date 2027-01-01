@@ -3,7 +3,9 @@
 use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_proto::{
+    AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, TalentSlot, Team,
+};
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::{axe_passive_vs_sven, fx};
@@ -438,4 +440,23 @@ fn battle_hunger_on_a_creep_hastens_axe_half_as_much() {
     s.observe(axe)
         .move_speed
         .assert_ratio(315 * 104, 100, "315 and 4% for the creep");
+}
+
+/// Dota: the hungry kill, and an Aegis makes the death no less a kill.
+#[test]
+#[ignore = "pv3 RED: Battle Hunger goes on after the kill of a hero with an Aegis (live it ends)"]
+fn battle_hunger_ends_on_the_kill_of_a_hero_with_an_aegis() {
+    let (mut s, [axe, sven, lina]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).level(10).learn(Ab::BATTLE_HUNGER, 4),
+        Seat::dire(HeroId::SVEN).east(300).level(10),
+        Seat::rad(HeroId::LINA).offset(300, 300).item("item_aegis"),
+    ])
+    .passive()
+    .build();
+    s.hero(axe)
+        .cast_on(Ab::BATTLE_HUNGER, sven)
+        .until_effect(sven, Ef::BATTLE_HUNGER);
+    s.hero(sven).hit(lina, 9000, DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe(sven).has_effect(Ef::BATTLE_HUNGER).assert_false();
 }

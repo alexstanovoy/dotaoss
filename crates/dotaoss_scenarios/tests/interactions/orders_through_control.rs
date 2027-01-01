@@ -5,7 +5,7 @@ use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, Fixed, HeroId, ItemId, Vec2};
-use dotaoss_scenarios::helpers::ab_key as ab;
+use dotaoss_scenarios::{helpers::ab_key as ab, helpers::fx};
 use dotaoss_testkit::{
     DurationExt, Interval, Seat, SeatHandle, SeatSpec, TestServer, arena_east, arena_offset, fixed,
 };
@@ -680,4 +680,36 @@ fn a_move_ordered_under_berserkers_call_is_walked_once_it_ends() {
         arena_east(1200),
         Interval::data("the end of its walk", fixed!(0)..=fixed!(5)),
     );
+}
+
+/// Dota: an attack order outlives the banishment of its target. The attacker waits as far off as he
+/// strikes from, and goes on by himself once it is back.
+#[test]
+#[ignore = "pv3 RED: an attack order is lost as its target is banished, and the attacker walks onto the spot (live Sven waits 150 away and strikes again 0.3 s after the return)"]
+fn an_attack_order_outlives_the_banishment_of_its_target() {
+    let astral = Ab::ASTRAL_IMPRISONMENT;
+    let (mut s, [sven, axe, destroyer]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).east(150).level(10),
+        Seat::dire(HeroId::AXE)
+            .east(300)
+            .level(10)
+            .items(["item_heart"; 2]),
+        Seat::dire(HeroId::OBSIDIAN_DESTROYER)
+            .offset(300, 500)
+            .level(18)
+            .learn(astral, 4),
+    ])
+    .passive()
+    .build();
+    s.hero(sven).attack(axe).until_hit_on(axe);
+    s.hero(destroyer).cast_on(astral, axe).until_cast();
+    s.advance(2.s());
+    s.observe(sven).pos.assert_within(
+        arena_east(150),
+        Interval::data("where he struck from", fx(0)..=fx(20)),
+    );
+    s.wait_effect_end(axe, Ef::ASTRAL_IMPRISONMENT_PRISON);
+    let back = s.checkpoint();
+    s.advance(1.s());
+    s.observe_damage_since(back, axe).by_attack().assert_gt(0);
 }

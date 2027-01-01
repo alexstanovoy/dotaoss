@@ -1703,3 +1703,28 @@ fn an_image_made_under_pierce_the_veil_wears_it() {
     let [image, _] = manta_images(&mut s, muerta);
     s.observe(image).ethereal.assert_true();
 }
+
+/// "Muerta will dodge projectiles upon transformation."
+#[test]
+#[ignore = "pv3 RED: Pierce the Veil dodges a Storm Bolt, as its text says (live never does)"]
+fn pierce_the_veil_dodges_a_storm_bolt() {
+    let (mut s, [muerta, sven]) = TestServer::arena([
+        Seat::rad(Hero::MUERTA)
+            .level(20)
+            .learn(Ab::PIERCE_THE_VEIL, 3),
+        Seat::dire(Hero::SVEN)
+            .east(500)
+            .level(10)
+            .learn(Ab::STORM_BOLT, 1),
+    ])
+    .passive()
+    .build();
+    let mark = s.checkpoint();
+    s.hero(sven).cast_on(Ab::STORM_BOLT, muerta).until_cast();
+    s.advance(150.ms());
+    s.hero(muerta)
+        .cast(Ab::PIERCE_THE_VEIL)
+        .until_effect(muerta, Ef::PIERCE_THE_VEIL);
+    s.advance(600.ms());
+    s.observe_damage_since(mark, muerta).assert_eq(0);
+}

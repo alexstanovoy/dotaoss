@@ -438,3 +438,31 @@ fn a_spirit_does_not_take_the_place_of_one_that_went_off() {
     s.observe_damage(sven)
         .assert_in(Interval::data("four blasts", 4 * blast - 4..=4 * blast + 4));
 }
+
+/// The Spirits go off at heroes and brush whatever else they meet.
+#[test]
+#[ignore = "pv3 RED: the Spirits of Io burst on a Warlock Golem (live they brush it like a creep)"]
+fn spirits_go_round_past_a_warlock_golem() {
+    let (mut s, [io, warlock]) = TestServer::arena([
+        Seat::rad(HeroId::WISP).level(18).learn(Ab::WISP_SPIRITS, 4),
+        Seat::dire(HeroId::WARLOCK)
+            .level(20)
+            .east(1500)
+            .learn(Ab::CHAOTIC_OFFERING, 3),
+    ])
+    .passive()
+    .build();
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(900))
+        .until_cast();
+    s.advance(1.s());
+    let golem = s.summoned(warlock, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
+    s.unit(golem).at(arena_east(425)).hold();
+    s.advance(200.ms());
+    let mark = s.checkpoint();
+    s.hero(io).cast(Ab::WISP_SPIRITS).until_cast();
+    s.advance(6.s());
+    // Five Spirits can go off five times.
+    let hits = s.events_for(io).since(mark).damaged(golem).count();
+    assert!(hits > 5, "{hits} hits");
+}

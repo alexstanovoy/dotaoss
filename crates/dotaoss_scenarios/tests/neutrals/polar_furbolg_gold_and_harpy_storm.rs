@@ -2,8 +2,8 @@
 //! (`npc_dota_neutral_polar_furbolg_champion`, `npc_dota_neutral_polar_furbolg_champion_gold`)
 //! and Harpy Stormcrafter (`npc_dota_neutral_harpy_storm`).
 
-use dotaoss_core::NeutralKind;
-use dotaoss_proto::{AbilityId as Ab, DamageKind, Fixed, HeroId};
+use dotaoss_core::{NeutralAbility, NeutralKind};
+use dotaoss_proto::{AbilityId as Ab, DamageKind, Fixed, HeroId, ItemId};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     DurationExt, Interval, Seat, TestServer, ability, arena_east, arena_offset, effect,
@@ -223,4 +223,38 @@ fn harpy_storm_chain_lightning_is_reflected_by_lotus_orb() {
     s.observe_damage_since(m, harpy)
         .by_ability(cl)
         .assert_eq(120);
+}
+
+/// The bolt leaps to any unit in reach and not always to the nearest.
+#[test]
+#[ignore = "pv3 RED: the Stormcrafter's lightning always leaps to the nearest (live to any unit in reach)"]
+fn stormcrafter_lightning_leaps_to_any_unit_in_reach() {
+    let (mut s, [lion, struck, near, far]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(7),
+        Seat::dire(HeroId::SVEN).east(500).items([ItemId::HEART; 2]),
+        Seat::dire(HeroId::SVEN)
+            .offset(500, 200)
+            .items([ItemId::HEART; 2]),
+        Seat::dire(HeroId::SVEN)
+            .offset(500, -400)
+            .items([ItemId::HEART; 2]),
+    ])
+    .passive()
+    .build();
+    let first = s.checkpoint();
+    for row in 0..12 {
+        let harpy = s.spawn_demo_neutral_at(
+            lion,
+            NeutralKind::HarpyStorm,
+            arena_offset(-100, 60 * row - 330),
+        );
+        s.advance(100.ms());
+        s.unit(harpy)
+            .cast_on(NeutralAbility::ChainLightning.id(), struck)
+            .until_cast();
+        s.advance(1.s());
+    }
+    // Control: some of the twelve go to the nearer one.
+    s.observe_damage_since(first, near).assert_gt(0);
+    s.observe_damage_since(first, far).assert_gt(0);
 }

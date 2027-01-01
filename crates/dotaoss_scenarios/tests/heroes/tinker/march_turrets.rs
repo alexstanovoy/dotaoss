@@ -238,3 +238,28 @@ fn deploy_turrets_first_volley_on_a_revealed_target_keeps_the_spawn_interval() {
         .by_ability(Ab::DEPLOY_TURRETS)
         .assert_eq(267);
 }
+
+/// The Turrets take a Spirit Bear for a hero.
+#[test]
+#[ignore = "pv3 RED: the Turrets of Tinker pass a Spirit Bear by (live they fire at it)"]
+fn turrets_fire_at_a_spirit_bear() {
+    let (mut s, [tinker, druid]) = TestServer::arena([
+        Seat::rad(HeroId::TINKER)
+            .level(18)
+            .learn(Ab::DEPLOY_TURRETS, 4),
+        Seat::dire(HeroId::LONE_DRUID).level(7).offset(1200, 2200),
+    ])
+    .passive()
+    .build();
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(700)).hold();
+    s.advance(200.ms());
+    s.hero(tinker)
+        .cast_on(Ab::DEPLOY_TURRETS, arena_east(250))
+        .until_cast();
+    s.advance(700.ms());
+    let mark = s.checkpoint();
+    s.advance(4.s());
+    s.observe_damage_since(mark, bear).total().assert_gt(0);
+}

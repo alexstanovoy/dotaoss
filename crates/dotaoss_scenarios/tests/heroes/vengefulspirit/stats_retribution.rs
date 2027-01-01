@@ -736,3 +736,27 @@ fn retribution_goes_over_to_the_images_of_the_killer() {
         .has_effect(Ef::RETRIBUTION_TRACKER)
         .assert_true();
 }
+
+/// Her aura reaches the Spirit Bear of an ally.
+#[test]
+#[ignore = "pv3 RED: Vengeance Aura passes an allied Spirit Bear by (live the bear wears it)"]
+fn vengeance_aura_reaches_an_allied_spirit_bear() {
+    let (mut s, [_venge, druid, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::VENGEFUL_SPIRIT)
+            .level(10)
+            .learn(Ab::VENGEANCE_AURA, 4),
+        Seat::rad(HeroId::LONE_DRUID).level(7).offset(300, 300),
+        Seat::dire(HeroId::AXE).east(2500),
+    ])
+    .passive()
+    .build();
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(300)).hold();
+    s.advance(1.s());
+    // Control: the druid beside it wears it.
+    s.observe(druid)
+        .has_effect(Ef::VENGEANCE_AURA)
+        .assert_true();
+    s.observe(bear).has_effect(Ef::VENGEANCE_AURA).assert_true();
+}

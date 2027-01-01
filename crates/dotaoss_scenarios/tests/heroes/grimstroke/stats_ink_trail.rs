@@ -378,3 +378,29 @@ fn ink_trail_is_laid_on_a_spirit_bear() {
         .has_effect(Ef::INK_TRAIL_DEBUFF)
         .assert_true();
 }
+
+/// Patch 7.41 on Ink Trail: "Now also applied when an enemy hero is affected by any of Grimstroke's
+/// abilities". Live lays it only with damage, so a mere Soulbind leaves none.
+#[test]
+#[ignore = "pv3 RED: Soulbind leaves no Ink Trail on the heroes it binds (patch 7.41 asks for it; live errs too)"]
+fn soulbind_lays_ink_trail_on_both_it_binds() {
+    let (mut s, [grimstroke, near, far]) = TestServer::arena([
+        Seat::rad(HeroId::GRIMSTROKE)
+            .level(18)
+            .learn(Ab::SOULBIND, 3),
+        Seat::dire(HeroId::LION).east(350).item(ItemId::HEART),
+        Seat::dire(HeroId::LION).east(500).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(grimstroke)
+        .cast_on(Ab::SOULBIND, near)
+        .until_effect(far, Ef::SOULBIND);
+    s.advance(66.ms());
+    s.observe(near)
+        .has_effect(Ef::INK_TRAIL_DEBUFF)
+        .assert_true();
+    s.observe(far)
+        .has_effect(Ef::INK_TRAIL_DEBUFF)
+        .assert_true();
+}

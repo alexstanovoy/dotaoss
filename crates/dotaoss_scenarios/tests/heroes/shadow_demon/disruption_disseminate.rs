@@ -489,3 +489,29 @@ fn disruption_of_an_enemy_is_shortened_by_status_resistance() {
     s.advance(500.ms());
     s.observe(foe).invulnerable.assert_false();
 }
+
+/// Dota: an image out of a Disruption makes for the hero it copies, however far he has gone.
+#[test]
+#[ignore = "pv3 RED: an image out of a Disruption stands where it came out (live it goes after the hero it copies)"]
+fn disruption_images_go_after_the_hero_they_copy() {
+    let (mut s, [demon, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_DEMON)
+            .level(10)
+            .learn(Ab::DISRUPTION, 4),
+        Seat::dire(HeroId::AXE)
+            .east(400)
+            .level(10)
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.hero(demon).cast_on(Ab::DISRUPTION, foe).until_cast();
+    s.advance(3.s());
+    let image = s.illusion(demon, 0);
+    s.hero(foe).at(arena_offset(400, 600)).hold();
+    s.advance(4.s());
+    s.observe(image).pos.assert_within(
+        arena_offset(400, 600),
+        Interval::data("beside the hero it copies", fx(0)..=fx(300)),
+    );
+}

@@ -3,9 +3,13 @@
 //! Silence non-cancel, Root castability, BKB dormant stun, Strong vs Basic dispel,
 //! status resist, L25R +1.0s talent, and dynamic Kaya drop mid-windup.
 
-use dotaoss_proto::{AbilityId as Ab, ControlKind, DamageKind, EffectId as Ef, HeroId, ItemId};
+use dotaoss_proto::{
+    AbilityId as Ab, ControlKind, DamageKind, EffectId as Ef, EventKind, HeroId, Inflictor, ItemId,
+};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east,
+};
 
 use super::{axe_l1_bkb_magic, axe_l1_magic, cw_passive_vs_axe, fx};
 
@@ -397,4 +401,40 @@ fn hoof_stomp_against_ready_aeon_disk() {
     s.advance(650.ms());
     s.observe(foe).has_effect(Ef::AEON_DISK_BUFF).assert_true();
     s.observe(foe).stunned.assert_false();
+}
+
+/// How often `viewer` was told since `start` that `ability` landed somewhere.
+fn landings(
+    s: &TestServer,
+    viewer: SeatHandle,
+    start: dotaoss_testkit::Checkpoint,
+    ability: Ab,
+) -> usize {
+    s.events_for(viewer)
+        .since(start)
+        .raw()
+        .iter()
+        .filter(|told| {
+            matches!(told.kind, EventKind::Landed { inflictor, .. }
+                if inflictor == Inflictor::Ability(ability))
+        })
+        .count()
+}
+
+/// A stomp that strikes nobody still shakes the ground.
+#[test]
+#[ignore = "pv3 RED: no client is told where a Hoof Stomp lands"]
+fn hoof_stomp_tells_where_it_lands() {
+    let (mut s, [centaur, _]) = TestServer::arena([
+        Seat::rad(HeroId::CENTAUR)
+            .level(10)
+            .learn(Ab::HOOF_STOMP, 4),
+        Seat::dire(HeroId::AXE).east(1500),
+    ])
+    .passive()
+    .build();
+    let start = s.checkpoint();
+    s.hero(centaur).cast(Ab::HOOF_STOMP);
+    s.advance(1500.ms());
+    assert_eq!(landings(&s, centaur, start, Ab::HOOF_STOMP), 1);
 }

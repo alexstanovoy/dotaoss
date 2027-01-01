@@ -498,3 +498,33 @@ fn blur_ends_when_the_body_of_an_enemy_hero_comes_within_600_units() {
         .has_effect(Ef::BLUR_ACTIVE)
         .assert_false();
 }
+
+fn bear_at(s: &mut TestServer, druid: SeatHandle, east: i32) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(east)).hold();
+    bear
+}
+
+/// Live: a Spirit Bear 400 away ends Blur; a golem or a Manta image does not.
+#[test]
+#[ignore = "pv3 RED: a Spirit Bear's nearness ends Blur (dotaoss passes it by)"]
+fn blur_ends_as_a_spirit_bear_comes_near() {
+    let (mut s, [assassin, druid]) = TestServer::arena([
+        Seat::rad(HeroId::PHANTOM_ASSASSIN).level(20),
+        Seat::dire(HeroId::LONE_DRUID).east(1400).level(10),
+    ])
+    .passive()
+    .build();
+    let bear = bear_at(&mut s, druid, 1400);
+    s.hero(assassin).cast(Ab::BLUR).until_cast();
+    s.advance(1000.ms());
+    s.observe(assassin)
+        .has_effect(Ef::BLUR_ACTIVE)
+        .assert_true();
+    s.unit(bear).at(arena_east(400)).hold();
+    s.advance(1500.ms());
+    s.observe(assassin)
+        .has_effect(Ef::BLUR_ACTIVE)
+        .assert_false();
+}

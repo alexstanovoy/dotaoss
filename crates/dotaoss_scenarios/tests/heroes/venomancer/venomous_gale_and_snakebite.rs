@@ -549,3 +549,33 @@ fn venomous_gale_shard_wards_stand_on_both_sides_of_its_path() {
     Interval::data("50 * sin 80 degrees above the path", 44..=55)
         .assert_contains(above, "the upper ward");
 }
+
+/// The Shard's Gale leaves its two wards at creep-heroes too.
+#[test]
+#[ignore = "pv3 RED: the Shard's Venomous Gale leaves no wards at a Warlock Golem (live two)"]
+fn venomous_gale_shard_raises_wards_at_a_warlock_golem() {
+    let (mut s, [venomancer, warlock]) = TestServer::arena([
+        Seat::rad(HeroId::VENOMANCER)
+            .level(18)
+            .skills(&[(Ab::VENOMOUS_GALE, 4), (Ab::PLAGUE_WARD, 4)])
+            .shard(),
+        Seat::dire(HeroId::WARLOCK)
+            .level(20)
+            .east(1500)
+            .learn(Ab::CHAOTIC_OFFERING, 3),
+    ])
+    .passive()
+    .build();
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(900))
+        .until_cast();
+    s.advance(1.s());
+    let golem = s.summoned(warlock, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
+    s.unit(golem).at(arena_east(400)).hold();
+    s.advance(200.ms());
+    s.hero(venomancer)
+        .cast_on(Ab::VENOMOUS_GALE, arena_east(700))
+        .until_cast();
+    s.advance(800.ms());
+    assert_eq!(summons(&s, venomancer, Ab::PLAGUE_WARD).len(), 2);
+}

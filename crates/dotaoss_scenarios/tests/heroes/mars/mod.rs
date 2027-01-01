@@ -1953,3 +1953,33 @@ fn arena_of_blood_scepter_buff_outlasts_a_basic_dispel() {
         .has_effect(Ef::MARS_ARENA_KILL_BUFF)
         .assert_true();
 }
+
+fn golem_at(s: &mut TestServer, warlock: SeatHandle, east: i32) -> UnitHandle {
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(900))
+        .until_cast();
+    s.advance(1500.ms());
+    let golem = s.summoned(warlock, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
+    s.unit(golem).at(arena_east(east)).hold();
+    golem
+}
+
+fn warlock() -> Seat {
+    Seat::dire(HeroId::WARLOCK)
+        .east(1500)
+        .level(20)
+        .learn(Ab::CHAOTIC_OFFERING, 3)
+}
+
+/// Live: one stack for Axe and Lina, two with a golem beside them, none for two images.
+#[test]
+#[ignore = "pv3 RED: Dauntless counts a creep-hero (live a golem; dotaoss leaves it out)"]
+fn dauntless_counts_a_golem_as_an_enemy_hero() {
+    let (mut s, [mars, warlock]) = TestServer::arena([Seat::rad(HeroId::MARS).level(5), warlock()])
+        .passive()
+        .build();
+    let _golem = golem_at(&mut s, warlock, 300);
+    s.hero(warlock).at(arena_east(500)).hold();
+    s.advance(700.ms());
+    s.observe(mars).has_effect(Ef::MARS_DAUNTLESS).assert_true();
+}

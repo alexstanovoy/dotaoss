@@ -235,3 +235,63 @@ fn bex_tendril_is_uncontrollable() {
         "Tendril is uncontrollable in live 7029 (ctrl=false)"
     );
 }
+
+/// How many missiles of `ability` `viewer` sees.
+fn missiles(s: &TestServer, viewer: SeatHandle, ability: Ab) -> usize {
+    s.view_of(viewer)
+        .projectiles
+        .iter()
+        .filter(|shot| shot.inflictor == Some(Inflictor::Ability(ability)))
+        .count()
+}
+
+#[test]
+#[ignore = "pv3 RED: no client is shown what Bex throws or the waves of his Shriek"]
+fn the_horrors_and_the_shriek_of_bex_are_shown_in_flight() {
+    let (mut s, [bex, foe]) = TestServer::arena([
+        Seat::rad(HeroId::BEX)
+            .level(18)
+            .skills(&[(Ab::BEX_COSMIC_HORRORS, 4), (Ab::BEX_SHRIEK, 4)]),
+        Seat::dire(HeroId::AXE).east(700).item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.hero(bex)
+        .cast_on(Ab::BEX_COSMIC_HORRORS, arena_east(700))
+        .until_cast();
+    s.advance(100.ms());
+    for viewer in [bex, foe] {
+        assert_eq!(missiles(&s, viewer, Ab::BEX_COSMIC_HORRORS), 1);
+    }
+    s.hero(bex)
+        .cast_on(Ab::BEX_SHRIEK, arena_east(700))
+        .until_cast();
+    s.advance(200.ms());
+    assert!(missiles(&s, foe, Ab::BEX_SHRIEK) > 0);
+}
+
+#[test]
+#[ignore = "pv3 RED: no client is shown the missile a Mad hero throws at his ally"]
+fn the_blow_of_a_mad_hero_is_shown_in_flight() {
+    let (mut s, [bex, sven, _]) = TestServer::arena([
+        Seat::rad(HeroId::BEX).level(20).item("item_moon_shard"),
+        Seat::dire(HeroId::SVEN).east(220).items(["item_heart"; 2]),
+        Seat::dire(HeroId::LINA)
+            .offset(220, 450)
+            .items(["item_heart"; 2]),
+    ])
+    .passive()
+    .build();
+    for _ in 0..10 {
+        s.hero(bex).attack(sven).until_hit_on(sven);
+        s.hero(bex).stop();
+    }
+    s.observe(sven)
+        .has_effect(Ef::BEX_MADNESS_DEBUFF)
+        .assert_true();
+    let shown = (0..30).any(|_| {
+        s.advance(33.ms());
+        missiles(&s, bex, Ab::BEX_MADNESS) > 0
+    });
+    assert!(shown);
+}

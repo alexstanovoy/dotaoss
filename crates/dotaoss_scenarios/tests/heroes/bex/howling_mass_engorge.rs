@@ -4,7 +4,9 @@ use dotaoss_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot, Team,
 };
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, offset,
+};
 
 use super::{bex_passive_vs_axe, fx, use_bkb};
 use dotaoss_scenarios::helpers::fountain;
@@ -732,5 +734,36 @@ fn howling_mass_rolls_straight_on_while_bex_channels_a_teleport() {
             "the 418 units it rolls by then",
             Fixed::ZERO..=Fixed::from_int(120),
         ),
+    );
+}
+
+/// Bex as the Howling Mass, done changing, with nothing in her way.
+fn rolling_bex() -> (TestServer, SeatHandle) {
+    let (mut s, [bex]) = TestServer::arena([Seat::rad(HeroId::BEX)
+        .level(20)
+        .learn(Ab::BEX_HOWLING_MASS, 3)
+        .facing(arena_east(2000))])
+    .passive()
+    .build();
+    s.hero(bex).refresh_hero(true, true);
+    s.advance(200.ms());
+    s.hero(bex).cast(Ab::BEX_HOWLING_MASS).until_cast();
+    s.wait_for_effect_end(bex, Ef::BEX_HOWLING_MASS_TRANSFORM, 1.5.s());
+    (s, bex)
+}
+
+/// Dota: stopped at 531 on its way, it is at 560, 544, 505, 553 after two seconds and more.
+#[test]
+#[ignore = "pv3 RED: the Howling Mass rolls 500 on from where a Stop catches it (live it sways about the spot, 13 to 48 away)"]
+fn howling_mass_rests_where_a_stop_catches_it() {
+    let (mut s, bex) = rolling_bex();
+    s.hero(bex).move_to(arena_east(1600));
+    s.advance(1.3.s());
+    let caught = s.view(bex).pos;
+    s.hero(bex).stop();
+    s.advance(5.s());
+    s.observe(bex).pos.assert_within(
+        caught,
+        Interval::data("where the Stop caught it", fx(0)..=fx(60)),
     );
 }

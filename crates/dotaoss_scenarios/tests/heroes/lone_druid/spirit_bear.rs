@@ -8,6 +8,7 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::{arena_passive, dire, rad};
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+    arena_offset,
 };
 
 use super::{fx, ld_passive_vs_pudge, summon_bear_bound};
@@ -806,4 +807,77 @@ fn spirit_bear_backlash_reaches_a_druid_in_a_cyclone() {
         "1500 less a fifth, and a moment of regeneration",
         1200..=1206,
     ));
+}
+
+fn bear_at(s: &mut TestServer, druid: SeatHandle, east: i32) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(east)).hold();
+    bear
+}
+
+/// Live: a Spirit Bear that walks is armed at 1095 from its druid, disarmed at 1105 and armed again on
+/// its way back. Set down there by a cheat it keeps the state it had, so a test has to walk it.
+#[test]
+#[ignore = "pv3 RED: a Spirit Bear more than 1100 from its druid is disarmed (dotaoss lets it strike)"]
+fn a_spirit_bear_that_walks_beyond_its_leash_is_disarmed() {
+    let (mut s, [druid, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LONE_DRUID).level(10),
+        Seat::dire(HeroId::AXE).east(1400).level(20),
+    ])
+    .passive()
+    .build();
+    let bear = bear_at(&mut s, druid, 900);
+    s.unit(bear).move_to(arena_east(1080));
+    s.advance(1.s());
+    s.observe(bear).disarmed.assert_false();
+    let mark = s.checkpoint();
+    s.unit(bear).attack(axe);
+    s.advance(3.s());
+    s.observe(bear).disarmed.assert_true();
+    s.observe_damage_since(mark, axe).by_attack().assert_eq(0);
+    s.unit(bear).move_to(arena_east(1000));
+    s.advance(1500.ms());
+    s.observe(bear).disarmed.assert_false();
+}
+
+/// Live: with an Aghanim's Scepter of its own it is armed at 1300 and disarmed at 1400.
+#[test]
+#[ignore = "pv3 RED: its own Scepter lets a Spirit Bear strike 1300 from its druid (dotaoss has no leash)"]
+fn a_scepter_lengthens_the_leash_of_a_spirit_bear_to_1300() {
+    let (mut s, [druid]) = TestServer::arena([Seat::rad(HeroId::LONE_DRUID)
+        .level(10)
+        .item("item_ultimate_scepter")])
+    .passive()
+    .build();
+    let bear = bear_at(&mut s, druid, 100);
+    s.hero(druid).put_item("item_ultimate_scepter", bear);
+    s.advance(200.ms());
+    s.unit(bear).at(arena_east(1100)).move_to(arena_east(1280));
+    s.advance(1.s());
+    s.observe(bear).disarmed.assert_false();
+    s.unit(bear).move_to(arena_east(1340));
+    s.advance(1.s());
+    s.observe(bear).disarmed.assert_true();
+}
+
+/// The leash is between the two, whoever of them walks.
+#[test]
+#[ignore = "pv3 RED: a druid who walks more than 1100 from his Spirit Bear disarms it"]
+fn a_druid_who_walks_off_disarms_his_spirit_bear() {
+    let (mut s, [druid, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LONE_DRUID).level(10),
+        Seat::dire(HeroId::AXE).east(1120).level(20),
+    ])
+    .passive()
+    .build();
+    let bear = bear_at(&mut s, druid, 1000);
+    s.unit(bear).attack(axe).until_hit_on(axe);
+    s.hero(druid).move_to(arena_offset(0, -900));
+    s.advance(3.s());
+    // Control: he did walk.
+    s.observe(druid)
+        .pos
+        .assert_outside(arena_east(0), dotaoss_proto::Fixed::from_int(600));
+    s.observe(bear).disarmed.assert_true();
 }

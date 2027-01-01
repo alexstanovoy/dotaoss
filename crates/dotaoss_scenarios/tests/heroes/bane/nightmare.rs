@@ -498,3 +498,26 @@ fn nightmare_turns_its_victim_to_the_walk_over_eight_ticks() {
         "4 ticks into the half turn 60 to 120 degrees are left of it, got {left}"
     );
 }
+
+/// Dota: an attacker under Black King Bar takes the Nightmare over as well. It does nothing to him
+/// until the immunity ends, and then he sleeps for what is left of it.
+#[test]
+#[ignore = "pv3 RED: Nightmare does not pass to an attacker under Black King Bar (live he wears it and sleeps once the immunity ends)"]
+fn nightmare_passes_to_an_attacker_under_black_king_bar() {
+    let (mut s, [bane, foe, ally]) = TestServer::arena([
+        Seat::rad(HeroId::BANE).level(7).learn(Ab::NIGHTMARE, 4),
+        Seat::dire(HeroId::PUDGE).east(400),
+        Seat::rad(HeroId::SVEN)
+            .east(540)
+            .item("item_black_king_bar"),
+    ])
+    .passive()
+    .build();
+    s.hero(bane).cast_on(Ab::NIGHTMARE, foe).until_cast();
+    s.wait_effect_end(foe, Ef::BANE_NIGHTMARE_INVULN);
+    s.hero(ally).use_item("item_black_king_bar").until_cast();
+    s.hero(ally).attack(foe);
+    s.advance(600.ms());
+    s.observe(foe).has_effect(Ef::BANE_NIGHTMARE).assert_false();
+    s.observe(ally).has_effect(Ef::BANE_NIGHTMARE).assert_true();
+}

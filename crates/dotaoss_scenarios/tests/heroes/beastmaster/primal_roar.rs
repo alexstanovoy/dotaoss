@@ -512,3 +512,31 @@ fn primal_roar_does_not_hasten_a_razorback_across_the_map() {
         .has_effect(Ef::PRIMAL_ROAR_SPEED)
         .assert_false();
 }
+
+/// Tooltip: the roar "shoves open a path to its target" and damages "all units in the path". Live
+/// Dota strikes up to half a cast's length behind Beastmaster as well: a bug, and not ours to have.
+#[test]
+#[ignore = "pv3 RED: Primal Roar strikes an enemy 200 behind Beastmaster, who is not on the path to its target"]
+fn primal_roar_leaves_an_enemy_behind_beastmaster_alone() {
+    let (mut s, [beastmaster, foe, beside, behind]) = TestServer::arena([
+        Seat::rad(HeroId::BEASTMASTER)
+            .level(15)
+            .learn(Ab::PRIMAL_ROAR, 2),
+        Seat::dire(HeroId::AXE).east(500).item("item_heart"),
+        Seat::dire(HeroId::PUDGE)
+            .offset(250, 100)
+            .item("item_heart"),
+        Seat::dire(HeroId::SVEN).east(-200).item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.hero(beastmaster)
+        .cast_on(Ab::PRIMAL_ROAR, foe)
+        .until_cast();
+    s.observe(beside)
+        .has_effect(Ef::PRIMAL_ROAR_SLOW)
+        .assert_true();
+    s.observe(behind)
+        .has_effect(Ef::PRIMAL_ROAR_SLOW)
+        .assert_false();
+}

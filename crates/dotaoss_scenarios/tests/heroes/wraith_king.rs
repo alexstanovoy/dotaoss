@@ -1525,3 +1525,36 @@ fn bone_guard_gains_two_charges_from_a_spirit_bear() {
     s.advance(4.s());
     s.observe_damage(prey).assert_gt(0);
 }
+
+/// With a Shard skeletons rise beside creep-heroes as beside heroes.
+#[test]
+#[ignore = "pv3 RED: Reincarnation raises no skeletons beside a Warlock Golem (live four)"]
+fn reincarnation_raises_skeletons_beside_a_warlock_golem() {
+    let (mut s, [wraith_king, warlock]) = TestServer::arena([
+        Seat::rad(HeroId::WRAITH_KING)
+            .level(18)
+            .skills(&[(Ab::REINCARNATION, 3), (Ab::BONE_GUARD, 4)])
+            .shard(),
+        Seat::dire(HeroId::WARLOCK)
+            .level(20)
+            .east(1500)
+            .learn(Ab::CHAOTIC_OFFERING, 3),
+    ])
+    .passive()
+    .build();
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(900))
+        .until_cast();
+    s.advance(1.s());
+    let golem = s.summoned(warlock, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
+    s.unit(golem).at(arena_east(250)).hold();
+    s.advance(200.ms());
+    s.unit(golem).hit(wraith_king, 30_000, Dk::Pure);
+    s.advance(1500.ms());
+    let skeletons = s.find_units(wraith_king, |unit| {
+        unit.hp > 0
+            && unit.template.and_then(|template| template.key())
+                == Some("npc_dota_wraith_king_skeleton_warrior")
+    });
+    assert_eq!(skeletons.len(), 4);
+}

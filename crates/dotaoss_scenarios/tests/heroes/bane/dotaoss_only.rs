@@ -1,7 +1,7 @@
 //! What the client is told about Bane: his bar while a Nightmare holds and what Enfeeble leaves of a reach.
 
 use dotaoss_core::effect_def;
-use dotaoss_proto::{AbilityId as Ab, HeroId};
+use dotaoss_proto::{AbilityId as Ab, ActionPhase, HeroId};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
@@ -75,4 +75,30 @@ fn scepter_fiends_grip_illusions_tell_their_own_modifier_name() {
             "modifier_bane_fiends_grip_cast_illusion",
         ]
     );
+}
+
+/// Dota: the images a scepter raises beside Bane channel the Grip themselves.
+#[test]
+#[ignore = "pv3 RED: the images of a scepter's Fiend's Grip stand idle (live they channel)"]
+fn the_images_of_a_fiends_grip_channel_it() {
+    let (mut s, [bane, foe]) = TestServer::arena([
+        Seat::rad(HeroId::BANE)
+            .level(18)
+            .learn(Ab::FIENDS_GRIP, 3)
+            .scepter(),
+        Seat::dire(HeroId::AXE).east(500).items(["item_heart"; 2]),
+    ])
+    .passive()
+    .build();
+    s.hero(bane).cast_on(Ab::FIENDS_GRIP, foe).until_cast();
+    s.advance(700.ms());
+    let images = s.find_units(bane, |unit| unit.is_illusion && unit.hp > 0);
+    assert!(!images.is_empty(), "control: the scepter raises images");
+    for image in images {
+        let action = s.unit_view(image).action;
+        assert!(
+            action.is_some_and(|it| it.phase == ActionPhase::Channel),
+            "{action:?}"
+        );
+    }
 }

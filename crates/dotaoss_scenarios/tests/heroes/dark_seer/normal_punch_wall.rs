@@ -772,3 +772,28 @@ fn normal_punch_replica_strikes_with_the_damage_share_of_the_wall() {
             ));
     }
 }
+
+/// Dota: the wall copies a Spirit Bear as it copies a hero.
+#[test]
+#[ignore = "pv3 RED: Wall of Replica raises no replica of a Spirit Bear (live it does, as Reflection, Disruption and Dark Portrait do)"]
+fn wall_of_replica_raises_a_replica_of_a_spirit_bear() {
+    let (mut s, [seer, druid]) = TestServer::arena([
+        Seat::rad(HeroId::DARK_SEER)
+            .level(18)
+            .learn(Ab::WALL_OF_REPLICA, 3),
+        Seat::dire(HeroId::LONE_DRUID).east(1200).level(10),
+    ])
+    .passive()
+    .build();
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(300)).hold();
+    s.hero(seer)
+        .cast_on(Ab::WALL_OF_REPLICA, arena_east(300))
+        .until_cast();
+    s.advance(300.ms());
+    let replicas = s.find_units(seer, |unit| {
+        unit.is_illusion && unit.team == Team::Radiant && unit.hp > 0
+    });
+    assert_eq!(replicas.len(), 1, "replicas on Dark Seer's side");
+}

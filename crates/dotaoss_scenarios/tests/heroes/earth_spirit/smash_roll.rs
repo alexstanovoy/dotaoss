@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+    arena_offset,
 };
 
 use super::{DIRE_FOUNTAIN, fx};
@@ -908,4 +909,45 @@ fn boulder_smash_at_the_ground_leaves_an_ancient_alone() {
         .allow_rejected();
     s.advance(1.5.s());
     s.observe_damage(dragon).assert_eq(0);
+}
+
+fn stone_before_an_enemy() -> (TestServer, SeatHandle, SeatHandle, UnitHandle) {
+    let (mut s, [spirit, foe]) = TestServer::arena([
+        Seat::rad(HeroId::EARTH_SPIRIT)
+            .level(18)
+            .learn(Ab::BOULDER_SMASH, 4),
+        Seat::dire(HeroId::AXE).offset(700, 300).level(10),
+    ])
+    .passive()
+    .build();
+    s.hero(spirit)
+        .cast_on(Ab::STONE_CALLER, arena_east(100))
+        .until_cast();
+    s.advance(200.ms());
+    let stone = s.summoned(spirit, Ab::STONE_CALLER, "npc_dota_earth_spirit_stone", 0);
+    (s, spirit, foe, stone)
+}
+
+/// A Stone Remnant is a thing of the world: an enemy with sight of the ground sees it stand there.
+#[test]
+#[ignore = "pv3 RED: an enemy is never told of a Stone Remnant in his plain sight"]
+fn stone_remnant_is_seen_by_an_enemy_beside_it() {
+    let (s, _spirit, foe, stone) = stone_before_an_enemy();
+    s.observe_visible(foe, stone).assert_true();
+}
+
+/// ... and sees it fly when Earth Spirit kicks it.
+#[test]
+#[ignore = "pv3 RED: an enemy is never told of a kicked Stone Remnant that flies past him"]
+fn kicked_stone_remnant_is_seen_by_an_enemy_it_flies_past() {
+    let (mut s, spirit, foe, stone) = stone_before_an_enemy();
+    s.hero(spirit)
+        .cast_on(Ab::BOULDER_SMASH, arena_east(900))
+        .until_cast();
+    s.advance(400.ms());
+    // Control: it is on its way.
+    s.observe(stone)
+        .pos
+        .assert_outside(arena_east(100), Fixed::from_int(250));
+    s.observe_visible(foe, stone).assert_true();
 }

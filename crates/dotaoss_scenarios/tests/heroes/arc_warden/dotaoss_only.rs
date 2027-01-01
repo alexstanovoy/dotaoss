@@ -6,7 +6,7 @@
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, Inflictor, RuneKind};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Seat, TestServer};
+use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, arena_east};
 
 #[test]
 fn runic_infusion_counts_its_power_runes() {
@@ -122,4 +122,48 @@ fn magnetic_field_lays_both_attack_speed_and_evasion_modifiers() {
             "modifier_arc_warden_magnetic_field_evasion",
         ]
     );
+}
+
+/// How many missiles of `ability` `viewer` sees.
+fn missiles(s: &TestServer, viewer: SeatHandle, ability: Ab) -> usize {
+    s.view_of(viewer)
+        .projectiles
+        .iter()
+        .filter(|shot| shot.inflictor == Some(Inflictor::Ability(ability)))
+        .count()
+}
+
+/// How many zones of `inflictor` `viewer` sees.
+fn zones(s: &TestServer, viewer: SeatHandle, inflictor: Inflictor) -> usize {
+    s.view_of(viewer)
+        .ground_zones
+        .iter()
+        .filter(|zone| zone.inflictor == inflictor)
+        .count()
+}
+
+#[test]
+#[ignore = "pv3 RED: a Spark Wraith still shows at its spot after it has left for its victim"]
+fn a_spark_wraith_is_gone_from_its_spot_once_it_leaves() {
+    let (mut s, [arc, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ARC_WARDEN)
+            .level(10)
+            .learn(Ab::SPARK_WRAITH, 4),
+        Seat::dire(HeroId::AXE).east(2200).items(["item_heart"; 2]),
+    ])
+    .passive()
+    .build();
+    s.hero(arc)
+        .cast_on(Ab::SPARK_WRAITH, arena_east(700))
+        .until_cast();
+    s.advance(2500.ms());
+    let wraith = Inflictor::Ability(Ab::SPARK_WRAITH);
+    assert_eq!(zones(&s, arc, wraith), 1, "it lies in wait");
+    s.hero(foe).at(arena_east(900));
+    let left = (0..30).any(|_| {
+        s.advance(33.ms());
+        missiles(&s, arc, Ab::SPARK_WRAITH) > 0
+    });
+    assert!(left, "it flies at him");
+    assert_eq!(zones(&s, arc, wraith), 0, "it is no longer where it lay");
 }

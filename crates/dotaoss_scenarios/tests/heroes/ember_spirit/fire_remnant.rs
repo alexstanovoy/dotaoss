@@ -523,3 +523,23 @@ fn activate_fire_remnant_flies_a_middling_way_at_its_own_speed() {
         Interval::data("the remnant", Fixed::ZERO..=Fixed::from_int(50)),
     );
 }
+
+/// The Fire Remnant likewise.
+#[test]
+#[ignore = "pv3 RED: an enemy is never told of a Fire Remnant in his plain sight"]
+fn fire_remnant_is_seen_by_an_enemy_beside_it() {
+    let (mut s, [ember, foe]) = TestServer::arena([
+        Seat::rad(HeroId::EMBER_SPIRIT)
+            .level(18)
+            .learn(Ab::FIRE_REMNANT, 3),
+        Seat::dire(HeroId::AXE).offset(700, 300).level(10),
+    ])
+    .passive()
+    .build();
+    s.hero(ember)
+        .cast_on(Ab::FIRE_REMNANT, arena_east(300))
+        .until_cast();
+    s.advance(1.s());
+    let remnant = s.summoned(ember, Ab::FIRE_REMNANT, "npc_dota_ember_spirit_remnant", 0);
+    s.observe_visible(foe, remnant).assert_true();
+}

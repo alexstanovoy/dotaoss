@@ -1922,3 +1922,37 @@ fn radiance_holds_an_established_thread_of_fate() {
         .has_effect(Ef::THREADS_OF_FATE_ESTABLISHED)
         .assert_true();
 }
+
+/// A beetle on his back does not hold a hero up. The Thread of Fate it ties does, for 0.4 s.
+#[test]
+#[ignore = "pv3 RED: a beetle of the Swarm holds its host up (live it has no collision)"]
+fn a_swarm_beetle_does_not_hold_its_host_up() {
+    let walked = |swarmed: bool| {
+        let (mut s, [weaver, foe]) = TestServer::arena([
+            Seat::rad(HeroId::WEAVER).level(7).learn(Ab::THE_SWARM, 4),
+            Seat::dire(HeroId::PUDGE)
+                .level(15)
+                .east(400)
+                .facing(arena_east(900))
+                .items([ItemId::HEART; 2]),
+        ])
+        .passive()
+        .build();
+        if swarmed {
+            s.hero(weaver)
+                .cast_on(Ab::THE_SWARM, arena_east(400))
+                .until_effect(foe, Ef::WEAVER_SWARM_DEBUFF);
+        }
+        s.advance(1.s());
+        let from = s.view(foe).pos;
+        s.hero(foe).move_to(arena_east(2400));
+        s.advance(3.s());
+        (s.view(foe).pos.x - from.x).to_int()
+    };
+    let alone = walked(false);
+    Interval::data(
+        "the way he makes alone, less 0.4 s at the slowest pace",
+        alone - 85..=alone - 55,
+    )
+    .assert_contains(walked(true), "the way with a beetle");
+}

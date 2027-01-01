@@ -2,6 +2,7 @@
 //! `observe()` does not see them, so every value below was read off live Dota 7029
 //! (`GetEffectiveCastRange`, `GetStackCount`).
 
+use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::*;
 
 #[test]
@@ -37,4 +38,33 @@ fn jingu_mastery_buff_counts_its_four_attacks() {
     );
     s.wait_for_effect(mk, Ef::JINGU_MASTERY_BUFF, 10.s());
     assert_eq!(s.view(mk).effect_stacks(Ef::JINGU_MASTERY_BUFF), Some(4));
+}
+
+/// Live: 14 Monkey Kings stand in the ring, 10 of them in an enemy's sight.
+#[test]
+#[ignore = "pv3 RED: the soldiers of Wukong's Command are bodies both sides see (dotaoss tells of none)"]
+fn wukongs_command_soldiers_are_told_to_both_sides() {
+    let king_template = dotaoss_proto::UnitTemplateId::of_key("npc_dota_hero_monkey_king");
+    let (mut s, [king, foe]) = TestServer::arena([
+        Seat::rad(Hero::MONKEY_KING)
+            .level(18)
+            .learn(Ab::WUKONGS_COMMAND, 3),
+        Seat::dire(Hero::PUDGE).east(500).level(18),
+    ])
+    .passive()
+    .build();
+    s.hero(king)
+        .cast_on(Ab::WUKONGS_COMMAND, arena_east(200))
+        .until_cast();
+    s.advance(3.s());
+    for viewer in [king, foe] {
+        let told = s
+            .view_of(viewer)
+            .as_view()
+            .units
+            .iter()
+            .filter(|unit| unit.team == Team::Radiant && unit.template == king_template)
+            .count();
+        assert!(told > 10, "the king and his soldiers, got {told}");
+    }
 }

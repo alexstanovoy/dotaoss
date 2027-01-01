@@ -745,3 +745,42 @@ fn skewer_with_the_shard_over_a_walkable_slope_hits_no_cliff() {
         .by_ability(Ab::SKEWER)
         .assert_eq(0);
 }
+
+fn golem_at(s: &mut TestServer, warlock: SeatHandle, east: i32) -> UnitHandle {
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(900))
+        .until_cast();
+    s.advance(1500.ms());
+    let golem = s.summoned(warlock, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
+    s.unit(golem).at(arena_east(east)).hold();
+    golem
+}
+
+fn warlock() -> Seat {
+    Seat::dire(HeroId::WARLOCK)
+        .east(1500)
+        .level(20)
+        .learn(Ab::CHAOTIC_OFFERING, 3)
+}
+
+/// Live: the golem is carried 700 units and takes 310.
+#[test]
+#[ignore = "pv3 RED: Skewer carries a creep-hero (live a golem dragged 700; dotaoss passes it by)"]
+fn skewer_drags_and_hurts_a_golem() {
+    let (mut s, [magnus, warlock]) = TestServer::arena([
+        Seat::rad(HeroId::MAGNATAUR).level(18).learn(Ab::SKEWER, 4),
+        warlock(),
+    ])
+    .passive()
+    .build();
+    let golem = golem_at(&mut s, warlock, 200);
+    s.advance(1500.ms());
+    let mark = s.checkpoint();
+    s.hero(magnus)
+        .cast_on(Ab::SKEWER, arena_east(700))
+        .until_cast();
+    s.advance(1500.ms());
+    s.observe_damage_since(mark, golem)
+        .by_ability(Ab::SKEWER)
+        .assert_gt(0);
+}

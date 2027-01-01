@@ -3,7 +3,7 @@
 use dotaoss_core::Talent;
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, ItemId, StatusFlags, Team};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, arena_offset, east};
 
 use super::{dp_passive_vs, dp_vs};
 
@@ -531,4 +531,29 @@ fn death_prophet_manta_illusion_witchcraft_spirit_damage() {
             "L20 DP Manta illusion Witchcraft spirit vs 3 armor (live 7029: 37)",
             35..=39,
         ));
+}
+
+/// Dota: an attack on a tower brings out a ghost as well, and "spirits do 50% damage to
+/// buildings".
+#[test]
+#[ignore = "pv3 RED: Witchcraft sends out no ghost for an attack on a tower (live each attack of a level 6 Death Prophet brings one, for 4)"]
+fn witchcraft_answers_an_attack_on_a_tower() {
+    let (mut s, [prophet, _]) = TestServer::arena([
+        Seat::rad(HeroId::DEATH_PROPHET).level(6).item("item_heart"),
+        Seat::dire(HeroId::AXE).east(5000),
+    ])
+    .passive()
+    .build();
+    let tower = s.tower(prophet, Team::Dire, 1, 1);
+    let at = s.unit_view(tower).pos;
+    s.hero(prophet).at(east(at, -350)).stop();
+    let start = s.checkpoint();
+    s.hero(prophet).attack(tower);
+    s.advance(4.s());
+    s.observe_damage_since(start, tower)
+        .by_attack()
+        .assert_gt(0);
+    s.observe_damage_since(start, tower)
+        .by_ability(Ab::WITCHCRAFT)
+        .assert_in(Interval::data("one to three ghosts for 4", 4..=12));
 }

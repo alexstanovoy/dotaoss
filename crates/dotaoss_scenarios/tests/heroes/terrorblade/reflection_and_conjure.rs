@@ -443,3 +443,34 @@ fn reflection_passes_by_an_invisible_hero() {
         .has_effect(Ef::REFLECTION_SLOW)
         .assert_false();
 }
+
+/// Reflection copies heroes, and no other creep-hero than the Spirit Bear.
+#[test]
+#[ignore = "pv3 RED: Reflection copies a Warlock Golem (live heroes and the Spirit Bear alone)"]
+fn reflection_passes_by_a_warlock_golem() {
+    let (mut s, [terrorblade, warlock]) = TestServer::arena([
+        Seat::rad(HeroId::TERRORBLADE)
+            .level(7)
+            .learn(Ab::REFLECTION, 4),
+        Seat::dire(HeroId::WARLOCK)
+            .level(20)
+            .east(1500)
+            .learn(Ab::CHAOTIC_OFFERING, 3),
+    ])
+    .passive()
+    .build();
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(900))
+        .until_cast();
+    s.advance(1.s());
+    let golem = s.summoned(warlock, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
+    s.unit(golem).at(arena_east(500)).hold();
+    s.advance(200.ms());
+    s.hero(terrorblade)
+        .cast_on(Ab::REFLECTION, arena_east(500))
+        .until_cast();
+    s.advance(300.ms());
+    s.observe(golem)
+        .has_effect(Ef::REFLECTION_SLOW)
+        .assert_false();
+}

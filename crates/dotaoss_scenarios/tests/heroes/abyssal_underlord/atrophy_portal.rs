@@ -633,3 +633,26 @@ fn atrophy_aura_l20l_accumulates_fractional_creep_and_hero_damage() {
     s.advance(100.ms());
     s.observe(ul).attack_damage.assert_eq(217);
 }
+
+/// Dota: an Aegis does not keep the dead from feeding the aura.
+#[test]
+#[ignore = "pv3 RED: Atrophy Aura gains nothing from a hero who dies into an Aegis (live it does)"]
+fn atrophy_aura_grows_on_the_death_of_a_hero_with_an_aegis() {
+    let (mut s, [underlord, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ABYSSAL_UNDERLORD)
+            .level(20)
+            .learn(Ab::ATROPHY_AURA, 4),
+        Seat::dire(HeroId::AXE).east(300).item("item_aegis"),
+    ])
+    .passive()
+    .build();
+    s.advance(500.ms());
+    let before = s.view(underlord).effect_stacks(Ef::ATROPHY_AURA_DAMAGE);
+    s.hero(underlord).hit(foe, 9000, DamageKind::Pure);
+    s.advance(100.ms());
+    let after = s.view(underlord).effect_stacks(Ef::ATROPHY_AURA_DAMAGE);
+    assert!(
+        after > before,
+        "Atrophy Aura's stacks went from {before:?} to {after:?}"
+    );
+}

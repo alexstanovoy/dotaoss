@@ -5,7 +5,7 @@ use dotaoss_scenarios::helpers::night_arena;
 use std::time::Duration;
 
 use dotaoss_core::NeutralKind;
-use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, Team};
+use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, ItemId, Team};
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
 use super::{furion_passive_vs_pudge, fx};
@@ -377,4 +377,25 @@ fn sprout_shows_the_ground_beyond_its_own_trees() {
     s.hero(prophet).at(ARENA_WEST).hold();
     s.advance(500.ms());
     s.observe_visible(prophet, foe).assert_true();
+}
+
+/// The eight trees stand 150 from the middle. Each keeps 104 around itself clear for a hero, whatever
+/// the size of its body, so an Axe beside a tree, 150 from the middle, comes out on the far side.
+#[test]
+#[ignore = "pv3 RED: Sprout takes in an Axe who stands 150 from its middle (live pushes him out)"]
+fn sprout_pushes_out_a_hero_who_stands_in_a_tree_of_its_ring() {
+    let (mut s, [prophet, axe]) = TestServer::arena([
+        Seat::rad(HeroId::FURION)
+            .at(arena_east(-350))
+            .level(7)
+            .learn(Ab::SPROUT, 4),
+        Seat::dire(HeroId::AXE).east(150).level(7),
+    ])
+    .passive()
+    .build();
+    s.hero(prophet).cast_on(Ab::SPROUT, ARENA_WEST).until_cast();
+    s.advance(200.ms());
+    s.observe(axe)
+        .pos
+        .assert_outside(ARENA_WEST, Fixed::from_int(200));
 }

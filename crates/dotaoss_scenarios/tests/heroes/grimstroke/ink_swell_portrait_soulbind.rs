@@ -4,7 +4,7 @@
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
 use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::{dire, duel};
-use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, offset};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, UnitHandle, arena_east, offset};
 
 use super::{fx, grim_passive_vs};
 use dotaoss_scenarios::helpers::{ab_key, idle_spirit_bear_at, night_arena};
@@ -1293,4 +1293,49 @@ fn dark_portrait_can_be_cast_on_a_spirit_bear() {
         .ability(Ab::DARK_PORTRAIT)
         .cooldown
         .assert_gt(30.s());
+}
+
+fn portrait_of_a_wounded_axe() -> (TestServer, [SeatHandle; 2], UnitHandle) {
+    let (mut s, [grimstroke, foe]) = TestServer::arena([
+        Seat::rad(HeroId::GRIMSTROKE).level(20).scepter().held(),
+        Seat::dire(HeroId::AXE).east(400).level(20).passive(),
+    ])
+    .build();
+    s.hero(grimstroke).disarm_self(30.s());
+    s.hero(foe).set_vitals(Some(700), Some(120));
+    s.hero(grimstroke)
+        .cast_on(Ab::DARK_PORTRAIT, foe)
+        .until_cast();
+    let image = s.wait_spawn(grimstroke, "the portrait of Axe", |unit| {
+        unit.team == Team::Radiant && unit.is_illusion && unit.hero == Some(HeroId::AXE)
+    });
+    (s, [grimstroke, foe], image)
+}
+
+/// Dota: 707 of health and 121 of mana on the image of an Axe with 700 and 120.
+#[test]
+#[ignore = "pv3 RED: a Dark Portrait comes out unhurt (live it has the health and mana of whom it shows)"]
+fn dark_portrait_copies_the_health_and_mana_of_its_victim() {
+    let (s, _, image) = portrait_of_a_wounded_axe();
+    s.observe(image)
+        .hp
+        .assert_in(Interval::data("700 and its regeneration", 690..=715));
+    s.observe(image)
+        .mana
+        .assert_in(Interval::data("120 and its regeneration", 118..=125));
+}
+
+/// Dota: a Dark Portrait is given no order. With its original gone it turns on whoever is near.
+#[test]
+#[ignore = "pv3 RED: a Dark Portrait runs after the hero it shows (live it takes on the nearest enemy)"]
+fn dark_portrait_takes_on_the_nearest_enemy() {
+    let (mut s, [_, foe], image) = portrait_of_a_wounded_axe();
+    let creep = s.spawn_demo_melee_creep(foe, Team::Dire, arena_offset(400, 130));
+    s.hero(foe).at(arena_offset(400, 1200)).hold();
+    s.advance(2.s());
+    s.observe(image).pos.assert_within(
+        arena_offset(400, 130),
+        Interval::data("beside the creep", fx(0)..=fx(300)),
+    );
+    s.observe_damage(creep).by_attack().assert_gt(0);
 }

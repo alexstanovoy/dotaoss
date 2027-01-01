@@ -11,7 +11,7 @@
 mod dotaoss_only;
 mod legacy_non_vscript;
 
-use dotaoss_proto::{ControlKind, HeroId, Target};
+use dotaoss_proto::{ControlKind, HeroId, ItemId, Target};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
 
@@ -247,4 +247,28 @@ fn meteor_hammer_deals_reduced_impact_and_burn_through_bkb_without_stunning() {
             "BKB Meteor Hammer impact + 2 burn ticks through BKB",
             78..=92,
         ));
+}
+
+/// A Meteor Hammer fells no trees.
+#[test]
+#[ignore = "pv3 RED: a Meteor Hammer fells the trees it falls on (live leaves them)"]
+fn meteor_hammer_leaves_the_trees_standing() {
+    let (mut s, [lion, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(20)
+            .item(ItemId::METEOR_HAMMER),
+        Seat::dire(HeroId::AXE).east(600).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.plant_tree(lion, arena_east(500));
+    s.advance(100.ms());
+    assert_eq!(s.view_of(lion).planted_trees.len(), 1);
+    let mark = s.checkpoint();
+    s.hero(lion)
+        .use_item_on(ItemId::METEOR_HAMMER, arena_east(500));
+    s.advance(4.s());
+    // Control: the meteor has come down.
+    s.observe_damage_since(mark, axe).total().assert_gt(0);
+    assert_eq!(s.view_of(lion).planted_trees.len(), 1);
 }

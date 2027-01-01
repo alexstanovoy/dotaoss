@@ -243,3 +243,30 @@ fn sadist_gives_nothing_for_an_illusion() {
         .has_effect(Ef::NECROPHOS_SADIST_COUNTER)
         .assert_false();
 }
+
+fn bear_at(s: &mut TestServer, druid: SeatHandle, east: i32) -> UnitHandle {
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(east)).hold();
+    bear
+}
+
+/// Live: four stacks for a Spirit Bear, as for a hero; one for a golem.
+#[test]
+#[ignore = "pv3 RED: Sadist counts a Spirit Bear as a hero (live 4 stacks; dotaoss 1)"]
+fn sadist_counts_a_spirit_bear_as_a_hero() {
+    let (mut s, [necrophos, druid]) = TestServer::arena([
+        Seat::rad(HeroId::NECROPHOS).level(10),
+        Seat::dire(HeroId::LONE_DRUID).east(1300).level(10),
+    ])
+    .passive()
+    .build();
+    let bear = bear_at(&mut s, druid, 300);
+    s.kill_unit_attributed(necrophos, bear);
+    s.advance(200.ms());
+    assert_eq!(
+        s.view(necrophos)
+            .effect_stacks(Ef::NECROPHOS_SADIST_COUNTER),
+        Some(4)
+    );
+}

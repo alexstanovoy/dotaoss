@@ -650,3 +650,34 @@ fn gravekeepers_cloak_loses_a_layer_to_blade_mail() {
         .assert_ge(8);
     assert_eq!(layers(&s), Some(3));
 }
+
+/// Any player's damage but his own tears the cloak, whichever side it comes from.
+#[test]
+#[ignore = "pv3 RED: an ally's damage takes no layer off Gravekeeper's Cloak (live one)"]
+fn gravekeepers_cloak_loses_a_layer_to_an_allys_damage() {
+    let (mut s, [visage, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::VISAGE)
+            .level(20)
+            .learn(Ab::GRAVEKEEPERS_CLOAK, 4)
+            .items([ItemId::HEART; 2]),
+        Seat::rad(HeroId::SVEN).offset(300, 0),
+        Seat::dire(HeroId::AXE).offset(2500, 0),
+    ])
+    .passive()
+    .build();
+    s.advance(500.ms());
+    let layers = |s: &TestServer| {
+        s.view(visage)
+            .effects
+            .iter()
+            .find(|held| held.id == Ef::GRAVEKEEPERS_CLOAK)
+            .and_then(|held| held.stacks)
+    };
+    assert_eq!(layers(&s), Some(4));
+    let mark = s.checkpoint();
+    s.hero(ally).hit(visage, 100, DamageKind::Pure);
+    s.advance(100.ms());
+    // Control: a whole cloak lets a fifth of it through.
+    s.observe_damage_since(mark, visage).total().assert_eq(20);
+    assert_eq!(layers(&s), Some(3));
+}

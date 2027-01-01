@@ -1,6 +1,8 @@
 //! Upheaval (E, incl. Shard imps / `unwired.txt` `minor_imp_duration`) and Chaotic Offering (R) tests for Warlock.
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
+use dotaoss_proto::{
+    AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot, ZoneShape,
+};
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
@@ -719,4 +721,27 @@ fn flaming_fists_burn_around_a_target_that_evades_the_golem() {
     s.observe_damage_since(ordered, near)
         .by_ability(Ab::WARLOCK_GOLEM_FLAMING_FISTS)
         .assert_gt(0);
+}
+
+/// The circle both sides are shown is the one that slows.
+#[test]
+#[ignore = "pv3 RED: the view tells Upheaval's circle without its AoE bonus (650 for 710 with a Gleipnir)"]
+fn upheaval_zone_is_shown_as_wide_as_it_reaches() {
+    let (mut s, [warlock, foe]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK)
+            .level(20)
+            .learn(Ab::UPHEAVAL, 4)
+            .item("item_gungir"),
+        Seat::dire(HeroId::SVEN).offset(300, -700),
+    ])
+    .passive()
+    .build();
+    s.hero(warlock)
+        .cast_on(Ab::UPHEAVAL, arena_east(300))
+        .until_cast();
+    s.advance(500.ms());
+    // Control: he stands 700 from the middle of a circle of 650, and the 60 of a Gleipnir reach him.
+    s.observe(foe).has_effect(Ef::UPHEAVAL).assert_true();
+    let shown = s.view_of(warlock).ground_zones[0].shape;
+    assert_eq!(shown, ZoneShape::Circle { radius: 710 });
 }

@@ -1,9 +1,9 @@
 //! What Storm Spirit's client is told, read off live Dota 7.42a (build 7029).
 
 use dotaoss_core::{Laying, effect_stat};
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, EventKind, HeroId, Inflictor};
 use dotaoss_scenarios::Build as _;
-use dotaoss_testkit::{DurationExt, Seat, TestServer};
+use dotaoss_testkit::{Checkpoint, DurationExt, Seat, SeatHandle, TestServer, arena_east};
 
 /// Live reads 8 charges at level 25, one for every third level.
 #[test]
@@ -111,4 +111,52 @@ fn ball_lightning_damage_attribution_matches_live_and_replay_views() {
     );
     s.assert_replay_parity_since(Team::Dire, mark);
     s.assert_replay_parity_since(Team::Radiant, mark);
+}
+
+/// How many zones of `inflictor` `viewer` sees.
+fn zones(s: &TestServer, viewer: SeatHandle, inflictor: Inflictor) -> usize {
+    s.view_of(viewer)
+        .ground_zones
+        .iter()
+        .filter(|zone| zone.inflictor == inflictor)
+        .count()
+}
+
+/// How often `viewer` was told since `start` that `ability` landed somewhere.
+fn landings(s: &TestServer, viewer: SeatHandle, start: Checkpoint, ability: Ab) -> usize {
+    s.events_for(viewer)
+        .since(start)
+        .raw()
+        .iter()
+        .filter(|told| {
+            matches!(told.kind, EventKind::Landed { inflictor, .. }
+                if inflictor == Inflictor::Ability(ability))
+        })
+        .count()
+}
+
+#[test]
+#[ignore = "pv3 RED: no client is shown a Static Remnant or where it bursts"]
+fn a_static_remnant_is_a_zone_until_it_bursts() {
+    let (mut s, [storm, foe]) = TestServer::arena([
+        Seat::rad(HeroId::STORM_SPIRIT)
+            .level(10)
+            .learn(Ab::STATIC_REMNANT, 4),
+        Seat::dire(HeroId::AXE).east(900).item("item_heart"),
+    ])
+    .passive()
+    .build();
+    let start = s.checkpoint();
+    s.hero(storm)
+        .cast_on(Ab::STATIC_REMNANT, arena_east(0))
+        .until_cast();
+    s.advance(1.s());
+    let remnant = Inflictor::Ability(Ab::STATIC_REMNANT);
+    for viewer in [storm, foe] {
+        assert_eq!(zones(&s, viewer, remnant), 1);
+    }
+    s.hero(foe).at(arena_east(150));
+    s.advance(300.ms());
+    assert_eq!(zones(&s, storm, remnant), 0);
+    assert_eq!(landings(&s, storm, start, Ab::STATIC_REMNANT), 1);
 }

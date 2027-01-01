@@ -3,9 +3,11 @@
 use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Team};
+use dotaoss_proto::{
+    AbilityId as Ab, EffectId as Ef, EventKind, HeroId, Inflictor, ItemId, TalentSlot, Team,
+};
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
 };
 
 use super::{DIRE_FOUNTAIN, fx};
@@ -789,4 +791,42 @@ fn firestorm_burns_by_the_max_health_its_victim_has_at_each_beat() {
             "3% of 3600 through Sven's resistance",
             75..=76,
         ));
+}
+
+/// How often `viewer` was told since `start` that `ability` landed somewhere.
+fn landings(
+    s: &TestServer,
+    viewer: SeatHandle,
+    start: dotaoss_testkit::Checkpoint,
+    ability: Ab,
+) -> usize {
+    s.events_for(viewer)
+        .since(start)
+        .raw()
+        .iter()
+        .filter(|told| {
+            matches!(told.kind, EventKind::Landed { inflictor, .. }
+                if inflictor == Inflictor::Ability(ability))
+        })
+        .count()
+}
+
+/// Dota: six waves a second apart, the first at once.
+#[test]
+#[ignore = "pv3 RED: no client is told of the waves of a Firestorm"]
+fn firestorm_tells_each_of_its_six_waves() {
+    let (mut s, [underlord, _]) = TestServer::arena([
+        Seat::rad(HeroId::ABYSSAL_UNDERLORD)
+            .level(10)
+            .learn(Ab::FIRESTORM, 4),
+        Seat::dire(HeroId::AXE).east(1500),
+    ])
+    .passive()
+    .build();
+    let start = s.checkpoint();
+    s.hero(underlord)
+        .cast_on(Ab::FIRESTORM, arena_east(400))
+        .until_cast();
+    s.advance(6.s());
+    assert_eq!(landings(&s, underlord, start, Ab::FIRESTORM), 6);
 }

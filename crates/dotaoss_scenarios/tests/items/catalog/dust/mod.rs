@@ -1,10 +1,12 @@
 //! Comprehensive Dota 7.42a (`build 7029`) parity tests for Dust of Appearance (`item_dust`).
 mod legacy_non_vscript;
 
-use dotaoss_proto::{ControlKind, EffectId, Fixed, HeroId, Target};
+use dotaoss_proto::{ControlKind, EffectId, Fixed, HeroId, Inflictor, ItemId, Target};
 use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::prelude::{dire, duel};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east,
+};
 
 const fn fx(n: i32) -> Fixed {
     Fixed::from_int(n)
@@ -353,4 +355,30 @@ fn dust_reveals_an_invisible_hero_who_is_debuff_immune() {
     s.advance(200.ms());
     s.observe(foe).debuff_immune.assert_true();
     s.observe(foe).invisible.assert_false();
+}
+
+/// How many zones of `inflictor` `viewer` sees.
+fn zones(s: &TestServer, viewer: SeatHandle, inflictor: Inflictor) -> usize {
+    s.view_of(viewer)
+        .ground_zones
+        .iter()
+        .filter(|zone| zone.inflictor == inflictor)
+        .count()
+}
+
+#[test]
+#[ignore = "pv3 RED: no client is shown the cloud of a Dust of Appearance"]
+fn a_cloud_of_dust_is_a_zone_while_it_hangs() {
+    let (mut s, [user, _]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).item(ItemId::DUST_OF_APPEARANCE),
+        Seat::dire(HeroId::AXE).east(700),
+    ])
+    .passive()
+    .build();
+    s.hero(user)
+        .use_item(ItemId::DUST_OF_APPEARANCE)
+        .until_cast();
+    s.advance(100.ms());
+    let dust = Inflictor::Item(ItemId::DUST_OF_APPEARANCE);
+    assert_eq!(zones(&s, user, dust), 1);
 }

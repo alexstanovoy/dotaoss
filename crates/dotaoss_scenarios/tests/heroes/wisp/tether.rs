@@ -669,3 +669,30 @@ fn a_stunned_io_does_not_strike_along_with_his_ally() {
         .by_ability(Ab::WISP_TETHER)
         .assert_eq(0);
 }
+
+/// The pull of a Tether fells the trees within 150 of where it ends, and none on the way there.
+#[test]
+#[ignore = "pv3 RED: the pull of a Tether fells only the trees under Io where it ends (live those out to 150)"]
+fn tether_pull_fells_the_trees_where_it_ends() {
+    let (mut s, [io, ally]) = TestServer::arena([
+        Seat::rad(HeroId::WISP).level(20).learn(Ab::WISP_TETHER, 4),
+        Seat::rad(HeroId::SVEN).east(1100),
+    ])
+    .passive()
+    .build();
+    s.plant_tree(io, arena_east(400));
+    s.plant_tree(io, arena_east(930));
+    s.advance(100.ms());
+    assert_eq!(s.view_of(io).planted_trees.len(), 2);
+    s.hero(io).cast_on(Ab::WISP_TETHER, ally).until_cast();
+    s.advance(1500.ms());
+    // Control: the pull is over, some 300 units from his ally.
+    assert!(s.view(io).pos.x > arena_east(750).x);
+    let standing: Vec<_> = s
+        .view_of(io)
+        .planted_trees
+        .iter()
+        .map(|tree| tree.pos)
+        .collect();
+    assert_eq!(standing, [arena_east(400)]);
+}

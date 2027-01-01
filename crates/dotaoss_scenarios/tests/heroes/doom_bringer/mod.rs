@@ -1458,3 +1458,37 @@ fn lvl_pain_curses_a_spirit_bear() {
     s.advance(2.8.s());
     s.observe_damage(bear).by_ability(Ab::LVL_PAIN).assert_gt(0);
 }
+
+/// Patch 7.41 on Lvl ? Pain: "If the cursed hero's level is a multiple of 6, the curse damage and
+/// radius will be increased by 66%". Live widens nothing: its burst stays at 66 and the hull.
+#[test]
+#[ignore = "pv3 RED: Lvl ? Pain bursts no wider at a level that is a multiple of six (patch 7.41 says it does; live errs too)"]
+fn lvl_pain_bursts_two_thirds_wider_at_a_level_that_is_a_multiple_of_six() {
+    let (mut s, [doom, cursed, beside]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER).level(12),
+        Seat::dire(HeroId::PUDGE)
+            .east(160)
+            .level(6)
+            .item(ItemId::HEART),
+        // 105 away: outside 66 and his hull (90), inside 109 and his hull (133).
+        Seat::dire(HeroId::LINA)
+            .offset(160, 105)
+            .level(10)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(doom).attack(cursed).until_hit_on(cursed);
+    s.hero(doom).hold();
+    s.hero(doom).hit(cursed, 1000, DamageKind::Pure);
+    s.advance(2.7.s());
+    // Control: the curse has burst.
+    s.observe_damage_since(mark, cursed)
+        .by_ability(Ab::LVL_PAIN)
+        .assert_gt(0);
+    s.observe_damage_since(mark, beside)
+        .by_ability(Ab::LVL_PAIN)
+        .assert_gt(0);
+}

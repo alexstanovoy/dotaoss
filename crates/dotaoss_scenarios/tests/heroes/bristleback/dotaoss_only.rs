@@ -7,8 +7,8 @@
 use dotaoss_scenarios::Build as _;
 use std::time::Duration;
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId};
-use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, effect};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, EventKind, HeroId, Inflictor, ItemId};
+use dotaoss_testkit::{Checkpoint, DurationExt, Seat, SeatHandle, TestServer, arena_east, effect};
 
 /// The rows one effect takes in the buff bar: the count and the full length each shows.
 fn told_rows(s: &TestServer, bearer: SeatHandle, id: Ef) -> Vec<(Option<u32>, Option<Duration>)> {
@@ -181,4 +181,49 @@ fn hairball_told_reach_includes_an_aether_lens() {
     s.hero(bb).item("item_aether_lens");
     s.advance(100.ms());
     assert_eq!(s.view(bb).ability(Ab::HAIRBALL).range(), Some(950));
+}
+
+/// How many missiles of `ability` `viewer` sees.
+fn missiles(s: &TestServer, viewer: SeatHandle, ability: Ab) -> usize {
+    s.view_of(viewer)
+        .projectiles
+        .iter()
+        .filter(|shot| shot.inflictor == Some(Inflictor::Ability(ability)))
+        .count()
+}
+
+/// How often `viewer` was told since `start` that `ability` landed somewhere.
+fn landings(s: &TestServer, viewer: SeatHandle, start: Checkpoint, ability: Ab) -> usize {
+    s.events_for(viewer)
+        .since(start)
+        .raw()
+        .iter()
+        .filter(|told| {
+            matches!(told.kind, EventKind::Landed { inflictor, .. }
+                if inflictor == Inflictor::Ability(ability))
+        })
+        .count()
+}
+
+#[test]
+#[ignore = "pv3 RED: no client is shown Bristleback's Hairball or where it lands"]
+fn hairball_is_shown_in_flight_and_told_as_it_lands() {
+    let (mut s, [bristleback, _]) = TestServer::arena([
+        Seat::rad(HeroId::BRISTLEBACK)
+            .level(10)
+            .learn(Ab::QUILL_SPRAY, 4)
+            .shard(),
+        Seat::dire(HeroId::AXE).east(900),
+    ])
+    .passive()
+    .build();
+    let start = s.checkpoint();
+    s.hero(bristleback)
+        .cast_on(Ab::HAIRBALL, arena_east(900))
+        .until_cast();
+    s.advance(200.ms());
+    assert_eq!(missiles(&s, bristleback, Ab::HAIRBALL), 1);
+    s.advance(3.s());
+    assert_eq!(missiles(&s, bristleback, Ab::HAIRBALL), 0);
+    assert_eq!(landings(&s, bristleback, start, Ab::HAIRBALL), 1);
 }

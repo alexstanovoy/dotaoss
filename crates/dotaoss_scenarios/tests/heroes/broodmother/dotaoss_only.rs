@@ -1,9 +1,11 @@
 //! What the client is told about Broodmother: her brood's bar, her marks and the reach of her casts.
 
-use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId};
+use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, Inflictor};
 use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::summons;
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+};
 
 use super::spawn_single_spiderling;
 
@@ -99,4 +101,40 @@ fn a_foe_under_two_spawn_spiderlings_marks_hatches_both_broods() {
     };
     assert_eq!(hatch(once, 1), 4);
     assert_eq!(hatch(twice, 2), 8);
+}
+
+/// How many zones of `inflictor` `viewer` sees.
+fn zones(s: &TestServer, viewer: SeatHandle, inflictor: Inflictor) -> usize {
+    s.view_of(viewer)
+        .ground_zones
+        .iter()
+        .filter(|zone| zone.inflictor == inflictor)
+        .count()
+}
+
+/// "Invisible web lines": whom they wait for sees them only as they close.
+#[test]
+#[ignore = "pv3 RED: no client is shown a Spinner's Snare"]
+fn a_spinners_snare_shows_to_its_own_side_until_it_springs() {
+    let (mut s, [broodmother, foe]) = TestServer::arena([
+        Seat::rad(HeroId::BROODMOTHER).level(10).scepter(),
+        Seat::dire(HeroId::AXE).east(900).item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(broodmother)
+        .cast_vector(
+            Ab::STICKY_SNARE,
+            arena_offset(400, -150),
+            arena_offset(400, 150),
+        )
+        .until_cast();
+    s.advance(2500.ms());
+    let snare = Inflictor::Ability(Ab::STICKY_SNARE);
+    assert_eq!(zones(&s, broodmother, snare), 1, "to her own side");
+    assert_eq!(zones(&s, foe, snare), 0, "to the other side");
+    s.hero(foe).at(arena_east(400));
+    s.advance(200.ms());
+    assert_eq!(zones(&s, foe, snare), 1, "to the other side as it springs");
 }

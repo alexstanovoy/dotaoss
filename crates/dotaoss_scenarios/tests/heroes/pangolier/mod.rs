@@ -10,7 +10,7 @@
 mod dotaoss_only;
 
 use dotaoss_proto::{
-    AbilityId as Ab, ControlKind, DamageKind as Dk, EffectId as Ef, Fixed, HeroId as Hero,
+    AbilityId as Ab, ControlKind, DamageKind as Dk, EffectId as Ef, Fixed, HeroId as Hero, ItemId,
     StatusFlags as Sf, Team,
 };
 use dotaoss_scenarios::Build as _;
@@ -1494,4 +1494,37 @@ fn swashbuckle_slashes_end_when_pangolier_is_hexed() {
     let mark = s.checkpoint();
     s.advance(700.ms());
     s.observe_damage_since(mark, foe).assert_eq(0);
+}
+
+/// Live: 183 damage and the barrier, from within the banish.
+#[test]
+#[ignore = "pv3 RED: a banish in the air does not call Shield Crash off (live 183; dotaoss 0)"]
+fn shield_crash_lands_from_within_a_disruption() {
+    let (mut s, [pangolier, demon]) = TestServer::arena([
+        Seat::rad(Hero::PANGOLIER)
+            .level(10)
+            .learn(Ab::SHIELD_CRASH, 4)
+            .facing(arena_east(1000)),
+        Seat::dire(Hero::SHADOW_DEMON)
+            .offset(100, -200)
+            .facing(arena_offset(100, 0))
+            .level(7)
+            .learn(Ab::DISRUPTION, 1)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    let mark = s.checkpoint();
+    s.hero(demon).cast_on(Ab::DISRUPTION, pangolier);
+    s.advance(200.ms());
+    s.hero(pangolier).cast(Ab::SHIELD_CRASH);
+    s.advance(300.ms());
+    // Control: he is banished with the crash still to come.
+    s.observe(pangolier)
+        .has_effect(Ef::SHADOW_DEMON_DISRUPTION)
+        .assert_true();
+    s.advance(900.ms());
+    // Who struck is not told while he is hidden, so all the damage counts.
+    s.observe_damage_since(mark, demon)
+        .assert_in(Interval::data("rank 4 after armor", 170..=195));
 }
