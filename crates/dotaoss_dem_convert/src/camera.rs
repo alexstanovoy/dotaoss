@@ -61,7 +61,7 @@ fn sample(
     if read_player_id(pawn, pawn_player.as_ref()) != Some(player) {
         return None;
     }
-    let (x, y) = PosPaths::resolve(entities, pawn.class_id()).read_source2(pawn)?;
+    let (x, y) = PosPaths::resolve(entities, pawn.class_id()).read_source2(entities, pawn)?;
     let ground = source2_cell_coordinate(pawn.u32(cell_z.as_ref()?)?, pawn.f32(vec_z.as_ref()?)?);
     if !ground.is_finite() {
         return None;

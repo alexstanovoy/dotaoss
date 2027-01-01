@@ -518,7 +518,7 @@ impl Converter {
                             .and_then(team_from_dota)
                             .and_then(dotaoss_core::side_index)
                         && let Some(layout) = self.layouts.get(&ent.class_id())
-                        && let Some(pos) = layout.pos.read_vec2(ent)
+                        && let Some(pos) = layout.pos.read_vec2(env.entities, ent)
                     {
                         // Spell actors can grant sight and parent effects without being combat units.
                         handle_to_team.insert(ent.handle().raw(), SCAN_TEAMS[side]);
@@ -776,7 +776,7 @@ impl Converter {
                     continue;
                 }
             }
-            if let Some(source_pos) = layout.pos.read_source2(ent) {
+            if let Some(source_pos) = layout.pos.read_source2(env.entities, ent) {
                 candidate_units.push((ent, source_pos, effects_bits, state64, max_hp));
             }
         }
@@ -3586,7 +3586,7 @@ impl Converter {
             if layout.kind != ClassKind::TempTree {
                 continue;
             }
-            let Some(pos) = layout.pos.read_vec2(ent) else {
+            let Some(pos) = layout.pos.read_vec2(env.entities, ent) else {
                 continue;
             };
             let sites = acorn_sites.get_or_insert_with(|| {
@@ -3595,7 +3595,7 @@ impl Converter {
                     self.layouts
                         .get(&thinker.class_id())?
                         .pos
-                        .read_vec2(thinker)
+                        .read_vec2(env.entities, thinker)
                 })
             });
             let is_acorn = sites
@@ -3758,7 +3758,7 @@ impl Converter {
             };
             match layout.kind {
                 ClassKind::GroundItem => {
-                    let Some(pos) = layout.pos.read_vec2(ent) else {
+                    let Some(pos) = layout.pos.read_vec2(env.entities, ent) else {
                         continue;
                     };
                     let Some(item_h) = layout
@@ -3837,7 +3837,7 @@ impl Converter {
                     if runes.len() >= MAX_SNAPSHOT_RUNES {
                         continue;
                     }
-                    let Some(pos) = layout.pos.read_vec2(ent) else {
+                    let Some(pos) = layout.pos.read_vec2(env.entities, ent) else {
                         continue;
                     };
                     let Some(rune_kind) =
@@ -4072,9 +4072,9 @@ impl Converter {
                 return None;
             }
             if let Some(layout) = self.layouts.get(&ent.class_id()) {
-                return layout.pos.read_source2(ent);
+                return layout.pos.read_source2(env.entities, ent);
             }
-            PosPaths::resolve(env.entities, ent.class_id()).read_source2(ent)
+            PosPaths::resolve(env.entities, ent.class_id()).read_source2(env.entities, ent)
         };
         let team_of_handle = |raw: u32| collected.handle_to_team.get(&raw).copied();
         let relocate_warnings =

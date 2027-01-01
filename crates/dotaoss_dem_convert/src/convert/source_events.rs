@@ -291,7 +291,10 @@ impl Converter {
                 {
                     return None;
                 }
-                self.layouts.get(&body.class_id())?.pos.read_vec2(body)
+                self.layouts
+                    .get(&body.class_id())?
+                    .pos
+                    .read_vec2(entities, body)
             })?;
             Some((id, at))
         };

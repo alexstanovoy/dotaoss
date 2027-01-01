@@ -1664,7 +1664,8 @@ impl TeamDataPaths {
         if entities.class_of(spawner)?.name() != "CDOTA_Item_RuneSpawner_Powerup" {
             return None;
         }
-        let (x, y) = PosPaths::resolve(entities, spawner.class_id()).read_source2(spawner)?;
+        let (x, y) =
+            PosPaths::resolve(entities, spawner.class_id()).read_source2(entities, spawner)?;
         Some(source2_to_vec2(x, y))
     }
 
@@ -3116,8 +3117,8 @@ impl Converter {
             // has no position paths, yet an order may name one of them.
             layouts
                 .get(&ent.class_id())
-                .and_then(|layout| layout.pos.read_vec2(ent))
-                .or_else(|| PosPaths::resolve(entities, ent.class_id()).read_vec2(ent))
+                .and_then(|layout| layout.pos.read_vec2(entities, ent))
+                .or_else(|| PosPaths::resolve(entities, ent.class_id()).read_vec2(entities, ent))
         };
         let planted_tree_pos = |ent_idx: u32| -> Option<Vec2> {
             let ent = entities.get(ent_idx)?;
@@ -3126,14 +3127,14 @@ impl Converter {
             }
             if let Some(layout) = layouts.get(&ent.class_id()) {
                 return (layout.kind == ClassKind::TempTree)
-                    .then(|| layout.pos.read_vec2(ent))
+                    .then(|| layout.pos.read_vec2(entities, ent))
                     .flatten();
             }
             let cls = entities.classes().get(ent.class_id())?.name();
             if cls != "CDOTA_TempTree" {
                 return None;
             }
-            PosPaths::resolve(entities, ent.class_id()).read_vec2(ent)
+            PosPaths::resolve(entities, ent.class_id()).read_vec2(entities, ent)
         };
         let sale_mark = |slot: SlotId, actor: u32, item: u32| {
             let carrier = entities.get(actor)?;
@@ -6960,11 +6961,11 @@ fn projectile_body_position(
         .filter(|layout| layout.kind != ClassKind::Ignore);
     let (pos, team) = if let Some(layout) = layout {
         (
-            layout.pos.read_source2(entity)?,
+            layout.pos.read_source2(entities, entity)?,
             read_i32(entity, layout.team.as_ref()),
         )
     } else {
-        let pos = PosPaths::resolve(entities, entity.class_id()).read_source2(entity)?;
+        let pos = PosPaths::resolve(entities, entity.class_id()).read_source2(entities, entity)?;
         let team_path = entities.path(entity.class_id(), "m_iTeamNum").ok();
         (pos, read_i32(entity, team_path.as_ref()))
     };

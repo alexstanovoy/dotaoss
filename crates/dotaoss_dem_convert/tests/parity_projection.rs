@@ -86,6 +86,41 @@ fn prognosticate_replay(
 }
 
 #[test]
+fn a_unit_that_another_holds_is_where_its_holder_is() {
+    let mut demo = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
+    demo.rad_hero.pos = (-4800.0, 2900.0);
+    demo.dire_hero.pos = (-4500.0, 2700.0);
+    // In the grip its numbers are small: they count from the hand of the holder.
+    let mut held = pos_updates(60.0, 42.0);
+    held.push((&[0, 4], Val::U32(Handle::new(11, 1).raw())));
+    let mut free = pos_updates(-4700.0, 2950.0);
+    free.push((&[0, 4], Val::U32(0x00FF_FFFF)));
+    for (server_tick, fields) in [(3002, held), (3004, free)] {
+        demo.extra_ticks.push(ExtraTick {
+            server_tick,
+            ops: vec![DeltaEnt::Update(10, fields)],
+            msgs: vec![],
+        });
+    }
+    let replay = convert_and_validate(demo.build());
+
+    let place = |snapshot: usize, index: u32| {
+        let units = &replay.snapshots[snapshot].units;
+        units
+            .iter()
+            .find(|unit| unit.id.index() == index)
+            .unwrap()
+            .pos
+    };
+    assert_eq!(place(1, 10), place(1, 11));
+    assert_eq!(place(1, 11), place(0, 11));
+    assert!(place(2, 10) != place(2, 11));
+    assert!(
+        place(2, 10).distance_squared(place(0, 10)) < place(2, 10).distance_squared(place(2, 11))
+    );
+}
+
+#[test]
 fn oracle_rune_forecast_resolves_its_spawner_and_stays_on_oracles_side() {
     let replay = prognosticate_replay(true, true, true);
     let position = dotaoss_proto::Vec2::from_ints(9344, 9088);

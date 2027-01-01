@@ -356,11 +356,12 @@ pub(crate) struct PosPaths {
     pub vec_x: Option<FieldPath>,
     pub vec_y: Option<FieldPath>,
     pub ang_rot: Option<FieldPath>,
+    pub holder: Option<FieldPath>,
 }
 
 impl PosPaths {
     pub(crate) fn resolve(entities: &Entities, class_id: u32) -> Self {
-        let [cell_x, cell_y, vec_x, vec_y, ang_rot] = paths(
+        let [cell_x, cell_y, vec_x, vec_y, ang_rot, holder] = paths(
             entities,
             class_id,
             [
@@ -369,6 +370,7 @@ impl PosPaths {
                 "CBodyComponent.m_vecX",
                 "CBodyComponent.m_vecY",
                 "CBodyComponent.m_angRotation",
+                "CBodyComponent.m_hParent",
             ],
         );
         Self {
@@ -377,11 +379,23 @@ impl PosPaths {
             vec_x,
             vec_y,
             ang_rot,
+            holder,
         }
     }
 
-    /// Reads raw Source 2 `(x, y)` coordinates if present.
-    pub(crate) fn read_source2(&self, entity: &Entity) -> Option<(f64, f64)> {
+    /// Reads raw Source 2 `(x, y)` coordinates if present. Those of a body that another one holds, as
+    /// Primal Beast and Roshan do, count from a hand that the recording does not show: it is where
+    /// its holder is.
+    pub(crate) fn read_source2(&self, entities: &Entities, entity: &Entity) -> Option<(f64, f64)> {
+        let holder = self.holder.as_ref().and_then(|path| entity.handle_at(path));
+        match holder.and_then(|handle| entities.by_handle(handle)) {
+            Some(holder) => Self::resolve(entities, holder.class_id()).read_own_source2(holder),
+            None => self.read_own_source2(entity),
+        }
+    }
+
+    /// The coordinates as the recording has them.
+    fn read_own_source2(&self, entity: &Entity) -> Option<(f64, f64)> {
         let cx = entity.u32(self.cell_x.as_ref()?)?;
         let cy = entity.u32(self.cell_y.as_ref()?)?;
         let vx = entity.f32(self.vec_x.as_ref()?)?;
@@ -396,8 +410,8 @@ impl PosPaths {
     }
 
     /// Reads DotaOSS clamped `Vec2` position.
-    pub(crate) fn read_vec2(&self, entity: &Entity) -> Option<Vec2> {
-        let (x, y) = self.read_source2(entity)?;
+    pub(crate) fn read_vec2(&self, entities: &Entities, entity: &Entity) -> Option<Vec2> {
+        let (x, y) = self.read_source2(entities, entity)?;
         Some(source2_to_vec2(x, y))
     }
 

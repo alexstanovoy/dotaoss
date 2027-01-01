@@ -588,6 +588,7 @@ fn build_schema() -> (Vec<u8>, Vec<u8>) {
             ("uint32", "m_cellY", None),
             ("float32", "m_vecX", None),
             ("float32", "m_vecY", None),
+            ("CGameSceneNodeHandle", "m_hParent", None),
         ],
     );
     sb.serializer(
