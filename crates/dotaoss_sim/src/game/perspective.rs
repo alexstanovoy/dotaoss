@@ -127,6 +127,14 @@ fn mask_disguised_events(events: &mut Vec<EventKind>, handles: &Handles, team: T
             }
             true
         }
+        EventKind::Damaged { source, .. }
+        | EventKind::Healed { source, .. }
+        | EventKind::Missed { source, .. } => {
+            if source.is_some_and(|id| handles.is_exposed_disguise_body(team, id)) {
+                *source = None;
+            }
+            true
+        }
         EventKind::Proc {
             carrier, target, ..
         } => {

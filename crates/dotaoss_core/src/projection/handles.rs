@@ -4,10 +4,10 @@
 //! ChaCha8 shuffle engine, seeded from an independent [`ProjectionKey`], so live team feeds
 //! and projected replay feeds assign identical opaque handles without coupling to gameplay RNG.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use dotaoss_proto::{EntityId, MatchInfo, Order, SlotOrder, Team};
+use dotaoss_proto::{EntityId, MatchInfo, Order, ProjectileView, SlotOrder, Team, TetherView};
 
 use crate::rules::TICKS_PER_SECOND;
 
@@ -298,6 +298,9 @@ pub struct SideHandles {
     fresh: Vec<EntityId>,
     masked: Vec<MaskedHero>,
     visible_disguise_illusions: Vec<(EntityId, Vec<EntityId>)>,
+    exposed_disguise_bodies: BTreeSet<EntityId>,
+    prev_exposed_disguise_bodies: BTreeSet<EntityId>,
+    exposed_disguised_heroes: BTreeSet<EntityId>,
 }
 
 impl SideHandles {
@@ -313,6 +316,9 @@ impl SideHandles {
             fresh: Vec::new(),
             masked: Vec::new(),
             visible_disguise_illusions: Vec::new(),
+            exposed_disguise_bodies: BTreeSet::new(),
+            prev_exposed_disguise_bodies: BTreeSet::new(),
+            exposed_disguised_heroes: BTreeSet::new(),
         }
     }
 
@@ -396,6 +402,87 @@ impl SideHandles {
             .map_or(&[], |(_, illusions)| illusions.as_slice())
     }
 
+    /// Opposing bodies belonging to a disguise group that this side has seen.
+    #[inline]
+    pub fn exposed_disguise_bodies(&self) -> &BTreeSet<EntityId> {
+        &self.exposed_disguise_bodies
+    }
+
+    /// Opposing bodies belonging to a disguise group that this side had seen on the prior tick.
+    #[inline]
+    pub fn prev_exposed_disguise_bodies(&self) -> &BTreeSet<EntityId> {
+        &self.prev_exposed_disguise_bodies
+    }
+
+    /// Opposing heroes whose active disguise (illusion or Mischief) this side has seen.
+    #[inline]
+    pub fn exposed_disguised_heroes(&self) -> &BTreeSet<EntityId> {
+        &self.exposed_disguised_heroes
+    }
+
+    /// Whether `raw` belongs to an opposing disguise group this side has seen on the current tick.
+    #[inline]
+    pub fn is_exposed_disguise_body(&self, raw: EntityId) -> bool {
+        self.exposed_disguise_bodies.contains(&raw)
+    }
+
+    /// Whether `raw` belonged to an opposing disguise group this side had seen on the prior tick.
+    #[inline]
+    pub fn was_exposed_disguise_body(&self, raw: EntityId) -> bool {
+        self.prev_exposed_disguise_bodies.contains(&raw)
+    }
+
+    /// Whether `raw` is an opposing hero whose active disguise this side has seen.
+    #[inline]
+    pub fn is_exposed_disguised_hero(&self, raw: EntityId) -> bool {
+        self.exposed_disguised_heroes.contains(&raw)
+    }
+
+    /// Whether `raw` is an opposing hero whose active Mischief disguise this side has seen.
+    #[inline]
+    pub fn is_exposed_mischief(&self, raw: EntityId) -> bool {
+        self.masked
+            .iter()
+            .any(|m| m.hero == raw && m.mischief_exposed)
+    }
+
+    /// The tick at which the currently projected wire handle `projected_id` was assigned.
+    #[inline]
+    pub fn named_tick_of(&self, projected_id: EntityId) -> Option<u32> {
+        let raw = self.resolve_visible(projected_id)?;
+        Some(self.given.get(&raw)?.named)
+    }
+
+    /// Scrubs `source` on opposing projectiles whose thrower's current handle was assigned strictly
+    /// after the projectile was first named (e.g. a missile already in flight when its thrower
+    /// split and rotated handles).
+    pub fn scrub_stale_projectile_sources(&self, projectiles: &mut [ProjectileView]) {
+        for shot in projectiles {
+            if shot.team != self.team
+                && let Some(src) = shot.source
+                && let (Some(proj_named), Some(src_named)) =
+                    (self.named_tick_of(shot.id), self.named_tick_of(src))
+                && src_named > proj_named
+            {
+                shot.source = None;
+            }
+        }
+    }
+
+    /// Scrubs `source` on tethers whose thrower's current handle was assigned strictly after the
+    /// tether was first named.
+    pub fn scrub_stale_tether_sources(&self, tethers: &mut [TetherView]) {
+        for tether in tethers {
+            if let Some(src) = tether.source
+                && let (Some(tether_named), Some(src_named)) =
+                    (self.named_tick_of(tether.id), self.named_tick_of(src))
+                && src_named > tether_named
+            {
+                tether.source = None;
+            }
+        }
+    }
+
     /// Drop aliases for entities that are gone and have not been told for [`KEPT_TICKS`].
     pub fn sweep(&mut self, tick: u32, is_alive: impl Fn(EntityId) -> bool) {
         let behind = &mut self.behind;
@@ -413,6 +500,8 @@ impl SideHandles {
     pub fn unmask(&mut self, disguised: &[DisguiseGroup], shows: impl Fn(EntityId) -> bool) {
         let masked = core::mem::take(&mut self.masked);
         self.visible_disguise_illusions.clear();
+        self.prev_exposed_disguise_bodies = core::mem::take(&mut self.exposed_disguise_bodies);
+        self.exposed_disguised_heroes.clear();
         let team = self.team;
         for prev in &masked {
             if disguised.iter().all(|disguise| disguise.hero != prev.hero)
@@ -445,6 +534,12 @@ impl SideHandles {
                 illusion_exposed,
                 mischief_exposed,
             });
+            if illusion_exposed || mischief_exposed {
+                self.exposed_disguised_heroes.insert(disguise.hero);
+                self.exposed_disguise_bodies.insert(disguise.hero);
+                self.exposed_disguise_bodies
+                    .extend(disguise.illusions.iter().copied());
+            }
             if (disguise.mischief && sees_hero && !prev_mischief)
                 || (!disguise.mischief && prev_mischief)
                 || (prev_illusion && disguise.illusions.is_empty() && !sees_hero)

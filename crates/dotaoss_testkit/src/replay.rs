@@ -52,6 +52,7 @@ pub fn without_handles(view: &WorldView) -> WorldView {
             }
         }
         for e in &mut u.effects {
+            e.key = 0;
             e.caster = e.caster.map(|_| NAMELESS);
         }
         if let Some(queue) = u.queue_mut() {

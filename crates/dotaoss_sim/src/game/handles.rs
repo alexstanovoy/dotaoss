@@ -154,7 +154,6 @@ impl Handles {
         let Some(side_idx) = Side::from_team(viewer).map(Side::index) else {
             return;
         };
-        self.effect_keys[side_idx].remap_units(&mut view.units);
         self.zone_keys[side_idx].remap_zones(&mut view.ground_zones);
         let side = &mut self.sides[side_idx];
         let view_tick = view.tick.index();
@@ -165,7 +164,10 @@ impl Handles {
             world.of_wire(id).is_some_and(|e| world.shows(viewer, e))
         });
         side.rename(view_tick, |visit| view.visit_ids(visit));
+        side.scrub_stale_projectile_sources(&mut view.projectiles);
+        side.scrub_stale_tether_sources(&mut view.tethers);
         view.canonicalize_after_rename();
+        self.effect_keys[side_idx].remap_units(&mut view.units);
     }
 
     /// Puts a side's names into the events it is told of on a tick, after
@@ -222,6 +224,32 @@ impl Handles {
             .vanished_disguise_bodies
             .iter()
             .any(|&(body_team, body_id)| body_team != team && body_id == id)
+    }
+
+    /// Whether `id` belongs to an opposing disguise group that `team` has actually seen
+    /// (including a body that vanished on this tick from a seen disguise group).
+    pub fn is_exposed_disguise_body(&self, team: Team, id: EntityId) -> bool {
+        let Some(side) = self.side(team) else {
+            return false;
+        };
+        side.is_exposed_disguise_body(id)
+            || (side.was_exposed_disguise_body(id)
+                && self
+                    .vanished_disguise_bodies
+                    .iter()
+                    .any(|&(body_team, body_id)| body_team != team && body_id == id))
+    }
+
+    /// Whether `hero` is an opposing hero whose active disguise `team` has seen.
+    pub fn is_exposed_disguised_hero(&self, team: Team, hero: EntityId) -> bool {
+        self.side(team)
+            .is_some_and(|side| side.is_exposed_disguised_hero(hero))
+    }
+
+    /// Whether `hero` is an opposing hero whose active Mischief disguise `team` has seen.
+    pub fn is_exposed_mischief(&self, team: Team, hero: EntityId) -> bool {
+        self.side(team)
+            .is_some_and(|side| side.is_exposed_mischief(hero))
     }
 
     /// An order a seat of a side gave, in the simulation's handles. A name

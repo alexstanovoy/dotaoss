@@ -9,8 +9,7 @@ use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::disclosure::{
-    EffectKeyMap, ZoneKeyMap, attack_target, enemy_seat_hero_visible, has_sighted_state,
-    infer_lotuses, knows_unit_event, objective_actor, project_planted_trees,
+    ZoneKeyMap, attack_target, enemy_seat_hero_visible, has_sighted_state, infer_lotuses, knows_unit_event, objective_actor, project_planted_trees,
     redact_fogged_objective, sees_rooted_tree, unit_attack_animation_ms, wear_disguise_activity,
     wear_sheet, wearer_only_stun, wearer_statuses, worn_attack_phase,
 };
@@ -331,7 +330,6 @@ pub(super) struct StatefulMemory<'a> {
     pub(super) planted_raw_to_local: &'a mut BTreeMap<u32, u32>,
     pub(super) mischief_tree_ids: &'a mut BTreeMap<EntityId, u32>,
     pub(super) next_planted_id: &'a mut u32,
-    pub(super) effect_keys: &'a mut EffectKeyMap,
     pub(super) zone_keys: &'a mut ZoneKeyMap,
     pub(super) known_pools: &'a mut BTreeMap<EntityId, PoolView>,
     pub(super) known_effect_caster_teams: &'a mut BTreeMap<(EntityId, EffectId), Team>,
@@ -1076,9 +1074,7 @@ pub(super) fn project_view_inner_into(
             });
         }
     }
-    if let Some(mem) = state.as_mut() {
-        mem.effect_keys.remap_units(&mut v.units);
-    } else {
+    if state.is_none() {
         for u in &mut v.units {
             for (idx, effect) in u.effects.iter_mut().enumerate() {
                 effect.key = (idx as u32).saturating_add(1);
@@ -1392,6 +1388,8 @@ pub(super) fn project_view_inner_into(
             scoreboard_units: &scoreboard_units,
             disguise_bodies: &disguise_bodies,
             disguised_heroes: &disguised_heroes,
+            exposed_disguise_bodies: None,
+            prev_exposed_disguise_bodies: None,
             visible_mischief_units: &visible_mischief_units,
             visible_disguise_illusions: &visible_disguise_illusions,
             oracle: &oracle,
@@ -1433,6 +1431,8 @@ pub(super) struct EventProjectionCtx<'a> {
     pub(super) scoreboard_units: &'a BTreeMap<EntityId, Team>,
     pub(super) disguise_bodies: &'a BTreeSet<EntityId>,
     pub(super) disguised_heroes: &'a BTreeSet<EntityId>,
+    pub(super) exposed_disguise_bodies: Option<&'a BTreeSet<EntityId>>,
+    pub(super) prev_exposed_disguise_bodies: Option<&'a BTreeSet<EntityId>>,
     pub(super) visible_mischief_units: &'a BTreeSet<EntityId>,
     pub(super) visible_disguise_illusions: &'a BTreeMap<EntityId, Vec<EntityId>>,
     pub(super) oracle: &'a SightOracle<'a>,
@@ -1496,6 +1496,16 @@ impl EventProjectionCtx<'_> {
 
     fn identifies(&self, id: EntityId) -> bool {
         self.visible_units.contains(&id) && !self.disguise_bodies.contains(&id)
+    }
+
+    fn is_exposed_disguise_body(&self, id: EntityId) -> bool {
+        let current = self.exposed_disguise_bodies.unwrap_or(self.disguise_bodies);
+        let prev = self
+            .prev_exposed_disguise_bodies
+            .or(self.prev_disguise_bodies);
+        current.contains(&id)
+            || (!self.raw_unit_meta.contains_key(&id)
+                && prev.is_some_and(|hidden| hidden.contains(&id)))
     }
 }
 
@@ -1648,6 +1658,8 @@ pub(super) fn project_events_inner(
                     }) {
                         *source = None;
                         *inflictor = None;
+                    } else if source.is_some_and(|s| ctx.is_exposed_disguise_body(s)) {
+                        *source = None;
                     }
                     true
                 }
@@ -1657,9 +1669,10 @@ pub(super) fn project_events_inner(
                     false
                 } else {
                     if source.is_some_and(|s| {
-                        !ctx.dead_seated_hero(s)
+                        (!ctx.dead_seated_hero(s)
                             && !ctx.was_visible(s)
-                            && !ctx.names_ball_lightning(s)
+                            && !ctx.names_ball_lightning(s))
+                            || ctx.is_exposed_disguise_body(s)
                     }) {
                         *source = None;
                     }

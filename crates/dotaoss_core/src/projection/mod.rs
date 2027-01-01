@@ -674,7 +674,6 @@ impl SideProjector {
             planted_raw_to_local: &mut self.planted_raw_to_local,
             mischief_tree_ids: &mut self.mischief_tree_ids,
             next_planted_id: &mut self.next_planted_id,
-            effect_keys: &mut self.effect_keys,
             zone_keys: &mut self.zone_keys,
             known_pools: &mut self.known_pools,
             known_effect_caster_teams: &mut self.known_effect_caster_teams,
@@ -708,6 +707,9 @@ impl SideProjector {
         }
         self.update_disguises_and_unmask(raw, &meta, clock);
         self.handles.rename(clock, |visit| out.visit_ids(visit));
+        self.handles
+            .scrub_stale_projectile_sources(&mut out.projectiles);
+        self.handles.scrub_stale_tether_sources(&mut out.tethers);
         for (skipped, runs) in out
             .skipped_ticks
             .iter_mut()
@@ -716,6 +718,7 @@ impl SideProjector {
             sort_level_up_runs(&mut skipped.events, runs);
         }
         out.canonicalize_after_rename();
+        self.effect_keys.remap_units(&mut out.units);
 
         // Advance raw tracking for subsequent Events / Orders on this tick and next tick.
         self.prev_raw_units = std::mem::take(&mut self.curr_raw_units);
@@ -831,6 +834,8 @@ impl SideProjector {
             scoreboard_units: &scoreboard_units,
             disguise_bodies: &self.curr_disguise_bodies,
             disguised_heroes: &self.curr_disguised_heroes,
+            exposed_disguise_bodies: Some(self.handles.exposed_disguise_bodies()),
+            prev_exposed_disguise_bodies: Some(self.handles.prev_exposed_disguise_bodies()),
             visible_mischief_units: &self.curr_visible_mischief_units,
             visible_disguise_illusions: &self.curr_visible_disguise_illusions,
             oracle: &oracle,

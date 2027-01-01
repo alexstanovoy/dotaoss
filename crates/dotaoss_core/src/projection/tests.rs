@@ -70,6 +70,8 @@ fn project_events_for_team_with_sight(
         scoreboard_units: &scoreboard_units,
         disguise_bodies: &disguise_bodies,
         disguised_heroes: &disguised_heroes,
+        exposed_disguise_bodies: None,
+        prev_exposed_disguise_bodies: None,
         visible_mischief_units: &visible_mischief_units,
         visible_disguise_illusions: &visible_disguise_illusions,
         oracle: &oracle,
@@ -2414,15 +2416,15 @@ fn a1_disguised_enemy_damage_heal_and_miss_do_not_unmask_real_hero() {
     );
     assert!(matches!(
         projected[0],
-        EventKind::Damaged { source: Some(s), target, .. } if s == enemy_alias && target == own_alias
+        EventKind::Damaged { source: None, target, .. } if target == own_alias
     ));
     assert!(matches!(
         projected[1],
-        EventKind::Healed { source: Some(s), target, .. } if s == enemy_alias && target == own_alias
+        EventKind::Healed { source: None, target, .. } if target == own_alias
     ));
     assert!(matches!(
         projected[2],
-        EventKind::Missed { source: Some(s), target } if s == enemy_alias && target == own_alias
+        EventKind::Missed { source: None, target } if target == own_alias
     ));
     assert!(matches!(
         projected[3],
