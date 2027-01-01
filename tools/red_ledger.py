@@ -5,9 +5,11 @@ Subcommands:
   check      Verify 1-to-1 bijection between `status=OPEN` rows in `tools/red_ledger.tsv` and
              `#[ignore = "pv3 RED: ..."]` tests across all of `crates/`, verify every `CLOSED`
              row resolves to a real non-ignored non-`should_panic` test, and validate
-             `tools/valve_quirks.tsv` entries (`expect_dota_bug("<bug_id>", ...)` in test body).
+             `tools/valve_quirks.tsv` entries (`expect_dota_bug("<bug_id>", ...)` in test body),
+             which the test of every `CLOSED` `clean_rule` row must have.
   unignore   Remove `#[ignore = "pv3 RED: ..."]` lines for a lane's open rows (plus optional
-             `--include-ids` and `--run-pending` passing contracts) and mark them `CLOSED`.
+             `--include-ids` and `--run-pending` passing contracts) and mark them `CLOSED`, or do so
+             for exactly the rows of `--ids-file`, each in the name of its own lane.
   claim      Acquire, list, or release per-file claims under `fcntl.flock` so parallel lanes never
              collide on unowned files.
   registries Verify that git diffs on append-only protocol registries only append new lines (never
@@ -1214,6 +1216,17 @@ def scan_expect_dota_bug_calls(root: Path) -> list[tuple[str | None, str, int, s
     return found
 
 
+def _quirk_tests(quirks_path: Path) -> set[tuple[str, str]]:
+    """Returns the `(scenario_file, test_fn)` of every row of the quirk registry."""
+    if not quirks_path.exists():
+        return set()
+    with quirks_path.open("r", encoding="utf-8", newline="") as fh:
+        return {
+            ((row.get("scenario_file") or "").strip(), (row.get("test_fn") or "").strip())
+            for row in csv.DictReader(fh, delimiter="\t")
+        }
+
+
 def check_quirks_registry(
     root: Path, quirks_path: Path, *, enforce_unregistered: bool = True
 ) -> list[str]:
@@ -1381,6 +1394,7 @@ def cmd_check(
     open_keys: dict[tuple[str, str], dict[str, str]] = {}
     file_cache: dict[str, str] = {}
     server_helper_cache: dict[str, set[str]] = {}
+    quirk_tests = _quirk_tests(quirks_path)
     closed_count = 0
 
     for idx, row in enumerate(rows, start=2):
@@ -1438,6 +1452,12 @@ def cmd_check(
                     problems.append(
                         f"ledger {rid}: CLOSED test fn {fn_name!r} in {file_part} must not use #[should_panic]"
                     )
+                if row["evidence_kind"].strip() == "clean_rule":
+                    clean_rule = f"ledger {rid}: clean_rule test {fn_name!r} in {file_part}"
+                    if not _scan_expect_dota_bug_in_text(info.body):
+                        problems.append(f"{clean_rule} never calls expect_dota_bug(...)")
+                    if (file_part, fn_name) not in quirk_tests:
+                        problems.append(f"{clean_rule} has no row in {quirks_path.name}")
 
         if _R4_OR_LATER_RE.match(rid):
             ev_kind = row["evidence_kind"].strip()
@@ -1706,6 +1726,29 @@ def find_passing_pending_tests(
     return passing
 
 
+def _close_rows(root: Path, rows: list[dict[str, str]], lane: str | None, *, dry_run: bool) -> list[str]:
+    """Takes the ignore marks off the tests of `rows` and closes each row for `lane`, or for its own if `None`.
+
+    Returns the IDs it closed: a row whose test carries no mark stays open.
+    """
+    by_file: dict[str, list[dict[str, str]]] = {}
+    for row in rows:
+        by_file.setdefault(row["file:line"].split(":", 1)[0].strip(), []).append(row)
+    closed_ids: list[str] = []
+    for rel_file, file_rows in sorted(by_file.items()):
+        rs_path = root / rel_file
+        if not rs_path.is_file():
+            raise FileNotFoundError(f"missing file {rel_file}")
+        target_fns = {row["test_fn"].strip() for row in file_rows}
+        removed = remove_ignore_for_tests(rs_path, target_fns, dry_run=dry_run)
+        for row in file_rows:
+            if row["test_fn"].strip() in removed:
+                row["status"] = "CLOSED"
+                row["closed_by"] = lane or row["wave_id"].strip()
+                closed_ids.append(row["id"].strip())
+    return closed_ids
+
+
 def cmd_unignore(
     root: Path,
     ledger_path: Path,
@@ -1728,26 +1771,6 @@ def cmd_unignore(
     rows = load_ledger(ledger_path)
     extra_ids = {s.strip() for s in include_ids if s.strip()}
 
-    def _apply_unignore(target_rows: list[dict[str, str]]) -> list[str]:
-        by_file: dict[str, list[dict[str, str]]] = {}
-        for r in target_rows:
-            rel = r["file:line"].split(":", 1)[0].strip()
-            by_file.setdefault(rel, []).append(r)
-        closed_here: list[str] = []
-        for rel_file, file_rows in sorted(by_file.items()):
-            target_fns = {r["test_fn"].strip() for r in file_rows}
-            rs_path = root / rel_file
-            if not rs_path.is_file():
-                raise FileNotFoundError(f"missing file {rel_file}")
-            removed = remove_ignore_for_tests(rs_path, target_fns, dry_run=dry_run)
-            for r in file_rows:
-                fn = r["test_fn"].strip()
-                if fn in removed:
-                    r["status"] = "CLOSED"
-                    r["closed_by"] = wave
-                    closed_here.append(r["id"].strip())
-        return closed_here
-
     direct_rows = [
         r
         for r in rows
@@ -1756,7 +1779,7 @@ def cmd_unignore(
     ]
 
     try:
-        closed_ids = _apply_unignore(direct_rows)
+        closed_ids = _close_rows(root, direct_rows, wave, dry_run=dry_run)
         if run_pending:
             remaining_open = [r for r in rows if r["status"].strip() == "OPEN"]
             if pending_finder is not None:
@@ -1770,7 +1793,7 @@ def cmd_unignore(
                 for r in remaining_open
                 if (r["file:line"].split(":", 1)[0].strip(), r["test_fn"].strip()) in passing_keys
             ]
-            closed_ids.extend(_apply_unignore(bonus_rows))
+            closed_ids.extend(_close_rows(root, bonus_rows, wave, dry_run=dry_run))
     except FileNotFoundError as err:
         print(f"red_ledger unignore: {err}", file=sys.stderr)
         return 1
@@ -1784,6 +1807,54 @@ def cmd_unignore(
 
     verb = "would unignore" if dry_run else "unignored"
     print(f"red_ledger unignore: {verb} {len(closed_ids)} rows for wave={wave}: {', '.join(closed_ids[:20])}")
+    return 0
+
+
+def cmd_unignore_ids(root: Path, ledger_path: Path, ids_path: Path, *, dry_run: bool) -> int:
+    """Closes exactly the OPEN rows that `ids_path` lists, one ID per line, each for its own lane.
+
+    Writes nothing unless it can close them all.
+    """
+    try:
+        lines = ids_path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError) as err:
+        print(f"red_ledger unignore: cannot read {ids_path}: {err}", file=sys.stderr)
+        return 2
+    rows = load_ledger(ledger_path)
+    by_id = {row["id"].strip(): row for row in rows}
+    listed: dict[str, dict[str, str]] = {}
+    problems = [] if lines else ["lists no ids"]
+    for number, line in enumerate(lines, start=1):
+        row = by_id.get(line)
+        if not line.strip():
+            problems.append(f"line {number}: empty line")
+        elif row is None:
+            problems.append(f"line {number}: unknown id {line!r}")
+        elif line in listed:
+            problems.append(f"line {number}: {line} is listed twice")
+        elif row["status"].strip() != "OPEN":
+            problems.append(f"line {number}: {line} is {row['status'].strip()}, not OPEN")
+        else:
+            listed[line] = row
+    if problems:
+        for problem in problems:
+            print(f"red_ledger unignore: {ids_path}: {problem}", file=sys.stderr)
+        return 2
+
+    targets = list(listed.values())
+    try:
+        unmarked = sorted(listed.keys() - _close_rows(root, targets, None, dry_run=True))
+    except FileNotFoundError as err:
+        print(f"red_ledger unignore: {err}", file=sys.stderr)
+        return 1
+    if unmarked:
+        print(f"red_ledger unignore: no pv3 RED ignore mark on the tests of {', '.join(unmarked)}", file=sys.stderr)
+        return 1
+    if not dry_run:
+        _close_rows(root, targets, None, dry_run=False)
+        save_ledger(ledger_path, rows)
+    verb = "would unignore" if dry_run else "unignored"
+    print(f"red_ledger unignore: {verb} {len(listed)} rows of {ids_path}")
     return 0
 
 
@@ -2485,8 +2556,10 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("check", help="Check 1-to-1 bijection between OPEN ledger rows and #[ignore]d tests.")
 
-    p_un = sub.add_parser("unignore", help="Un-ignore OPEN rows for a wave and mark them CLOSED.")
-    p_un.add_argument("--wave", required=True, help="Lane / wave id (e.g. ORDER, EFFECT, K07, CONV1).")
+    p_un = sub.add_parser("unignore", help="Un-ignore OPEN rows of a wave or of a list and mark them CLOSED.")
+    p_un_rows = p_un.add_mutually_exclusive_group(required=True)
+    p_un_rows.add_argument("--wave", help="Lane / wave id (e.g. ORDER, EFFECT, K07, CONV1).")
+    p_un_rows.add_argument("--ids-file", help="Close exactly the OPEN IDs this file lists, one per line.")
     p_un.add_argument("--include-ids", default="", help="Comma-separated extra ledger IDs to un-ignore.")
     p_un.add_argument(
         "--run-pending",
@@ -2520,6 +2593,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "check":
         return cmd_check(root, ledger, quirks)
+    if args.cmd == "unignore" and args.ids_file is not None:
+        if args.include_ids or args.run_pending:
+            p_un.error("--ids-file closes exactly the listed rows: drop --include-ids and --run-pending")
+        return cmd_unignore_ids(root, ledger, Path(args.ids_file).resolve(), dry_run=args.dry_run)
     if args.cmd == "unignore":
         extra = [s for s in args.include_ids.split(",") if s.strip()]
         return cmd_unignore(
