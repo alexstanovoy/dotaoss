@@ -15,7 +15,8 @@ pub const MAX_BLOCKS: usize = 1 << 21;
 /// A block that comes to less than this counts as so much. Packers make many such, and a call may take several of them.
 const SMALL_BLOCK_BYTES: usize = 16 * 1024;
 
-const MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
+/// What a Zstandard frame starts with.
+pub const MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
 /// The end of a frame that has lost its own: an empty last block.
 pub const EMPTY_LAST_BLOCK: [u8; 3] = [1, 0, 0];
 
@@ -93,6 +94,10 @@ fn block(start: &[u8]) -> Result<Option<(usize, bool)>, StreamError> {
 pub(crate) struct Room(usize);
 
 impl Room {
+    pub const fn of(bytes: usize) -> Self {
+        Self(bytes)
+    }
+
     pub const fn of_a_call() -> Self {
         Self(MAX_UNPACKED_PER_CALL)
     }

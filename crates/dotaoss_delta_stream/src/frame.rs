@@ -307,6 +307,22 @@ impl<'a> Frame<'a> {
     }
 }
 
+/// The tick of the record that starts a chunk of a log. The end of the record may be missing.
+#[cfg(feature = "log")]
+pub(crate) fn tick_of_start(record: &[u8]) -> Result<u32, StreamError> {
+    let (lead, body) = Lead::split(record)?;
+    let mut reader = Reader::new(body);
+    match lead.tag {
+        Tag::Snapshot => {
+            read_origin(&mut reader)?;
+            read_seq(&mut reader)?;
+        }
+        Tag::Sideband => {}
+        _ => return Err(StreamError::Gap),
+    }
+    reader.u32()
+}
+
 /// The head of a bundle; its steps follow, each as [`write_entry`] writes it.
 pub(crate) fn write_bundle_head(out: &mut Vec<u8>, origin: Origin, count: usize) {
     out.push(Tag::Bundle as u8);

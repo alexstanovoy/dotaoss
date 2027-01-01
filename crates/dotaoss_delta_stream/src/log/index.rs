@@ -1,9 +1,9 @@
 //! Where the chunks of a log are. It holds their lengths alone: each begins where the one before ends, so that no two can share a
 //! byte, and together they must fill the space between the header and the index.
 
-use super::{CHUNK_HEADER_BYTES, MAX_CHUNKS};
+use super::{CHUNK_HEADER_BYTES, INDEX_MAGIC, MAX_CHUNKS};
 use crate::StreamError;
-use crate::varint::Reader;
+use crate::varint::{Reader, write_u32, write_u64};
 
 /// Most bytes of an index without its tail.
 pub(super) const MAX_INDEX_BYTES: usize = NUMBER_BYTES * (2 + 2 * MAX_CHUNKS);
@@ -19,10 +19,8 @@ pub struct ChunkEntry {
     pub bytes: u32,
 }
 
-#[cfg(feature = "log-write")]
-pub(super) fn encode(chunks: &[ChunkEntry], last_tick: u32) -> Vec<u8> {
-    use crate::varint::{write_u32, write_u64};
-
+/// The index with its tail.
+pub(super) fn encode(chunks: &[ChunkEntry], last_tick: u32) -> Result<Vec<u8>, StreamError> {
     let mut out = Vec::new();
     write_u64(&mut out, chunks.len() as u64);
     let mut before = 0;
@@ -32,10 +30,13 @@ pub(super) fn encode(chunks: &[ChunkEntry], last_tick: u32) -> Vec<u8> {
         before = chunk.first_tick;
     }
     write_u32(&mut out, last_tick);
-    out
+    let length = u32::try_from(out.len()).map_err(|_| StreamError::TooLarge("the index"))?;
+    out.extend_from_slice(&length.to_le_bytes());
+    out.extend_from_slice(&INDEX_MAGIC);
+    Ok(out)
 }
 
-/// The chunks between `start` and `end`, and the last tick of the log.
+/// The chunks between `start` and `end`, and the last tick of the log. `body` is the index without its tail.
 pub(super) fn decode(
     body: &[u8],
     start: u64,

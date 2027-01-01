@@ -1,18 +1,19 @@
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
 
 use super::index::{self, MAX_INDEX_BYTES};
+use super::recover::{Recovered, recover};
 use super::{
     CHUNK_HEADER_BYTES, ChunkEntry, HEADER_BYTES, INDEX_MAGIC, INDEX_TAIL_BYTES, LogError,
-    MAX_CHUNK_BYTES, MAX_CHUNKS, MAX_LOG_BYTES, MAX_TRAILER_BYTES, ORIGIN, Place, Sum,
-    TRAILER_MAGIC, TRAILER_TAIL_BYTES, read_chunk_header, read_header,
+    MAX_CHUNK_BYTES, MAX_LOG_BYTES, MAX_TRAILER_BYTES, ORIGIN, Place, Sum, TRAILER_MAGIC,
+    TRAILER_TAIL_BYTES, read_chunk_header, read_header,
 };
 use crate::StreamError;
 use crate::chain::{Chain, check};
 use crate::codec::Codec;
-use crate::frame::{Frame, FrameLimits, Lead, Origin, TickSync};
+use crate::frame::{Frame, FrameLimits, Lead, Origin, TickSync, tick_of_start};
 use crate::subscriber::Shown;
-use crate::unpack::{EMPTY_LAST_BLOCK, MAX_BLOCKS, Part, Room, Unpacker};
-use crate::varint::{MAX_U32_BYTES, Reader};
+use crate::unpack::{EMPTY_LAST_BLOCK, Part, Room, Unpacker};
+use crate::varint::Reader;
 
 /// Most records, and most calls of the source, in one [`LogReader::poll`]. A page reads between two pictures.
 const MAX_RECORDS_PER_POLL: usize = 64;
@@ -73,8 +74,9 @@ pub struct LogReader<C: Codec, R> {
     ends: LogEnds,
     chunks: Vec<ChunkEntry>,
     last_tick: u32,
-    /// Whether the log was finished. In one that was not, the last chunk may end anywhere.
     finished: bool,
+    /// Whether the last chunk was being written when the log ended, so that it may end anywhere.
+    cut: bool,
     /// The chunk that is read, or that is next.
     chunk: usize,
     open: Option<Open<C::State>>,
@@ -85,15 +87,26 @@ pub struct LogReader<C: Codec, R> {
 }
 
 impl<C: Codec, R: Read + Seek> LogReader<C, R> {
-    /// Opens a log. One that was never finished has no index: then its chunks are found by their headers, and the last one alone is
-    /// unpacked. What is wrong in a finished log is an error.
+    /// Opens a log. One that was never finished has no index: then its chunks are found by their headers. What lacks at its end is no
+    /// error there, but damage in front of that is one, which [`Self::poll`] tells when it comes to it: it costs the chunk that it is
+    /// in and no other.
     pub fn open(codec: C, mut source: R, limits: FrameLimits) -> Result<Self, LogError> {
         let ends = LogEnds::read(&mut source)?;
         let index = read_index(&mut source, &ends).map_err(at(Place::Index))?;
         let finished = index.is_some();
-        let (chunks, last_tick) = match index {
-            Some(index) => index,
-            None => recover(&mut source, &ends, &limits)?,
+        let Recovered {
+            chunks,
+            last_tick,
+            cut,
+        } = match index {
+            Some((chunks, last_tick)) => Recovered {
+                chunks,
+                last_tick,
+                cut: false,
+            },
+            None => {
+                recover(&mut source, ends.start, ends.end, &limits).map_err(at(Place::Index))?
+            }
         };
         Ok(Self {
             codec,
@@ -103,6 +116,7 @@ impl<C: Codec, R: Read + Seek> LogReader<C, R> {
             chunks,
             last_tick,
             finished,
+            cut,
             chunk: 0,
             open: None,
             target: None,
@@ -189,8 +203,7 @@ impl<C: Codec, R: Read + Seek> LogReader<C, R> {
             let bounds = Bounds {
                 first: self.chunk == 0,
                 newest: next.map_or(self.last_tick, |next| next.first_tick),
-                // Only what was never finished may end anywhere, and only at its end.
-                cut: !self.finished && next.is_none(),
+                cut: self.cut && next.is_none(),
             };
             let ends_log = next.is_none() && !bounds.cut;
             let mut open = match self.open.take() {
@@ -276,6 +289,8 @@ struct Open<S> {
     begun: bool,
     closed: bool,
     sum: Sum,
+    /// What ended the chunk before its time. It is told after all that came before it.
+    damage: Option<StreamError>,
     chain: Option<Chain<S>>,
     shown: Option<u32>,
     /// The tick of the last record of any kind.
@@ -302,6 +317,7 @@ impl<S> Open<S> {
             begun: false,
             closed: false,
             sum: Sum::default(),
+            damage: None,
             chain: None,
             shown: None,
             tick: entry.first_tick,
@@ -328,12 +344,7 @@ impl<S> Open<S> {
                 Err(error) => return Err(error),
             }
             if self.unpacker.part() == Part::End {
-                let whole = self.closed && self.at == self.records.len() && self.left == 0;
-                return if whole || self.bounds.cut {
-                    Ok(Found::End)
-                } else {
-                    Err(StreamError::Truncated)
-                };
+                return self.end();
             }
             if !budget.room.holds_a_block() || !self.fill(source, budget)? {
                 return Ok(Found::Pending);
@@ -343,6 +354,16 @@ impl<S> Open<S> {
             self.unpacker
                 .take(&self.part, &mut budget.room, &mut self.records)?;
             self.clear_part();
+        }
+    }
+
+    /// Whether the chunk may end here, after all that could be unpacked.
+    fn end(&self) -> Result<Found, StreamError> {
+        let whole = self.closed && self.at == self.records.len() && self.left == 0;
+        match self.damage {
+            Some(damage) => Err(damage),
+            None if whole || self.bounds.cut => Ok(Found::End),
+            None => Err(StreamError::Truncated),
         }
     }
 
@@ -375,9 +396,8 @@ impl<S> Open<S> {
         loop {
             let start = self.part.get(..self.part_read).unwrap_or_default();
             let length = match self.unpacker.part().length(start) {
-                // What is no block is what the disk holds behind the end of the writing.
-                Err(_) if self.bounds.cut => return self.end_cut(),
-                length => length?,
+                Ok(length) => length,
+                Err(damage) => return self.end_early(Some(damage)),
             };
             if self.part_read >= length {
                 self.part.truncate(length);
@@ -385,7 +405,8 @@ impl<S> Open<S> {
             }
             let missing = length.saturating_sub(self.part_read);
             if missing as u64 > self.left {
-                return self.end_cut();
+                let damage = (!self.bounds.cut).then_some(StreamError::Truncated);
+                return self.end_early(damage);
             }
             if !self.read_part(source, budget, length)? {
                 return Ok(false);
@@ -419,15 +440,42 @@ impl<S> Open<S> {
         Ok(true)
     }
 
-    /// The chunk ends here, within a part or before what is none. If that may be, an end is put in its place.
-    fn end_cut(&mut self) -> Result<bool, StreamError> {
-        if !self.bounds.cut || self.unpacker.part() != Part::Block {
-            return Err(StreamError::Truncated);
+    /// The chunk ends within a part or before what is none. The unpacker still holds back what came before, which is good: an end is
+    /// put in the place of what is missing.
+    fn end_early(&mut self, damage: Option<StreamError>) -> Result<bool, StreamError> {
+        if self.unpacker.part() != Part::Block {
+            return Err(damage.unwrap_or(StreamError::Truncated));
         }
+        self.damage = damage;
         self.left = 0;
         self.part = EMPTY_LAST_BLOCK.to_vec();
         self.part_read = EMPTY_LAST_BLOCK.len();
         Ok(true)
+    }
+
+    /// The tick of the first record, from the first block alone. The header of the chunk is not looked at.
+    fn peek<R: Read + Seek>(
+        &mut self,
+        source: &mut R,
+        budget: &mut Budget,
+    ) -> Result<u32, StreamError> {
+        source.seek(SeekFrom::Current(CHUNK_HEADER_BYTES as i64))?;
+        self.left = self.left.saturating_sub(CHUNK_HEADER_BYTES as u64);
+        for _ in [Part::Header, Part::Block] {
+            if !self.fill(source, budget)? {
+                return Err(StreamError::Io(ErrorKind::WouldBlock));
+            }
+            self.unpacker
+                .take(&self.part, &mut budget.room, &mut self.records)?;
+            self.clear_part();
+        }
+        if self.unpacker.part() == Part::Block {
+            self.unpacker
+                .take(&EMPTY_LAST_BLOCK, &mut budget.room, &mut self.records)?;
+        }
+        let mut reader = Reader::new(&self.records);
+        reader.u64()?;
+        tick_of_start(reader.rest())
     }
 
     /// Plays the next record.
@@ -470,20 +518,17 @@ impl<S> Open<S> {
         (whole, whole.get(record.head..).unwrap_or_default())
     }
 
-    fn play_frame<C: Codec<State = S>>(
-        &mut self,
-        codec: &C,
-        frame: Frame<'_>,
-        target: &mut Option<u32>,
-        out: &mut Vec<LogEvent<S>>,
-    ) -> Result<(), StreamError> {
+    /// Whether a record may stand here, by its kind and its tick; that tick.
+    fn admit(&mut self, frame: &Frame<'_>) -> Result<u32, StreamError> {
         let begins = !std::mem::replace(&mut self.begun, true);
         // Every chunk can be read alone, and only before the first state is there nothing to start from.
-        if begins && !self.bounds.first && !matches!(frame, Frame::Snapshot(_)) {
-            return Err(StreamError::Gap);
-        }
-        let tick = tick_of(&frame)?;
-        if begins && tick != self.first_tick {
+        let starts = match frame {
+            Frame::Snapshot(_) => true,
+            Frame::Sideband(_) => self.bounds.first,
+            _ => false,
+        };
+        let tick = tick_of(frame)?;
+        if begins && (!starts || tick != self.first_tick) {
             return Err(StreamError::Gap);
         }
         let last = match frame {
@@ -502,6 +547,17 @@ impl<S> Open<S> {
         }
         self.tick = self.tick.max(tick);
         self.closed = matches!(frame, Frame::TickSync(TickSync { hash: Some(_), .. }));
+        Ok(tick)
+    }
+
+    fn play_frame<C: Codec<State = S>>(
+        &mut self,
+        codec: &C,
+        frame: Frame<'_>,
+        target: &mut Option<u32>,
+        out: &mut Vec<LogEvent<S>>,
+    ) -> Result<(), StreamError> {
+        let tick = self.admit(&frame)?;
         // The state that is sought is the one before this record.
         if let Some(sought) = target.filter(|sought| *sought < tick && self.chain.is_some()) {
             self.settle(codec, sought, out);
@@ -531,7 +587,7 @@ impl<S> Open<S> {
             // The end of a chunk that stands for its records alone, whose sum was taken out of the hash.
             Frame::TickSync(sync) if sync.seq == 0 => {
                 return match sync.hash {
-                    Some(0) if !begins => Ok(()),
+                    Some(0) => Ok(()),
                     _ => Err(StreamError::WrongHash),
                 };
             }
@@ -609,7 +665,7 @@ fn at(place: Place) -> impl Fn(StreamError) -> LogError {
     move |cause| LogError { place, cause }
 }
 
-fn read_at<R: Read + Seek>(
+pub(super) fn read_at<R: Read + Seek>(
     source: &mut R,
     offset: u64,
     room: &mut [u8],
@@ -712,115 +768,41 @@ fn read_index<R: Read + Seek>(
     index::decode(&body, ends.start, end).map(Some)
 }
 
-/// The chunks of a log that was never finished. It ends within its last chunk, or within the index that was being written.
-fn recover<R: Read + Seek>(
+/// A chunk is looked at by itself, before its place in the log is known.
+const ANYWHERE: Bounds = Bounds {
+    first: true,
+    newest: u32::MAX,
+    cut: true,
+};
+
+/// The tick of a chunk's first record; none if its first block is damaged. A source that blocks cannot be recovered from.
+pub(super) fn first_tick_of<R: Read + Seek>(
     source: &mut R,
-    ends: &LogEnds,
-    limits: &FrameLimits,
-) -> Result<Chunks, LogError> {
-    let mut chunks: Vec<ChunkEntry> = Vec::new();
-    let mut offset = ends.start;
-    while chunks.len() < MAX_CHUNKS {
-        let before = chunks.last().map_or(0, |chunk| chunk.first_tick);
-        let place = at(Place::Chunk {
-            chunk: chunks.len(),
-            tick: before,
-        });
-        let Some((entry, whole)) = find_chunk(source, offset, ends.end).map_err(&place)? else {
-            break;
-        };
-        if entry.first_tick < before {
-            let next = entry.first_tick;
-            return Err(place(StreamError::TickWentBack { last: before, next }));
-        }
-        chunks.push(entry);
-        offset = offset.saturating_add(u64::from(entry.bytes));
-        if !whole {
-            break;
-        }
+    entry: ChunkEntry,
+    room: &mut Room,
+) -> Result<Option<u32>, StreamError> {
+    let mut budget = Budget {
+        records: 1,
+        room: Room::endless(),
+        reads: usize::MAX,
+    };
+    std::mem::swap(&mut budget.room, room);
+    let tick = Open::<()>::new(source, entry, ANYWHERE)
+        .and_then(|mut open| open.peek(source, &mut budget));
+    std::mem::swap(&mut budget.room, room);
+    match tick {
+        Err(error @ StreamError::Io(_)) => Err(error),
+        tick => Ok(tick.ok()),
     }
-    while let Some(&last) = chunks.last() {
-        let place = at(Place::Chunk {
-            chunk: chunks.len().saturating_sub(1),
-            tick: last.first_tick,
-        });
-        if let Some(tick) = last_tick_of(source, last, limits).map_err(place)? {
-            return Ok((chunks, tick));
-        }
-        // It was cut before its first record.
-        chunks.pop();
-    }
-    Ok((chunks, 0))
 }
 
-/// The chunk at `offset`, by the headers of its blocks, and whether all of it is there. None if no chunk starts there.
-fn find_chunk<R: Read + Seek>(
-    source: &mut R,
-    offset: u64,
-    end: u64,
-) -> Result<Option<(ChunkEntry, bool)>, StreamError> {
-    let mut at = offset.saturating_add(CHUNK_HEADER_BYTES as u64);
-    if at > end {
-        return Ok(None);
-    }
-    let mut header = [0; CHUNK_HEADER_BYTES];
-    read_at(source, offset, &mut header)?;
-    let first_tick = match read_chunk_header(header) {
-        Ok(first_tick) => first_tick,
-        // The start of an index.
-        Err(StreamError::Magic) => return Ok(None),
-        Err(error) => return Err(error),
-    };
-    let mut part = Part::Header;
-    let mut blocks = MAX_BLOCKS;
-    while part != Part::End {
-        // The header takes at most 14 bytes, and the first three of a block tell how long it is.
-        let mut start = [0u8; MAX_U32_BYTES];
-        let wanted = match part {
-            Part::Header => start.len(),
-            _ => 3,
-        };
-        let there = usize::try_from(end.saturating_sub(at)).unwrap_or(usize::MAX);
-        if there < wanted || blocks == 0 {
-            break;
-        }
-        blocks = blocks.saturating_sub(1);
-        let start = start.get_mut(..wanted).unwrap_or_default();
-        read_at(source, at, start)?;
-        // Damage ends the chunk as a cut does. Who reads it comes to it and tells.
-        let (Ok(length), Ok(following)) = (part.length(start), part.following(start)) else {
-            break;
-        };
-        let next = at.saturating_add(length as u64);
-        if next > end {
-            break;
-        }
-        at = next;
-        part = following;
-    }
-    let whole = part == Part::End;
-    let stop = if whole { at } else { end };
-    let bytes = u32::try_from(stop.saturating_sub(offset)).unwrap_or(u32::MAX);
-    let entry = ChunkEntry {
-        first_tick,
-        offset,
-        bytes,
-    };
-    Ok(Some((entry, whole)))
-}
-
-/// The newest tick in a chunk that may be cut short, up to the first damage in it. None if it was cut before its first record.
-fn last_tick_of<R: Read + Seek>(
+/// The newest tick in a chunk, up to the first damage in it. None if it ends before its first record does.
+pub(super) fn newest_tick_of<R: Read + Seek>(
     source: &mut R,
     entry: ChunkEntry,
     limits: &FrameLimits,
 ) -> Result<Option<u32>, StreamError> {
-    let bounds = Bounds {
-        first: true,
-        newest: u32::MAX,
-        cut: true,
-    };
-    let mut open = Open::<()>::new(source, entry, bounds)?;
+    let mut open = Open::<()>::new(source, entry, ANYWHERE)?;
     let mut newest = None;
     // The chunk unpacks to no more than its limit, so this ends. A source that blocks cannot be recovered from.
     loop {

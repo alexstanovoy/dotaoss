@@ -27,6 +27,7 @@ use crate::frame::{Change, Frame, Origin, Snapshot, TickSync};
 mod cap;
 mod index;
 mod reader;
+mod recover;
 #[cfg(feature = "log-write")]
 mod writer;
 

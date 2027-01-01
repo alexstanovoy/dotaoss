@@ -5,9 +5,9 @@ use zstd::stream::write::Encoder;
 
 use super::cap::Cap;
 use super::{
-    CHUNK_TICKS, ChunkEntry, FULL_CHUNK_BYTES, INDEX_MAGIC, MAX_CHUNK_BYTES, MAX_LOG_BYTES,
-    MAX_STATE_BYTES, MAX_TRAILER_BYTES, MAX_USER_HEADER_BYTES, ORIGIN, Sum, TRAILER_MAGIC, Trailer,
-    chunk_header, header, index,
+    CHUNK_TICKS, ChunkEntry, FULL_CHUNK_BYTES, MAX_CHUNK_BYTES, MAX_LOG_BYTES, MAX_STATE_BYTES,
+    MAX_TRAILER_BYTES, MAX_USER_HEADER_BYTES, ORIGIN, Sum, TRAILER_MAGIC, Trailer, chunk_header,
+    header, index,
 };
 use crate::StreamError;
 use crate::chain::{Mark, Steps};
@@ -245,10 +245,7 @@ impl<C: Codec, W: Write> LogWriter<C, W> {
         let Sink::Plain(mut output) = self.sink else {
             return Err(StreamError::Closed);
         };
-        let mut end = index::encode(&self.chunks, self.tick);
-        let length = u32::try_from(end.len()).map_err(|_| StreamError::TooLarge("the index"))?;
-        end.extend_from_slice(&length.to_le_bytes());
-        end.extend_from_slice(&INDEX_MAGIC);
+        let mut end = index::encode(&self.chunks, self.tick)?;
         let reserve = self.config.trailer_reserve;
         let length = |trailer: &Trailer| u32::try_from(trailer.bytes.len()).ok();
         let fits = trailer.and_then(|trailer| {
