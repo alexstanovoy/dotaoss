@@ -7,7 +7,7 @@ pub use luagee::{
     ModuleName, StrId, TableId, Value, Vm, number,
 };
 
-#[cfg(all(not(feature = "aot"), feature = "native", target_os = "linux"))]
+#[cfg(all(not(feature = "aot"), feature = "native", unix))]
 pub use luagee::ModuleNameError;
 
 #[cfg(feature = "aot")]
@@ -19,7 +19,7 @@ pub use luagee_aot_rt::host::{
     ModuleName, StrId, TableId, Value, Vm, number,
 };
 
-#[cfg(all(feature = "aot", feature = "native", target_os = "linux"))]
+#[cfg(all(feature = "aot", feature = "native", unix))]
 pub use luagee_aot_rt::host::ModuleNameError;
 
 #[cfg(feature = "aot")]

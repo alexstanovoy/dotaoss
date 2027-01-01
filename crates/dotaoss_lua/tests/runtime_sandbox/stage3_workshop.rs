@@ -166,7 +166,7 @@ fn failed_initializer_does_not_receive_initialization_fuel_again_on_retry() {
     );
 }
 
-#[cfg(all(feature = "native", target_os = "linux"))]
+#[cfg(all(feature = "native", unix))]
 #[test]
 fn finite_mode_desires_pass_one_and_nan_leaves_other_workshop_modes_eligible() {
     use dotaoss_lua::native::{HeroSelection, NativeConfig, NativeTeam, load_modules};
@@ -234,7 +234,7 @@ fn finite_mode_desires_pass_one_and_nan_leaves_other_workshop_modes_eligible() {
     assert!(!nan_turn.bots[0].orders.is_empty());
 }
 
-#[cfg(all(feature = "native", target_os = "linux"))]
+#[cfg(all(feature = "native", unix))]
 #[test]
 fn boolean_mode_desires_read_as_zero_in_workshop_packs_as_the_reference_reads_a_number() {
     use dotaoss_lua::native::{HeroSelection, NativeConfig, NativeTeam, load_modules};
@@ -285,7 +285,7 @@ fn boolean_mode_desires_read_as_zero_in_workshop_packs_as_the_reference_reads_a_
     );
 }
 
-#[cfg(all(feature = "native", target_os = "linux"))]
+#[cfg(all(feature = "native", unix))]
 #[test]
 fn prepared_seat_modules_share_tables_and_the_first_bot_capture() {
     use dotaoss_lua::native::{HeroSelection, NativeConfig, NativeTeam, load_modules};

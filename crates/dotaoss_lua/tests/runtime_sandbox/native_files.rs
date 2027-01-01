@@ -28,6 +28,28 @@ impl Drop for Directory {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn make_fifo(path: &Path) {
+    rustix::fs::mknodat(
+        rustix::fs::CWD,
+        path,
+        rustix::fs::FileType::Fifo,
+        rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
+        0,
+    )
+    .expect("fifo");
+}
+
+/// `rustix` offers no FIFO creation on Apple platforms.
+#[cfg(not(target_os = "linux"))]
+fn make_fifo(path: &Path) {
+    let status = std::process::Command::new("mkfifo")
+        .arg(path)
+        .status()
+        .expect("mkfifo");
+    assert!(status.success(), "fifo");
+}
+
 #[test]
 fn preloaded_modules_use_distinct_roots_and_need_no_files_during_think() {
     let pack = Directory::new();
@@ -67,14 +89,7 @@ fn source_reader_refuses_unsafe_sources_with_relative_diagnostics() {
                 std::os::unix::fs::symlink(outside.path().join("secret.lua"), &file)
                     .expect("symlink");
             }
-            1 => rustix::fs::mknodat(
-                rustix::fs::CWD,
-                &file,
-                rustix::fs::FileType::Fifo,
-                rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
-                0,
-            )
-            .expect("fifo"),
+            1 => make_fifo(&file),
             _ => std::fs::write(&file, [b' '; 17]).expect("oversize"),
         }
         let error = dotaoss_lua::native::load_modules(
