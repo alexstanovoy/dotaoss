@@ -1008,6 +1008,7 @@ dependencies = [
  "crc32fast",
  "foldhash",
  "hashbrown 0.16.1",
+ "libm",
  "lz4_flex",
  "meshoptimizer-rs",
  "png",
