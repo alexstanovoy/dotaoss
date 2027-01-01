@@ -12,7 +12,7 @@ use std::time::Duration;
 
 #[cfg(feature = "parity")]
 use dotaoss_core::projection::SideProjector;
-use dotaoss_proto::{EntityId, WorldView};
+use dotaoss_proto::{EntityId, EventKind, WorldView};
 #[cfg(feature = "parity")]
 use dotaoss_proto::{FrameReader, ReplayRecord, ServerMsg, Team, Tick, encode_frame_to_vec};
 #[cfg(feature = "parity")]
@@ -98,10 +98,29 @@ pub fn without_handles(view: &WorldView) -> WorldView {
     for zone in &mut norm.ground_zones {
         zone.host = zone.host.map(|_| NAMELESS);
     }
+    for skipped in &mut norm.skipped_ticks {
+        for ev in &mut skipped.events {
+            ev.visit_ids(&mut |id| *id = NAMELESS);
+        }
+    }
     zero_and_sort(&mut norm.later, |fact| {
         fact.visit_ids(&mut |id| *id = NAMELESS);
     });
     norm
+}
+
+/// Normalizes a slice of wire [`EventKind`] values by zeroing per-team opaque [`EntityId`]
+/// handles so live and replayed event batches can be compared independently of alias seeds.
+#[must_use]
+pub fn events_without_handles(events: &[EventKind]) -> Vec<EventKind> {
+    events
+        .iter()
+        .map(|event| {
+            let mut norm = event.clone();
+            norm.visit_ids(&mut |id| *id = NAMELESS);
+            norm
+        })
+        .collect()
 }
 
 #[cfg(feature = "parity")]
@@ -193,24 +212,25 @@ impl TestServer {
     }
 
     #[track_caller]
-    fn project_replay_views_by_tick(
+    fn project_replay_ticks(
         &mut self,
         teams: &[Team],
-    ) -> Vec<(Team, BTreeMap<Tick, WorldView>)> {
+    ) -> Vec<(Team, BTreeMap<Tick, (WorldView, Vec<EventKind>)>)> {
         self.require_recorded("replay parity");
         self.drain_local_records();
         let start_rec = ReplayRecord::Msg(self.match_start.clone());
-        let mut projectors: Vec<(Team, SideProjector, BTreeMap<Tick, WorldView>)> = teams
-            .iter()
-            .map(|&team| {
-                let mut projector = SideProjector::for_replay(team);
-                assert!(
-                    projector.project_record(&start_rec).is_some(),
-                    "MatchStart must project into team view"
-                );
-                (team, projector, BTreeMap::new())
-            })
-            .collect();
+        let mut projectors: Vec<(Team, SideProjector, BTreeMap<Tick, (WorldView, Vec<EventKind>)>)> =
+            teams
+                .iter()
+                .map(|&team| {
+                    let mut projector = SideProjector::for_replay(team);
+                    assert!(
+                        projector.project_record(&start_rec).is_some(),
+                        "MatchStart must project into team view"
+                    );
+                    (team, projector, BTreeMap::new())
+                })
+                .collect();
         let mut reader = FrameReader::new();
         for record in &self.recorded_tape {
             let frame = encode_frame_to_vec(record).expect("encode replay record");
@@ -219,15 +239,15 @@ impl TestServer {
                 .next_message()
                 .expect("decode replay record")
                 .expect("complete replay record");
-            for (_, projector, views) in &mut projectors {
+            for (_, projector, ticks) in &mut projectors {
                 if let Some(ServerMsg::Tick(rec)) = projector.project_record(&decoded) {
-                    views.insert(rec.tick, rec.view);
+                    ticks.insert(rec.tick, (rec.view, rec.events));
                 }
             }
         }
         projectors
             .into_iter()
-            .map(|(team, _, views)| (team, views))
+            .map(|(team, _, ticks)| (team, ticks))
             .collect()
     }
 
@@ -236,12 +256,30 @@ impl TestServer {
     #[track_caller]
     pub fn project_replay_views(&mut self, team: Team) -> BTreeMap<Duration, WorldView> {
         let rate = self.tick_rate();
-        self.project_replay_views_by_tick(&[team])
+        self.project_replay_ticks(&[team])
             .pop()
             .expect("single team projection")
             .1
             .into_iter()
-            .map(|(t, view)| (instant_to_duration(t, rate), view))
+            .map(|(t, (view, _))| (instant_to_duration(t, rate), view))
+            .collect()
+    }
+
+    /// Round-trips all recorded [`ReplayRecord`]s through wire framing and projects them for
+    /// `team` via [`SideProjector`], returning per-tick `(WorldView, Vec<EventKind>)` keyed by
+    /// elapsed simulation [`Duration`].
+    #[track_caller]
+    pub fn project_replay_ticks_by_time(
+        &mut self,
+        team: Team,
+    ) -> BTreeMap<Duration, (WorldView, Vec<EventKind>)> {
+        let rate = self.tick_rate();
+        self.project_replay_ticks(&[team])
+            .pop()
+            .expect("single team projection")
+            .1
+            .into_iter()
+            .map(|(t, tick)| (instant_to_duration(t, rate), tick))
             .collect()
     }
 
@@ -282,11 +320,11 @@ impl TestServer {
                 )
             });
         let replayed = self
-            .project_replay_views_by_tick(&[team])
+            .project_replay_ticks(&[team])
             .pop()
             .expect("single team projection")
             .1;
-        let projected = replayed.get(&mark.tick).unwrap_or_else(|| {
+        let (projected, _) = replayed.get(&mark.tick).unwrap_or_else(|| {
             panic!(
                 "dotaoss_testkit: no replayed snapshot for {team:?} at t={}",
                 format_duration(mark.time)
@@ -306,7 +344,7 @@ impl TestServer {
         &self,
         team: Team,
         mark: Checkpoint,
-        replayed: &BTreeMap<Tick, WorldView>,
+        replayed: &BTreeMap<Tick, (WorldView, Vec<EventKind>)>,
     ) {
         let seat = self
             .first_seat_on(team)
@@ -319,9 +357,17 @@ impl TestServer {
              (did you enable `.with_replay_parity()` and advance simulation?)",
             format_duration(mark.time)
         );
+        let mut live_events_by_time: BTreeMap<Duration, Vec<EventKind>> = BTreeMap::new();
+        for ev in self.events[seat].iter().filter(|ev| ev.seq >= mark.seq) {
+            live_events_by_time
+                .entry(ev.time)
+                .or_default()
+                .push(ev.kind.clone());
+        }
         for live in live_slice {
-            let live_time = format_duration(instant_to_duration(live.tick, rate));
-            let projected = replayed.get(&live.tick).unwrap_or_else(|| {
+            let tick_time = instant_to_duration(live.tick, rate);
+            let live_time = format_duration(tick_time);
+            let (projected, projected_events) = replayed.get(&live.tick).unwrap_or_else(|| {
                 panic!("dotaoss_testkit: missing replayed snapshot for {team:?} at t={live_time}")
             });
             assert_eq!(
@@ -329,30 +375,38 @@ impl TestServer {
                 without_handles(live),
                 "{team:?} live-vs-replay mismatch at t={live_time}"
             );
+            let live_events = live_events_by_time
+                .get(&tick_time)
+                .map_or(&[][..], Vec::as_slice);
+            assert_eq!(
+                events_without_handles(projected_events),
+                events_without_handles(live_events),
+                "{team:?} live-vs-replay event mismatch at t={live_time}"
+            );
         }
     }
 
     /// Asserts that `team`'s live snapshots and wire-framed [`SideProjector`] replay snapshots
-    /// match (full [`WorldView`], handle-normalized) across every frame since `mark`.
+    /// and events match (handle-normalized) across every frame since `mark`.
     #[track_caller]
     pub fn assert_replay_parity_since(&mut self, team: Team, mark: Checkpoint) {
         let replayed = self
-            .project_replay_views_by_tick(&[team])
+            .project_replay_ticks(&[team])
             .pop()
             .expect("single team projection")
             .1;
         self.check_team_parity_against(team, mark, &replayed);
     }
 
-    /// Asserts full handle-normalized live-vs-replay parity since `mark` for every team present
-    /// in the match, encoding and decoding the recorded tape once.
+    /// Asserts full handle-normalized live-vs-replay view and event parity since `mark` for
+    /// every team present in the match, encoding and decoding the recorded tape once.
     #[track_caller]
     pub fn assert_all_replay_parity_since(&mut self, mark: Checkpoint) {
         let teams: Vec<Team> = [Team::Radiant, Team::Dire]
             .into_iter()
             .filter(|&team| self.first_seat_on(team).is_some())
             .collect();
-        let projected_by_team = self.project_replay_views_by_tick(&teams);
+        let projected_by_team = self.project_replay_ticks(&teams);
         for (team, replayed) in &projected_by_team {
             self.check_team_parity_against(*team, mark, replayed);
         }

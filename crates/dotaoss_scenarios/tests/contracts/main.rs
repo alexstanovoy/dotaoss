@@ -5,6 +5,7 @@
 
 mod client_and_replay_parity;
 mod order_legality;
+mod twin_worlds;
 mod view_privacy;
 mod view_units;
 mod view_world;

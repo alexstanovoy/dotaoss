@@ -1316,6 +1316,33 @@ fn objectives_click_legality_parity_fiends_gate() {
 
 type JumpTold = (Option<Vec2>, Option<Vec2>, Rc, Option<Inflictor>);
 
+fn jumps_since(
+    s: &TestServer,
+    seat: SeatHandle,
+    mark: dotaoss_testkit::Checkpoint,
+) -> Vec<(EntityId, JumpTold)> {
+    s.events_for(seat)
+        .since(mark)
+        .all()
+        .filter_map(|ev| match ev.kind {
+            EventKind::PositionDiscontinuity {
+                entity,
+                from,
+                to,
+                cause,
+                inflictor,
+            } => Some((entity, (from, to, cause, inflictor))),
+            _ => None,
+        })
+        .collect()
+}
+
+fn wait_jump_since(s: &mut TestServer, seat: SeatHandle, mark: dotaoss_testkit::Checkpoint) {
+    s.wait_until(4.s(), "PositionDiscontinuity emitted", |s| {
+        !jumps_since(s, seat, mark).is_empty()
+    });
+}
+
 fn jumps_for(s: &TestServer, seat: SeatHandle) -> Vec<(EntityId, JumpTold)> {
     s.events_for(seat)
         .all()
@@ -1511,24 +1538,24 @@ fn position_jumps_fog_redaction_and_replay_parity() {
     let (mut s, [p, a]) = jump_duel([HeroId::PUDGE, HeroId::AXE], 1400, false, true);
     let mark = s.checkpoint();
     s.hero(p).item(ItemId::BLINK_DAGGER);
-    s.clear_events();
+    let blink_out = s.checkpoint();
     let start = s.view(p).pos;
     assert!(s.can_see(a, p));
     s.hero(p)
         .use_item_on(ItemId::BLINK_DAGGER, offset(start, -850, -850));
-    wait_jump(&mut s, p);
+    wait_jump_since(&mut s, p, blink_out);
     assert!(!s.can_see(a, p));
     assert_eq!(
-        jumps_for(&s, a)[0].1,
+        jumps_since(&s, a, blink_out)[0].1,
         (Some(start), None, Rc::Blink, DAGGER_INF)
     );
 
-    s.clear_events();
+    let blink_in = s.checkpoint();
     s.hero(p).refresh().use_item_on(ItemId::BLINK_DAGGER, start);
-    wait_jump(&mut s, a);
+    wait_jump_since(&mut s, a, blink_in);
     let arrived = s.view(p).pos;
     assert_eq!(
-        jumps_for(&s, a)[0].1,
+        jumps_since(&s, a, blink_in)[0].1,
         (None, Some(arrived), Rc::Blink, DAGGER_INF)
     );
     s.assert_all_replay_parity_since(mark);
@@ -1536,14 +1563,14 @@ fn position_jumps_fog_redaction_and_replay_parity() {
     let (mut s, [p, a]) = jump_duel([HeroId::PUDGE, HeroId::AXE], 6000, false, true);
     let mark = s.checkpoint();
     s.hero(p).item(ItemId::BLINK_DAGGER);
-    s.clear_events();
+    let fog_blink = s.checkpoint();
     let start = s.view(p).pos;
     assert!(!s.can_see(a, p));
     s.hero(p)
         .use_item_on(ItemId::BLINK_DAGGER, offset(start, 0, 1000));
-    wait_jump(&mut s, p);
-    assert_eq!(jumps_for(&s, p).len(), 1);
-    assert!(jumps_for(&s, a).is_empty());
+    wait_jump_since(&mut s, p, fog_blink);
+    assert_eq!(jumps_since(&s, p, fog_blink).len(), 1);
+    assert!(jumps_since(&s, a, fog_blink).is_empty());
     s.assert_all_replay_parity_since(mark);
 }
 
