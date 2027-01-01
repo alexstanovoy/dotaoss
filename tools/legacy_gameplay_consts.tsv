@@ -796,7 +796,6 @@ const	crates/dotaoss_sim/src/game/ability_draft.rs	DEFAULT_AD_EXTRA_HEROES
 const	crates/dotaoss_sim/src/game/admission/proofs.rs	MOST_HELD
 const	crates/dotaoss_sim/src/game/area_scratch.rs	AREA_POOL
 const	crates/dotaoss_sim/src/game/area_scratch.rs	INITIAL_BUFFERS
-const	crates/dotaoss_sim/src/game/clearance.rs	HALF_DIAGONAL
 const	crates/dotaoss_sim/src/game/components/abaddon.rs	MAX_APHOTIC_SHIELDS
 const	crates/dotaoss_sim/src/game/components/abilities.rs	MAX_BOOK_ENTRIES
 const	crates/dotaoss_sim/src/game/components/arc_warden.rs	MAX_FLUXES

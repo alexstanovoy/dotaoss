@@ -16,8 +16,6 @@ const NODES: usize = rules::WALK_CELLS;
 const NODE: i32 = rules::WALK_CELL_SIZE;
 const CAP: i32 = rules::CLEARANCE_CAP;
 const BUCKETS: usize = rules::BUCKETS;
-/// Half the diagonal of a node, rounded up, in world units.
-const HALF_DIAGONAL: i32 = 23;
 /// Radius ceiling (in whole world units) for the bucket-indexed small circle class (trees).
 const SMALL_CIRCLE_MAX: i32 = rules::TREE_RADIUS;
 
@@ -40,6 +38,9 @@ pub struct Clearance {
     blocked_room: Vec<u8>,
     /// The room at every node with everything standing, row-major.
     room: Vec<u8>,
+    /// The closed cells of `blocked`, and the cells that a circle may reach into.
+    closed: CellBits,
+    built: CellBits,
     /// Every circle, centre and radius, in sorted order.
     circles: Vec<(Vec2, Fixed)>,
     /// Where each bucket's small circles begin in `bucket_items`, one more entry
@@ -51,10 +52,6 @@ pub struct Clearance {
     /// Large circles (`radius > SMALL_CIRCLE_MAX`, structures) stored flat alongside
     /// their index in `circles`.
     large_circles: Vec<(Vec2, Fixed, u32)>,
-    /// Widest small-class circle radius, in whole world units (rounded up).
-    widest_small: i32,
-    /// Widest large-class circle radius, in whole world units (rounded up).
-    widest_large: i32,
     /// The widest circle's radius across both classes, in whole world units.
     widest: i32,
 }
@@ -79,6 +76,8 @@ impl Clearance {
     /// A terrain and the room it leaves, with nothing standing on it.
     fn with_room(terrain: CellGrid, terrain_room: Vec<u8>) -> Clearance {
         Clearance {
+            closed: CellBits::closed_in(&terrain),
+            built: CellBits::none(),
             blocked: terrain.clone(),
             blocked_room: terrain_room.clone(),
             terrain,
@@ -88,8 +87,6 @@ impl Clearance {
             bucket_start: vec![0; BUCKETS * BUCKETS + 1],
             bucket_items: Vec::new(),
             large_circles: Vec::new(),
-            widest_small: 0,
-            widest_large: 0,
             widest: 0,
         }
     }
@@ -116,6 +113,8 @@ impl Clearance {
                 }
                 let blocked_room = terrain_room_of(&blocked);
                 let mut field = Clearance {
+                    closed: CellBits::closed_in(&blocked),
+                    built: CellBits::none(),
                     terrain,
                     terrain_room,
                     blocked,
@@ -125,8 +124,6 @@ impl Clearance {
                     bucket_start: vec![0; BUCKETS * BUCKETS + 1],
                     bucket_items: Vec::new(),
                     large_circles: Vec::new(),
-                    widest_small: 0,
-                    widest_large: 0,
                     widest: 0,
                 };
                 field.set_circles(map_circles(map));
@@ -191,18 +188,18 @@ impl Clearance {
     /// trees) in the bucket grid and large circles (structures) in a flat vector.
     fn index_circles(&mut self) {
         let small_limit = Fixed::from_int(SMALL_CIRCLE_MAX).raw;
-        let mut widest_small = 0;
-        let mut widest_large = 0;
+        self.widest = 0;
+        self.built = CellBits::none();
         let mut counts = vec![0u32; BUCKETS * BUCKETS + 1];
         let mut large = Vec::new();
         let mut small_count = 0usize;
         for (index, &(at, radius)) in self.circles.iter().enumerate() {
+            self.widest = self.widest.max(whole_units(radius));
+            self.built.set_about(at, radius);
             if radius.raw <= small_limit {
-                widest_small = widest_small.max(whole_units(radius));
                 counts[bucket_of(at) + 1] += 1;
                 small_count += 1;
             } else {
-                widest_large = widest_large.max(whole_units(radius));
                 large.push((at, radius, index as u32));
             }
         }
@@ -218,9 +215,6 @@ impl Clearance {
                 fill[b] += 1;
             }
         }
-        self.widest_small = widest_small;
-        self.widest_large = widest_large;
-        self.widest = widest_small.max(widest_large);
         self.bucket_start = counts;
         self.bucket_items = items;
         self.large_circles = large;
@@ -251,11 +245,13 @@ impl Clearance {
         }
         self.blocked = next;
         for (cx, cy) in diff.opened {
+            self.closed.set((cx, cy), false);
             let (lo, hi) = cell_node_window(cx, cy);
             self.recompute_blocked(lo, hi);
             self.recompute(lo, hi);
         }
         for (cx, cy) in diff.closed {
+            self.closed.set((cx, cy), true);
             let (lo, hi) = cell_node_window(cx, cy);
             splat_cell(&mut self.blocked_room, cx, cy, lo, hi);
             splat_cell(&mut self.room, cx, cy, lo, hi);
@@ -316,82 +312,6 @@ impl Clearance {
             let (at, radius) = self.circles[index];
             splat(&mut self.room, at, radius, lo, hi);
         }
-    }
-
-    /// Whether a test holds for a circle whose centre lies in a box and
-    /// within a pad of a segment: the box's circles, met bucket row by
-    /// bucket row only in the buckets the padded segment crosses, until the
-    /// first that holds.
-    ///
-    /// A centre within the pad of the segment lies within the pad of some
-    /// point of it, in x and in y alike: in a row of buckets, only the part of
-    /// the segment whose y comes within the pad of the row can bring one
-    /// near, and only within the pad of that part's x.
-    fn any_small_circle_near(
-        &self,
-        from: Vec2,
-        to: Vec2,
-        (lo, hi): (Vec2, Vec2),
-        pad: Fixed,
-        mut holds: impl FnMut(Vec2, Fixed) -> bool,
-    ) -> bool {
-        if self.bucket_items.is_empty() {
-            return false;
-        }
-        let (bx0, by0) = bucket_coords(lo);
-        let (bx1, by1) = bucket_coords(hi);
-        let size = i64::from(rules::BUCKET_SIZE) << Fixed::FRAC_BITS;
-        let last = BUCKETS as i64 - 1;
-        let column = |x: i64| x.div_euclid(size).clamp(0, last) as usize;
-        // A whole unit more: the widest radius is kept in whole units.
-        let pad = i64::from(pad.raw) + (1 << Fixed::FRAC_BITS);
-        let (fx, fy) = (i64::from(from.x.raw), i64::from(from.y.raw));
-        let (dx, dy) = (i64::from(to.x.raw) - fx, i64::from(to.y.raw) - fy);
-        let (y_least, y_most) = (fy.min(fy + dy), fy.max(fy + dy));
-        for by in by0..=by1 {
-            // The edge rows hold whatever lies past the map's edge too.
-            let row_lo = if by == 0 {
-                i64::MIN / 4
-            } else {
-                by as i64 * size - pad
-            };
-            let row_hi = if by as i64 == last {
-                i64::MAX / 4
-            } else {
-                (by as i64 + 1) * size + pad
-            };
-            let (ya, yb) = (row_lo.max(y_least), row_hi.min(y_most));
-            if ya > yb {
-                continue;
-            }
-            let (xa, xb) = if dy == 0 {
-                (fx, fx + dx)
-            } else {
-                // On-map endpoints satisfy |dx|, |dy| < 2^30.17 and |y - fy| <= |dy|,
-                // so |dx * (y - fy)| < 2^60.4 < i64::MAX.
-                let x_at = |y: i64| {
-                    debug_assert!(dx.unsigned_abs() < (1_u64 << 31));
-                    debug_assert!(dy.unsigned_abs() < (1_u64 << 31));
-                    debug_assert!((y - fy).unsigned_abs() <= dy.unsigned_abs());
-                    fx + dx * (y - fy) / dy
-                };
-                (x_at(ya), x_at(yb))
-            };
-            let cx0 = column(xa.min(xb) - pad - 1).max(bx0);
-            let cx1 = column(xa.max(xb) + pad + 1).min(bx1);
-            for bx in cx0..=cx1 {
-                let b = by * BUCKETS + bx;
-                let (start, end) = (self.bucket_start[b], self.bucket_start[b + 1]);
-                for &index in &self.bucket_items[start as usize..end as usize] {
-                    let (at, theirs) = self.circles[index as usize];
-                    let inside = at.x >= lo.x && at.x <= hi.x && at.y >= lo.y && at.y <= hi.y;
-                    if inside && holds(at, theirs) {
-                        return true;
-                    }
-                }
-            }
-        }
-        false
     }
 
     /// Calls back with every circle whose centre lies in a box, by index
@@ -529,89 +449,18 @@ impl Clearance {
     /// along a segment, with or without leave to walk out of one it is
     /// already inside.
     fn segment_clear(&self, from: Vec2, to: Vec2, radius: Fixed, escape: bool) -> bool {
-        let (Some(start), Some(end)) = (Clearance::node_of(from), Clearance::node_of(to)) else {
-            return false;
-        };
-        let nodes = (start, end);
-        // Every point of the segment is within half a diagonal of the centre
-        // of a node it passes, so room above this at every such node keeps
-        // every circle and closed cell a whole unit clear of the body.
-        let filter = whole_units(radius) + HALF_DIAGONAL;
-        if each_node_along(from, to, nodes, |node| self.room_at(node) > filter) {
-            return true;
-        }
-        if self
-            .large_circles
-            .iter()
-            .any(|&(at, theirs, _)| circle_stops(at, theirs, from, to, radius, escape))
-        {
+        if Clearance::node_of(from).is_none() || Clearance::node_of(to).is_none() {
             return false;
         }
-        let pad = radius + rules::units(self.widest_small);
-        let lo = Vec2 {
-            x: from.x.min(to.x) - pad,
-            y: from.y.min(to.y) - pad,
-        };
-        let hi = Vec2 {
-            x: from.x.max(to.x) + pad,
-            y: from.y.max(to.y) + pad,
-        };
-        let blocked = self.any_small_circle_near(from, to, (lo, hi), pad, |at, theirs| {
-            circle_stops(at, theirs, from, to, radius, escape)
+        let blocked = self.closed.any_along(from, to, radius, |cell| {
+            cell_stops(cell, from, to, radius, escape)
         });
-        if blocked {
-            return false;
-        }
-        each_node_along(from, to, nodes, |node| {
-            if self.room_at(node) >= filter {
-                return true;
-            }
-            self.terrain_clear_about(node, filter, from, to, radius, escape)
-        })
-    }
-
-    /// Whether the segment keeps a body clear of every closed cell within
-    /// a reach of a node's centre.
-    fn terrain_clear_about(
-        &self,
-        node: (usize, usize),
-        reach: i32,
-        from: Vec2,
-        to: Vec2,
-        radius: Fixed,
-        escape: bool,
-    ) -> bool {
-        let centre = Clearance::node_center(node);
-        let cells = rules::GRID_CELLS as i32;
-        let cx0 = ((centre.x.to_int() - reach) / rules::GRID_CELL_SIZE).max(0);
-        let cx1 = ((centre.x.to_int() + reach) / rules::GRID_CELL_SIZE).min(cells - 1);
-        let cy0 = ((centre.y.to_int() - reach) / rules::GRID_CELL_SIZE).max(0);
-        let cy1 = ((centre.y.to_int() + reach) / rules::GRID_CELL_SIZE).min(cells - 1);
-        let need = radius.squared_raw();
-        for cy in cy0..=cy1 {
-            for cx in cx0..=cx1 {
-                if self.blocked.cell_open(cx as usize, cy as usize) {
-                    continue;
-                }
-                let lo = Vec2::from_ints(cx * rules::GRID_CELL_SIZE, cy * rules::GRID_CELL_SIZE);
-                let hi = Vec2::from_ints(
-                    (cx + 1) * rules::GRID_CELL_SIZE,
-                    (cy + 1) * rules::GRID_CELL_SIZE,
-                );
-                let nearest = segment_box_distance_squared(from, to, lo, hi);
-                if nearest >= need {
-                    continue;
-                }
-                // Already inside, the body may take a step that comes no
-                // nearer the cell anywhere along it than where it stands.
-                let at_from = point_box_distance_squared(from, lo, hi);
-                if escape && at_from < need && nearest >= at_from {
-                    continue;
-                }
-                return false;
-            }
-        }
-        true
+        !blocked
+            && !(self.built.any_along(from, to, radius, |_| true)
+                && self
+                    .circles
+                    .iter()
+                    .any(|&(at, theirs)| circle_stops(at, theirs, from, to, radius, escape)))
     }
 }
 
@@ -800,6 +649,135 @@ impl Obstacles<'_> {
                         .all(|(at, theirs)| !circle_stops(at, theirs, from, to, radius, true))
             })
     }
+}
+
+/// A cell is this many bits of a raw coordinate wide.
+const CELL_SHIFT: u32 = Fixed::FRAC_BITS + rules::GRID_CELL_SIZE.ilog2();
+const _: () = assert!(1 << CELL_SHIFT == (rules::GRID_CELL_SIZE as i64) << Fixed::FRAC_BITS);
+const CELL_WORDS: usize = rules::GRID_CELLS.div_ceil(u64::BITS as usize);
+
+/// A bit for each cell of the map, laid by rows and once more by columns, so that a straight way is asked about along
+/// whichever it crosses fewer of.
+#[derive(Clone, Debug)]
+struct CellBits([Vec<[u64; CELL_WORDS]>; 2]);
+
+impl CellBits {
+    fn none() -> Self {
+        Self([const { [0; CELL_WORDS] }; 2].map(|row| vec![row; rules::GRID_CELLS]))
+    }
+
+    fn closed_in(cells: &CellGrid) -> Self {
+        let mut bits = Self::none();
+        for cy in 0..rules::GRID_CELLS {
+            for cx in 0..rules::GRID_CELLS {
+                if !cells.cell_open(cx, cy) {
+                    bits.set((cx, cy), true);
+                }
+            }
+        }
+        bits
+    }
+
+    fn set(&mut self, (cx, cy): (usize, usize), on: bool) {
+        for (lines, line, at) in [(0, cy, cx), (1, cx, cy)] {
+            let word = &mut self.0[lines][line][at / 64];
+            *word = *word & !(1 << (at % 64)) | u64::from(on) << (at % 64);
+        }
+    }
+
+    /// Sets every cell of the square about a circle; the cells at the map's edge stand for what lies past it, too.
+    fn set_about(&mut self, at: Vec2, radius: Fixed) {
+        let span = |middle: Fixed| {
+            let (middle, reach) = (i64::from(middle.raw), i64::from(radius.raw));
+            cell_at(middle - reach)..=cell_at(middle + reach)
+        };
+        for cy in span(at.y) {
+            for cx in span(at.x) {
+                self.set((cx, cy), true);
+            }
+        }
+    }
+
+    /// Whether a test holds for any cell set that a straight way comes within `reach` of, and for none that lies further
+    /// off than that on either axis.
+    fn any_along(
+        &self,
+        from: Vec2,
+        to: Vec2,
+        reach: Fixed,
+        mut holds: impl FnMut((usize, usize)) -> bool,
+    ) -> bool {
+        let raw = |v: Vec2| (i64::from(v.x.raw), i64::from(v.y.raw));
+        let ((ax, ay), (bx, by)) = (raw(from), raw(to));
+        let steep = (by - ay).abs() > (bx - ax).abs();
+        // Along the lines it runs by, then across them, from the lower line to the higher.
+        let (a, b) = if steep {
+            ((ay, ax), (by, bx))
+        } else {
+            ((ax, ay), (bx, by))
+        };
+        let (low, high) = if a.1 <= b.1 { (a, b) } else { (b, a) };
+        let reach = i64::from(reach.raw);
+        let (first_line, last_line) = (cell_at(low.1 - reach), cell_at(high.1 + reach));
+        // How far along it goes for each step across, 16 bits after the point. Across the whole map it is rounded off by
+        // less than a unit.
+        let slope = ((high.0 - low.0) << 16) / (high.1 - low.1).max(1);
+        let along = |across: i64| low.0 + ((slope * (across - low.1)) >> 16);
+        let spare = i64::from(Fixed::ONE.raw);
+        let lines = self.0[usize::from(steep)].iter().enumerate();
+        for (line, words) in lines.take(last_line + 1).skip(first_line) {
+            // The part of the way no further than the reach below and above the line.
+            let below = ((line as i64) << CELL_SHIFT) - reach;
+            let above = ((line as i64 + 1) << CELL_SHIFT) + reach;
+            let enters = if below <= low.1 { low.0 } else { along(below) };
+            let leaves = if above >= high.1 {
+                high.0
+            } else {
+                along(above)
+            };
+            let first = cell_at(enters.min(leaves) - reach - spare);
+            let last = cell_at(enters.max(leaves) + reach + spare);
+            let words = words.iter().copied().enumerate();
+            for (word, mut bits) in words.take(last / 64 + 1).skip(first / 64) {
+                if word == first / 64 {
+                    bits &= !0 << (first % 64);
+                }
+                if word == last / 64 {
+                    bits &= !0 >> (63 - last % 64);
+                }
+                while bits != 0 {
+                    let at = word * 64 + bits.trailing_zeros() as usize;
+                    if holds(if steep { (line, at) } else { (at, line) }) {
+                        return true;
+                    }
+                    bits &= bits - 1;
+                }
+            }
+        }
+        false
+    }
+}
+
+/// The cell a raw coordinate falls into, the map's edge cells holding what lies past it.
+fn cell_at(raw: i64) -> usize {
+    (raw >> CELL_SHIFT).clamp(0, rules::GRID_CELLS as i64 - 1) as usize
+}
+
+/// Whether a closed cell stops a body of a collision size on a straight way, with or without leave to escape as
+/// [`circle_stops`] gives it.
+fn cell_stops((cx, cy): (usize, usize), from: Vec2, to: Vec2, radius: Fixed, escape: bool) -> bool {
+    let corner = |cx: usize, cy: usize| {
+        Vec2::from_ints(
+            cx as i32 * rules::GRID_CELL_SIZE,
+            cy as i32 * rules::GRID_CELL_SIZE,
+        )
+    };
+    let (lo, hi) = (corner(cx, cy), corner(cx + 1, cy + 1));
+    let mut limit = radius.squared_raw();
+    if escape {
+        limit = limit.min(point_box_distance_squared(from, lo, hi));
+    }
+    segment_box_distance_squared(from, to, lo, hi) < limit
 }
 
 /// Whether a circle stops a body of a collision size walking a segment.
@@ -993,63 +971,6 @@ fn terrain_room_of(terrain: &CellGrid) -> Vec<u8> {
     room
 }
 
-/// Calls back for every node a segment passes through, from its first to
-/// its last, stopping early when the callback says so. Answers whether it
-/// got to the end.
-fn each_node_along(
-    from: Vec2,
-    to: Vec2,
-    (start, end): ((usize, usize), (usize, usize)),
-    mut each: impl FnMut((usize, usize)) -> bool,
-) -> bool {
-    if !each(start) {
-        return false;
-    }
-    if start == end {
-        return true;
-    }
-    // Node boundaries are shifted by half a node. Compare the distances
-    // to the next crossings at a common scale, then advance by one node.
-    const SIZE: i64 = (NODE as i64) << Fixed::FRAC_BITS;
-    const MAP_RAW: i64 = (rules::MAP_SIZE as i64) << Fixed::FRAC_BITS;
-    const _: () = assert!(MAP_RAW + SIZE <= i64::MAX / MAP_RAW);
-    let (mut x, mut y) = (start.0 as i64, start.1 as i64);
-    let dx = i64::from(to.x.raw) - i64::from(from.x.raw);
-    let dy = i64::from(to.y.raw) - i64::from(from.y.raw);
-    let (x_step, y_step) = (dx.signum(), dy.signum());
-    let crossing = |node, raw: i32, step| {
-        let raw = i64::from(raw) + SIZE / 2;
-        match step {
-            1 => (node + 1) * SIZE - raw,
-            -1 => raw - node * SIZE,
-            _ => SIZE, // A stationary axis can never reach its next crossing.
-        }
-    };
-    let (x_stride, y_stride) = (SIZE * dy.abs(), SIZE * dx.abs());
-    let mut next_x = crossing(x, from.x.raw, x_step) * dy.abs();
-    let mut next_y = crossing(y, from.y.raw, y_step) * dx.abs();
-    let mut left = 2 * (start.0.abs_diff(end.0) + start.1.abs_diff(end.1)) + 2;
-    while (x as usize, y as usize) != end && left > 0 {
-        left -= 1;
-        let (step_x, step_y) = (next_x <= next_y, next_y <= next_x);
-        if step_x {
-            x += x_step;
-            next_x += x_stride;
-        }
-        if step_y {
-            y += y_step;
-            next_y += y_stride;
-        }
-        if x < 0 || y < 0 || x >= NODES as i64 || y >= NODES as i64 {
-            return false;
-        }
-        if !each((x as usize, y as usize)) {
-            return false;
-        }
-    }
-    true
-}
-
 /// A map's terrain as cells.
 fn terrain_cells(map: &dotaoss_core::MapDef) -> CellGrid {
     let ground = crate::game::Ground::of(crate::game::terrain_of(map));
@@ -1144,9 +1065,18 @@ mod tests {
         for map in &dotaoss_core::MAPS {
             let field = Clearance::of_map(map);
             assert!(!field.large_circles.is_empty());
-            for _ in 0..400 {
+            for way in 0..400 {
                 let from = Vec2::from_ints(draw(rules::MAP_SIZE), draw(rules::MAP_SIZE));
-                let to = Vec2::from_ints(draw(rules::MAP_SIZE), draw(rules::MAP_SIZE));
+                let mut to = Vec2::from_ints(draw(rules::MAP_SIZE), draw(rules::MAP_SIZE));
+                // Most ways in play are short, and some end where four nodes meet.
+                if way % 2 == 0 {
+                    let step = |v: i32| v + draw(512) - 256;
+                    let step = [from.x.to_int(), from.y.to_int()].map(step);
+                    to = dotaoss_core::clamp_to_map(Vec2::from_ints(step[0], step[1]));
+                }
+                if way % 3 == 0 {
+                    to = meeting_of_nodes(to);
+                }
                 let radius = rules::units(radii[draw(radii.len() as i32) as usize]);
                 for escape in [false, true] {
                     let expected = brute_force_segment_clear(&field, from, to, radius, escape);
@@ -1161,6 +1091,33 @@ mod tests {
         }
     }
 
+    /// Where four nodes meet, near a spot.
+    fn meeting_of_nodes(near: Vec2) -> Vec2 {
+        let meeting = |v: Fixed| v.to_int() / NODE * NODE + NODE / 2;
+        Vec2::from_ints(meeting(near.x), meeting(near.y))
+    }
+
+    #[test]
+    fn a_way_that_ends_where_four_nodes_meet_is_clear_on_open_ground() {
+        let field = Clearance::open();
+        let far = rules::MAP_SIZE - 200;
+        let spots = [
+            (200, 200),
+            (far, 200),
+            (200, far),
+            (far, far),
+            (6400, 9600),
+            (9600, 6400),
+        ]
+        .map(|(x, y)| meeting_of_nodes(Vec2::from_ints(x, y)));
+        for from in spots {
+            for to in spots {
+                let clear = field.segment_clear(from, to, rules::units(24), false);
+                assert!(clear, "from={from:?} to={to:?}");
+            }
+        }
+    }
+
     fn brute_force_segment_clear(
         field: &Clearance,
         from: Vec2,
@@ -1168,19 +1125,14 @@ mod tests {
         radius: Fixed,
         escape: bool,
     ) -> bool {
-        let (Some(start), Some(end)) = (Clearance::node_of(from), Clearance::node_of(to)) else {
-            return false;
-        };
-        if field
+        let mut cells =
+            (0..rules::GRID_CELLS).flat_map(|cy| (0..rules::GRID_CELLS).map(move |cx| (cx, cy)));
+        field
             .circles()
             .iter()
-            .any(|&(at, theirs)| circle_stops(at, theirs, from, to, radius, escape))
-        {
-            return false;
-        }
-        let reach = whole_units(radius) + HALF_DIAGONAL;
-        each_node_along(from, to, (start, end), |node| {
-            field.terrain_clear_about(node, reach, from, to, radius, escape)
-        })
+            .all(|&(at, theirs)| !circle_stops(at, theirs, from, to, radius, escape))
+            && cells.all(|(cx, cy)| {
+                field.blocked.cell_open(cx, cy) || !cell_stops((cx, cy), from, to, radius, escape)
+            })
     }
 }
