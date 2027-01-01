@@ -549,19 +549,19 @@ fn map_standing_entry(
     Some(standing)
 }
 
-/// Whether the own body an order's selector names stands.
+/// Whether the controlled body an order's selector names stands.
 pub fn body_alive(session: &ClientSession, unit: Option<EntityId>) -> bool {
+    let Some(facts) = session.admission_facts() else {
+        return false;
+    };
     match unit {
-        None => session.own_hero().is_some_and(unit_alive),
+        None => session
+            .own_hero()
+            .is_some_and(|body| unit_alive(body) && facts.controls(body)),
         Some(id) => session
             .current()
             .and_then(|view| view.unit(id))
-            .is_some_and(|body| {
-                session
-                    .slot()
-                    .is_some_and(|slot| body.team == session.team() && body.owner == Some(slot))
-                    && unit_alive(body)
-            }),
+            .is_some_and(|body| unit_alive(body) && facts.controls(body)),
     }
 }
 
@@ -587,14 +587,12 @@ pub fn ends_body(session: &ClientSession, issued: IssuedOrder) -> bool {
     };
     let body = match unit {
         None => session.own_hero(),
-        Some(id) => session
-            .current()
-            .and_then(|view| view.unit(id))
-            .filter(|body| {
-                session
-                    .slot()
-                    .is_some_and(|slot| body.team == session.team() && body.owner == Some(slot))
-            }),
+        Some(id) => session.admission_facts().and_then(|facts| {
+            session
+                .current()?
+                .unit(id)
+                .filter(|body| facts.controls(body))
+        }),
     };
     let (ability, item) = match (&order, body) {
         (&Order::Cast { slot, .. }, Some(unit)) => (
@@ -898,6 +896,66 @@ mod tests {
             ledger.standing_orders(),
             [walk(300)],
             "an unqueued order empties the queue"
+        );
+    }
+
+    #[test]
+    fn body_alive_and_ends_body_follow_facts_controls() {
+        use crate::session::tests::{side_record, test_match_info, unit_row, view_at};
+        use crate::{MatchStatic, SessionOptions};
+        use dotaoss_proto::{AbilityId, AbilitySlot, AbilityView, UnitKind};
+
+        let statics = MatchStatic::new(&test_match_info()).unwrap();
+        let mut seat =
+            ClientSession::seat(statics, SlotId::of::<0>(), None, SessionOptions::default())
+                .unwrap();
+        let hero = unit_row(1, UnitKind::Hero, 600);
+        let mut withheld = unit_row(2, UnitKind::Summon, 300);
+        withheld.owner = Some(SlotId::of::<0>());
+        withheld.set_controllable_by(Some(0));
+        let mut shared = unit_row(3, UnitKind::Summon, 300);
+        shared.owner = None;
+        shared.set_controllable_by(Some(1));
+        shared.abilities = vec![AbilityView {
+            id: AbilityId::ROT,
+            level: Some(1),
+            max_level: 4,
+            aim: dotaoss_proto::Aim::Own,
+            passive: false,
+            on: false,
+            own: Some(dotaoss_proto::OwnAbilityView {
+                enabled: true,
+                ..dotaoss_proto::OwnAbilityView::default()
+            }),
+        }];
+        let withheld_id = withheld.id;
+        let shared_id = shared.id;
+        seat.ingest_tick(
+            side_record(view_at(1, vec![hero, withheld, shared])),
+            &mut (),
+        )
+        .unwrap();
+
+        assert!(
+            !body_alive(&seat, Some(withheld_id)),
+            "owned uncontrollable summon must not count as a controllable live body"
+        );
+        assert!(
+            body_alive(&seat, Some(shared_id)),
+            "shared-control summon must count as a controllable live body"
+        );
+        assert!(
+            !ends_body(
+                &seat,
+                IssuedOrder::unit(
+                    Some(shared_id),
+                    Order::Cast {
+                        slot: AbilitySlot::of::<0>(),
+                        target: Target::None,
+                    },
+                )
+            ),
+            "ends_body must resolve a shared-control unit via Facts::controls"
         );
     }
 }

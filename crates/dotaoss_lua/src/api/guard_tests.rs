@@ -169,6 +169,7 @@ pub(super) fn add_body(
         recent_damage: Default::default(),
         attack_target: None,
         last_attack_at: None,
+        controlled_by: 0,
     };
     snapshot.units.push(known);
     // Handles look bodies up by binary search, as a captured snapshot is sorted.

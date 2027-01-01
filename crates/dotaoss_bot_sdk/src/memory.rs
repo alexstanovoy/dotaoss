@@ -136,6 +136,18 @@ pub struct KnownUnit {
     pub last_item_use: Option<ItemUseObservation>,
     pub direction_history: DirectionHistory,
     pub offensive_power: f64,
+    /// Bitmask of seats permitted to order this unit according to `Facts::controls`.
+    pub controlled_by: u16,
+}
+
+impl KnownUnit {
+    /// Whether `slot` may order this unit according to `Facts::controls`.
+    pub const fn controlled_by(&self, slot: SlotId) -> bool {
+        match 1u16.checked_shl(slot.index() as u32) {
+            Some(bit) => self.controlled_by & bit != 0,
+            None => false,
+        }
+    }
 }
 
 /// The latest ping a teammate's seat made, as this seat heard it.
@@ -701,9 +713,12 @@ fn capture_units(
     let (over, new) = tracks.split_at(held.len());
     for (known, track) in held.iter_mut().zip(over) {
         known.unit.copy_from(&track.unit);
-        known.observe(view, track);
+        known.observe(session, view, track);
     }
-    held.extend(new.iter().map(|track| KnownUnit::capture(view, track)));
+    held.extend(
+        new.iter()
+            .map(|track| KnownUnit::capture(session, view, track)),
+    );
     assert!(
         held.is_sorted_by_key(|known| known.unit.id),
         "tracked units are in id order"
@@ -711,8 +726,33 @@ fn capture_units(
     held
 }
 
+fn controlled_mask(session: &BotSession, view: &dotaoss_proto::WorldView, unit: &UnitView) -> u16 {
+    let mut mask = 0u16;
+    let meta = session.statics().metadata();
+    let map = session.map();
+    let catalogue = session.statics().catalogue();
+    for player in &view.players {
+        if player.team == session.team() {
+            let facts = dotaoss_core::admission::Facts::new(
+                view,
+                player,
+                map,
+                meta.rules,
+                catalogue,
+                meta.cheats,
+            );
+            if facts.controls(unit)
+                && let Some(bit) = 1u16.checked_shl(u32::from(player.slot.index()))
+            {
+                mask |= bit;
+            }
+        }
+    }
+    mask
+}
+
 impl KnownUnit {
-    fn capture(view: &dotaoss_proto::WorldView, track: &EntityTrack) -> Self {
+    fn capture(session: &BotSession, view: &dotaoss_proto::WorldView, track: &EntityTrack) -> Self {
         let mut known = Self {
             unit: track.unit.clone(),
             visible: false,
@@ -726,13 +766,19 @@ impl KnownUnit {
             last_item_use: None,
             direction_history: DirectionHistory::default(),
             offensive_power: 0.0,
+            controlled_by: 0,
         };
-        known.observe(view, track);
+        known.observe(session, view, track);
         known
     }
 
     /// Writes all that a track tells beside its unit. A field left out is a compile error here.
-    fn observe(&mut self, view: &dotaoss_proto::WorldView, track: &EntityTrack) {
+    fn observe(
+        &mut self,
+        session: &BotSession,
+        view: &dotaoss_proto::WorldView,
+        track: &EntityTrack,
+    ) {
         let Self {
             unit: _,
             visible,
@@ -746,11 +792,13 @@ impl KnownUnit {
             last_item_use,
             direction_history,
             offensive_power,
+            controlled_by,
         } = self;
         *visible = view
             .units
             .binary_search_by_key(&track.unit.id, |unit| unit.id)
             .is_ok();
+        *controlled_by = controlled_mask(session, view, &track.unit);
         *last_visible = (track.last_seen_tick, track.unit.pos);
         *velocity = track.velocity;
         *activity = track.activity;

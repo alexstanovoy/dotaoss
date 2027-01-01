@@ -43,8 +43,7 @@ impl Snapshot {
 
     fn drives(&self, slot: SlotId, known: &KnownUnit) -> bool {
         known.visible
-            && known.unit.owner == Some(slot)
-            && known.unit.team == self.team
+            && known.controlled_by(slot)
             && known.unit.hp > 0
             && Some(known.unit.id) != self.hero_id(slot)
     }
@@ -150,7 +149,7 @@ impl Controllers {
             .find(|known| {
                 known.visible
                     && known.unit.kind == dotaoss_proto::UnitKind::Courier
-                    && known.unit.owner == Some(slot)
+                    && known.controlled_by(slot)
             })
             .map(|known| known.unit.id);
         let mut sources = [None; CONTROLLED_BODIES];
@@ -248,8 +247,9 @@ fn carried_out(session: &BotSession, order: &IssuedOrder) -> bool {
         .map(|before| before.pos);
     let nearer = |goal: Vec2| {
         body.pos.within(goal, Fixed::from_int(16))
-            || before
-                .is_some_and(|before| body.pos.distance_squared(goal) < before.distance_squared(goal))
+            || before.is_some_and(|before| {
+                body.pos.distance_squared(goal) < before.distance_squared(goal)
+            })
     };
     match *order {
         Order::Attack {
@@ -443,6 +443,52 @@ mod reconcile_tests {
         assert_eq!(
             delivery(&session, IssuedOrder::unit(Some(hero_id), move_order)),
             Delivery::Bodiless
+        );
+    }
+
+    #[test]
+    fn controllers_follow_facts_controls_for_uncontrollable_and_shared_units() {
+        let statics = MatchStatic::new(&test_fixtures::test_match_info()).unwrap();
+        let mut session =
+            BotSession::seat(statics, SlotId::of::<0>(), None, SessionOptions::default()).unwrap();
+        let hero = test_fixtures::unit_row(1, UnitKind::Hero, 600);
+        let mut withheld = test_fixtures::unit_row(2, UnitKind::Summon, 250);
+        withheld.owner = Some(SlotId::of::<0>());
+        withheld.set_controllable_by(Some(0));
+        let mut shared = test_fixtures::unit_row(3, UnitKind::Summon, 250);
+        shared.owner = None;
+        shared.set_controllable_by(Some(1));
+        let withheld_id = withheld.id;
+        let shared_id = shared.id;
+
+        session
+            .ingest_tick(
+                test_fixtures::side_record(test_fixtures::view_at(1, vec![hero, withheld, shared])),
+                &mut (),
+            )
+            .unwrap();
+        let snapshot = Snapshot::capture(&session).unwrap();
+        let mut controllers = Controllers::default();
+        let mut orders = Vec::new();
+        controllers.flush(&snapshot, SlotId::of::<0>(), true, &mut orders);
+
+        let driven = controllers.driven_units(&snapshot, SlotId::of::<0>(), true);
+        assert!(
+            !driven.contains(&withheld_id),
+            "uncontrollable owned summon must not be driven: {driven:?}"
+        );
+        assert_eq!(
+            controllers.body(&snapshot, SlotId::of::<0>(), withheld_id),
+            None
+        );
+        assert!(
+            driven.contains(&shared_id),
+            "shared-control summon must be driven: {driven:?}"
+        );
+        assert!(
+            controllers
+                .body(&snapshot, SlotId::of::<0>(), shared_id)
+                .is_some()
         );
     }
 }
