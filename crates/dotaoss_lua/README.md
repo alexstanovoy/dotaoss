@@ -222,10 +222,10 @@ catalogue API counters. Histograms report exact min/max and base-two bucket uppe
 median/p99. No timing measurements or API wrappers are installed for ordinary play.
 CPU splitting distinguishes snapshot capture, unit/ability handle construction, API work
 (excluding that construction), and other script execution. Fuel includes interpreter and host
-charges; it is not a count of bytecodes. On Linux a turn's CPU time uses the thread CPU clock; API
-and handle calls are timed on the monotonic clock, which is read without a system call, and each
-turn scales them by its CPU share of its wall time. Handle and unit lookups are indexed and charge
-one fuel however many handles are pinned or units are tracked.
+charges; it is not a count of bytecodes. A turn's CPU time uses the thread CPU clock on Linux, macOS and
+FreeBSD, and is zero elsewhere, as the other times are; API and handle calls are timed on the monotonic
+clock, which is read without a system call, and each turn scales them by its CPU share of its wall time.
+Handle and unit lookups are indexed and charge one fuel however many handles are pinned or units are tracked.
 `--record-views PATH` records the first joined seat's filtered message stream using the existing
 replay framing. `--replay-in PATH --seat N --hash-keys A,B --rng-seed N` re-feeds it synchronously
 without a server, networking or wall deadlines. Use the same selection policy, source and binary.

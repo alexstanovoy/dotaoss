@@ -237,7 +237,11 @@ fn clock_now(monotonic: bool) -> u64 {
     if let Some(now) = INJECTED_CPU.with(std::cell::Cell::get) {
         return now;
     }
-    #[cfg(all(feature = "native", target_os = "linux"))]
+    // The systems whose clock of a thread's CPU time `rustix` reads; NetBSD and illumos are not among them.
+    #[cfg(all(
+        feature = "native",
+        any(target_os = "linux", target_os = "freebsd", target_vendor = "apple")
+    ))]
     {
         let id = if monotonic {
             rustix::time::ClockId::Monotonic
@@ -249,7 +253,10 @@ fn clock_now(monotonic: bool) -> u64 {
             .saturating_mul(1_000_000_000)
             .saturating_add(time.tv_nsec as u64)
     }
-    #[cfg(not(all(feature = "native", target_os = "linux")))]
+    #[cfg(not(all(
+        feature = "native",
+        any(target_os = "linux", target_os = "freebsd", target_vendor = "apple")
+    )))]
     {
         let _ = monotonic;
         0
@@ -425,6 +432,16 @@ mod tests {
             data.api_cpu_ns, 300,
             "a turn never off the CPU keeps its times"
         );
+    }
+
+    #[cfg(all(
+        feature = "native",
+        any(target_os = "linux", target_os = "freebsd", target_vendor = "apple")
+    ))]
+    #[test]
+    fn both_clocks_are_read_where_a_summary_reports_times() {
+        assert!(cpu_now() > 0, "the thread ran to get here");
+        assert!(wall_now() > 0, "the system started before the test");
     }
 
     #[test]
