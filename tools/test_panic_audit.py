@@ -733,7 +733,7 @@ class BuildTests(unittest.TestCase):
         self.assertEqual({option: audit.get(option) for option in options}, options)
         # The product's own crates are dependencies here, which `"*"` applies to unless they are named.
         own = {package["name"] for package in self.audit_lock if "source" not in package} - {"panic_audit"}
-        self.assertEqual(own, {"dotaoss_proto", "dotaoss_wire"})
+        self.assertEqual(own, {"dotaoss_proto", "dotaoss_wire", "dotaoss_delta_stream"})
         checked = {"overflow-checks": release["overflow-checks"]}
         self.assertEqual(audit["package"], release["package"] | dict.fromkeys(own, checked))
 
@@ -751,7 +751,9 @@ class BuildTests(unittest.TestCase):
 
         audited = dependencies("--manifest-path=tools/panic_audit/Cargo.toml")
         self.assertTrue(audited)
-        self.assertEqual(audited - dependencies("--package=dotaoss_server"), set())
+        # No server unpacks a delta stream: what does ships with those who read one.
+        shipped = dependencies("--package=dotaoss_server") | dependencies("--package=dotaoss_delta_stream", "--features=log")
+        self.assertEqual(audited - shipped, set())
 
 
 if __name__ == "__main__":

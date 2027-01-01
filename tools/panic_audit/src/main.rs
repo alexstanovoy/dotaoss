@@ -3,10 +3,16 @@
 
 use std::fmt;
 use std::hint::black_box;
-use std::io;
+use std::io::{self, Cursor};
 use std::net::IpAddr;
+use std::sync::Arc;
 use std::time::Duration;
 
+use dotaoss_delta_stream::varint::{Reader, write_u64};
+use dotaoss_delta_stream::{
+    Action, Codec, ControlFrame, Delta, Frame, FrameLimits, Listener as StreamListener, LogError,
+    LogEvent, LogReader, Progress, Publisher, Step, StreamError, Subscriber as StreamSubscriber,
+};
 use dotaoss_proto::{
     ClientMsg, CodecError, FrameReader, LEN_PREFIX, MatchReport, MatchReportError, PREAMBLE_LEN,
     PreambleAccumulator, PreambleError, PreambleStep, ReplayRecord, SeatKey, ServerMsg,
@@ -217,6 +223,128 @@ entrypoints! {
     ) -> Option<NetEvent> {
         connection.receive(now, input)
     }
+
+    fn audit_stream_control_decode(bytes: &[u8]) -> Result<ControlFrame, StreamError> {
+        ControlFrame::decode(bytes)
+    }
+
+    fn audit_stream_listener_hear(
+        listener: &mut StreamListener,
+        now: Duration,
+        frame: &ControlFrame
+    ) {
+        listener.hear(now, frame);
+    }
+
+    fn audit_stream_catch_up(
+        publisher: &mut Publisher<Number>,
+        incarnation: u32,
+        have: u64
+    ) -> Result<Option<Arc<[u8]>>, StreamError> {
+        publisher.catch_up(incarnation, have)
+    }
+
+    fn audit_stream_frame_decode(
+        bytes: &'static [u8],
+        limits: &FrameLimits,
+        unpacked: &'static mut Vec<u8>
+    ) -> Result<Frame<'static>, StreamError> {
+        Frame::decode(bytes, limits, unpacked)
+    }
+
+    fn audit_stream_subscriber_on_bytes(
+        subscriber: &mut StreamSubscriber<Number>,
+        now: Duration,
+        bytes: &[u8],
+        out: &mut Vec<Action<u64>>
+    ) -> Result<(), StreamError> {
+        subscriber.on_bytes(now, bytes, out)
+    }
+
+    fn audit_stream_subscriber_poll(
+        subscriber: &mut StreamSubscriber<Number>,
+        now: Duration,
+        out: &mut Vec<Action<u64>>
+    ) -> Result<bool, StreamError> {
+        subscriber.poll(now, out)
+    }
+
+    fn audit_stream_log_open(
+        source: Cursor<&'static [u8]>,
+        limits: FrameLimits
+    ) -> Result<NumberLog, LogError> {
+        LogReader::open(Number, source, limits)
+    }
+
+    fn audit_stream_log_poll(
+        reader: &mut NumberLog,
+        out: &mut Vec<LogEvent<u64>>
+    ) -> Result<Progress, LogError> {
+        reader.poll(out)
+    }
+
+    fn audit_stream_log_seek(reader: &mut NumberLog, tick: u32) {
+        reader.seek(tick);
+    }
+}
+
+pub type NumberLog = LogReader<Number, Cursor<&'static [u8]>>;
+
+/// The smallest codec there is, so that what the audit follows is the stream's own code. A product's codec is audited with the
+/// product.
+pub struct Number;
+
+impl Codec for Number {
+    type State = u64;
+    const TWO_STEP: bool = true;
+
+    fn encode_snapshot(&self, state: &u64, out: &mut Vec<u8>) -> Result<(), StreamError> {
+        write_u64(out, *state);
+        Ok(())
+    }
+
+    fn decode_snapshot(&self, bytes: &[u8]) -> Result<u64, StreamError> {
+        let mut reader = Reader::new(bytes);
+        let state = reader.u64()?;
+        reader.end()?;
+        Ok(state)
+    }
+
+    fn encode_delta(
+        &self,
+        older: Option<&u64>,
+        previous: &u64,
+        next: &u64,
+        _step: Step,
+        out: &mut Vec<u8>,
+    ) -> Result<Delta, StreamError> {
+        if next == previous {
+            return Ok(Delta::Unchanged);
+        }
+        write_u64(out, next.wrapping_sub(foretold(older, previous)));
+        Ok(Delta::Changed)
+    }
+
+    fn decode_delta(
+        &self,
+        older: Option<&u64>,
+        previous: &u64,
+        _step: Step,
+        bytes: &[u8],
+    ) -> Result<u64, StreamError> {
+        let way = self.decode_snapshot(bytes)?;
+        Ok(foretold(older, previous).wrapping_add(way))
+    }
+
+    fn advance(&self, state: &u64, _ticks: u32) -> u64 {
+        *state
+    }
+}
+
+fn foretold(older: Option<&u64>, previous: &u64) -> u64 {
+    older.map_or(*previous, |older| {
+        previous.wrapping_add(previous.wrapping_sub(*older))
+    })
 }
 
 /// Takes every log line and writes out what is in it, as a server's subscriber does. Without one the

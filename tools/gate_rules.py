@@ -448,7 +448,7 @@ STEPS: dict[str, tuple[On, ...]] = {
     "bench-pins": (On(PINS), On(r"crates/dotaoss_(?:world/benches/.*|sim/src/bench_support\.rs)")),
     "bench-pins-lua": (On(PINS), On(r"crates/dotaoss_(?:lua/(?:benches|tests/support)|world/benches/support)/.*")),
     "workshop-pin-prefix": (On(PINS),),
-    "panic-audit": (On(r"crates/dotaoss_(?:proto|wire)/(?:src/.*|registry/.*|build\.rs|id_codegen\.rs|Cargo\.toml)", code), On(r"tools/panic_audit.*")),
+    "panic-audit": (On(r"crates/dotaoss_(?:proto|wire|delta_stream)/(?:src/.*|registry/.*|build\.rs|id_codegen\.rs|Cargo\.toml)", code), On(r"tools/panic_audit.*")),
     "kani-gate": (On(r"tools/kani.*"),),
     "panic-audit-clippy": (On(r"tools/panic_audit/.*"),),
     "import-clippy": (On(r"tools/import_(?:items|common)/.*"),),

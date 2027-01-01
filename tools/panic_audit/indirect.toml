@@ -42,6 +42,12 @@ calls = 3
 reason = """
 The log's subscriber, which the server installs, is told of a standing that no code stores. Nothing of a peer's is in it."""
 
+[audited."core::ptr::drop_glue::<ruzstd::decoding::errors::FrameDecoderError>"]
+calls = 10
+reason = """
+An error of ruzstd may hold one of its source, and that one a box of any type. The source here is a slice of memory, whose only
+error is a constant without a box."""
+
 [assumed."<tokio::sync::batch_semaphore::Semaphore>::add_permits_locked"]
 calls = 2
 reason = """
@@ -73,3 +79,8 @@ calls = 6
 reason = """
 std prepares the data of a thread that has none yet with a function of its own. The other calls are libc's, to wait for
 another thread that does so, and jumps through a table."""
+
+[assumed."core::ptr::drop_glue::<ruzstd::decoding::errors::FrameDecoderError>"]
+calls = 10
+reason = """
+As above, for the errors that ruzstd drops itself."""

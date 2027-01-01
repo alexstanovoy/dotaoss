@@ -233,7 +233,7 @@ class GateFlow(unittest.TestCase):
     def test_the_panic_audit_runs_for_what_a_peer_reaches_and_for_itself(self):
         lint = "cargo clippy --manifest-path tools/panic_audit/Cargo.toml --locked -- -D warnings"
         self.assertNotIn("panic_audit.py", self.passes(FLOW_CRATES="dotaoss_core dotaoss_client_sdk"))
-        self.assertIn("panic-audit: not affected (dotaoss_proto, dotaoss_wire and the audit are unchanged)", self.told)
+        self.assertIn("panic-audit: not affected (dotaoss_proto, dotaoss_wire, dotaoss_delta_stream and the audit are unchanged)", self.told)
         self.assertIn("panic_audit.py", self.passes(FLOW_CRATES="dotaoss_proto"))
         self.write("crates/sample/src/extra.rs", "fn extra() { again() }\n")
         calls = self.passes(FLOW_CRATES="dotaoss_client_sdk dotaoss_wire")

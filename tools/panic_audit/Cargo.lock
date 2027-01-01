@@ -95,6 +95,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "dotaoss_delta_stream"
+version = "0.1.0"
+dependencies = [
+ "ruzstd",
+]
+
+[[package]]
 name = "dotaoss_proto"
 version = "0.1.0"
 dependencies = [
@@ -253,6 +260,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 name = "panic_audit"
 version = "0.0.0"
 dependencies = [
+ "dotaoss_delta_stream",
  "dotaoss_proto",
  "dotaoss_wire",
  "tracing-core",
@@ -364,6 +372,12 @@ dependencies = [
  "rustls-pki-types",
  "untrusted",
 ]
+
+[[package]]
+name = "ruzstd"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69e4ce4a039f42bf25920b95667e4d789e98749ab11bbb8d2c2936f788421bb5"
 
 [[package]]
 name = "serde"

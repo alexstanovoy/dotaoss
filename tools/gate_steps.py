@@ -21,7 +21,7 @@ STATIC, LINT = "static", "lint"
 LANES = ("test", "release", "proofs", "fuzz", "wasm", "macos", "panic")
 PROVED = ("dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_sim", "dotaoss_delta_stream")
 KIT_CRATES = tuple(f"dotaoss_kit{i:02d}" for i in range(1, 11))
-AUDITED = ("dotaoss_proto", "dotaoss_wire")  # the crates with the entrypoints that tools/panic_audit follows
+AUDITED = ("dotaoss_proto", "dotaoss_wire", "dotaoss_delta_stream")  # the crates with the entrypoints that tools/panic_audit follows
 SERVER_CLIENTS = ("dotaoss_lua",)  # linted with their own features below
 # The features clippy names for a crate, those its tests are built with (tools/test_groups.toml). Cargo turns some of them on
 # by itself, but only for a crate that is linted beside the ones that use them: a crate that passed alone would stand for code

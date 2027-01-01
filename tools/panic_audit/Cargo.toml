@@ -12,6 +12,7 @@ publish = false
 [workspace]
 
 [dependencies]
+dotaoss_delta_stream = { path = "../../crates/dotaoss_delta_stream", default-features = false, features = ["log"] }
 dotaoss_proto = { path = "../../crates/dotaoss_proto", default-features = false }
 dotaoss_wire = { path = "../../crates/dotaoss_wire", default-features = false, features = ["native", "panic-audit"] }
 tracing-core = { version = "0.1.36", default-features = false, features = ["std"] }
@@ -29,6 +30,9 @@ debug = "line-tables-only"
 overflow-checks = false
 
 # Members of the product's workspace, whose overflows a release checks; here they are dependencies, which "*" is for too.
+[profile.audit.package.dotaoss_delta_stream]
+overflow-checks = true
+
 [profile.audit.package.dotaoss_proto]
 overflow-checks = true
 

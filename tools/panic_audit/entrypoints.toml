@@ -30,6 +30,15 @@ entrypoints = [
     "audit_preamble_accumulator_feed",
     "audit_seat_key_from_hex",
     "audit_source_groups",
+    "audit_stream_catch_up",
+    "audit_stream_control_decode",
+    "audit_stream_frame_decode",
+    "audit_stream_listener_hear",
+    "audit_stream_log_open",
+    "audit_stream_log_poll",
+    "audit_stream_log_seek",
+    "audit_stream_subscriber_on_bytes",
+    "audit_stream_subscriber_poll",
     "audit_unpacker_next_message",
     "audit_unpacker_take",
     "audit_valid_version",
@@ -43,3 +52,38 @@ reason = """
 A connection keeps its outbox, its share of the inbound queue and its deadline in tokio's channels, semaphore and tasks. They
 check their own state with panics and aborts, and never see what a peer sent but as a message already decoded. tracing-core
 does so when it registers a log line, in lists that once_cell makes on first use, with checks of its own."""
+
+[assumes.audit_stream_frame_decode]
+crates = ["ruzstd"]
+reason = """
+ruzstd unpacks what a server sends or a log holds, and nothing that a client sends: audit_stream_control_decode assumes nothing.
+Its window, its blocks and all that it unpacks to are bounded before it runs. Beyond that it checks its own state with panics,
+which fuzz/fuzz_targets/stream_*.rs look for and have not met."""
+
+[assumes.audit_stream_log_open]
+crates = ["ruzstd"]
+reason = """
+ruzstd unpacks what a server sends or a log holds, and nothing that a client sends: audit_stream_control_decode assumes nothing.
+Its window, its blocks and all that it unpacks to are bounded before it runs. Beyond that it checks its own state with panics,
+which fuzz/fuzz_targets/stream_*.rs look for and have not met."""
+
+[assumes.audit_stream_log_poll]
+crates = ["ruzstd"]
+reason = """
+ruzstd unpacks what a server sends or a log holds, and nothing that a client sends: audit_stream_control_decode assumes nothing.
+Its window, its blocks and all that it unpacks to are bounded before it runs. Beyond that it checks its own state with panics,
+which fuzz/fuzz_targets/stream_*.rs look for and have not met."""
+
+[assumes.audit_stream_subscriber_on_bytes]
+crates = ["ruzstd"]
+reason = """
+ruzstd unpacks what a server sends or a log holds, and nothing that a client sends: audit_stream_control_decode assumes nothing.
+Its window, its blocks and all that it unpacks to are bounded before it runs. Beyond that it checks its own state with panics,
+which fuzz/fuzz_targets/stream_*.rs look for and have not met."""
+
+[assumes.audit_stream_subscriber_poll]
+crates = ["ruzstd"]
+reason = """
+ruzstd unpacks what a server sends or a log holds, and nothing that a client sends: audit_stream_control_decode assumes nothing.
+Its window, its blocks and all that it unpacks to are bounded before it runs. Beyond that it checks its own state with panics,
+which fuzz/fuzz_targets/stream_*.rs look for and have not met."""
