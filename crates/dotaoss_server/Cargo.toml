@@ -41,8 +41,8 @@ rand_chacha = { workspace = true }
 dotaoss_wire = { workspace = true, optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-clap = { version = "4", features = ["derive", "env"], optional = true }
-getrandom = { version = "0.4", optional = true }
+clap = { version = "4", default-features = false, features = ["std", "derive", "env", "help", "usage", "error-context"], optional = true }
+getrandom = { workspace = true, optional = true }
 # The file size limit a replay is kept under, and SIGXFSZ survived when a write still crosses it.
 rustix = { version = "1", default-features = false, features = ["process"], optional = true }
 signal-hook = { version = "0.3.18", default-features = false, optional = true }

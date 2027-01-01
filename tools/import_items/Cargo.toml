@@ -11,7 +11,7 @@ description = "Writes dotaoss_core's item and hero data from the scripts of a lo
 [workspace]
 
 [dependencies]
-heatel = { path = "../../../heatel/crates/heatel", default-features = false }
+heatel = { path = "../../../heatel/crates/heatel", default-features = false, features = ["kv", "resource", "vpk"] }
 import_common = { path = "../import_common" }
 
 [dev-dependencies]

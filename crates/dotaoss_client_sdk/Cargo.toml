@@ -37,4 +37,4 @@ dotaoss_dev_features.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }
+tungstenite = { version = "0.30.0", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }

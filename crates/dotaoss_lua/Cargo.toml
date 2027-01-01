@@ -31,8 +31,8 @@ rustix = { workspace = true, features = ["fs", "std", "time"], optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 getrandom = { workspace = true, optional = true }
-heatel = { workspace = true, optional = true }
-heatel_dota = { workspace = true, optional = true }
+heatel = { workspace = true, optional = true, features = ["anim", "vpk"] }
+heatel_dota = { workspace = true, optional = true, features = ["kv", "locate"] }
 tracing = { workspace = true, optional = true }
 
 [dev-dependencies]

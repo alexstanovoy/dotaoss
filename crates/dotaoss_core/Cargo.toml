@@ -15,7 +15,7 @@ categories.workspace = true
 dotaoss_data = { workspace = true }
 dotaoss_proto = { workspace = true }
 thiserror.workspace = true
-unicode-segmentation = "1.13.3"
+unicode-segmentation = { version = "1.13.3", default-features = false }
 
 [build-dependencies]
 syn.workspace = true

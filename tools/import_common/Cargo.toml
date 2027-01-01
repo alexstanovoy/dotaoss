@@ -11,8 +11,8 @@ description = "Shared Dota 2 install resolution, VPK reading, build metadata, an
 [workspace]
 
 [dependencies]
-heatel = { path = "../../../heatel/crates/heatel", default-features = false }
-heatel_dota = { path = "../../../heatel/crates/heatel_dota", default-features = false }
+heatel = { path = "../../../heatel/crates/heatel", default-features = false, features = ["kv", "vpk"] }
+heatel_dota = { path = "../../../heatel/crates/heatel_dota", default-features = false, features = ["locate"] }
 
 [lints.clippy]
 unwrap_used = "deny"
