@@ -460,6 +460,8 @@ STEPS: dict[str, tuple[On, ...]] = {
     "wasm-bot": (On(r"crates/dotaoss_bot/(?:src/.*|Cargo\.toml)", browser),),
     "wasm-lua": (On(r"crates/dotaoss_(?:lua|replay)/(?:src/.*|Cargo\.toml)", browser),),
     "wasm-web": (On(r"crates/dotaoss_(?:client_sdk|wire)/(?:src/.*|Cargo\.toml)", browser),),
+    "macos-lua": (On(r"crates/dotaoss_lua/(?:src/.*|tests/.*|benches/.*|examples/.*|Cargo\.toml)", code), On(r"tools/check_macos\.py")),
+    "macos-unix": (On(r"crates/dotaoss_(?:wire|gym|server|bot_sdk|testkit)/(?:src/.*|tests/.*|examples/.*|Cargo\.toml)", code), On(r"tools/check_macos\.py")),
 }
 
 # The tests of a crate whose build has fewer features, and the one that compiles what a crate has for the browser alone: each is needed

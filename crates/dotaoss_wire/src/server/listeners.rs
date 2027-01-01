@@ -311,10 +311,14 @@ pub fn spawn_ws_acceptor<A: Acceptor>(
 #[cfg(test)]
 mod supervisor_tests {
     use super::*;
-    use crate::server::{Accepted, SocketControl};
+    use crate::server::Accepted;
+    #[cfg(target_os = "linux")]
+    use crate::server::SocketControl;
     use std::net::IpAddr;
     use std::sync::mpsc as std_mpsc;
-    use tokio::io::{AsyncWriteExt, DuplexStream, ReadHalf, WriteHalf};
+    #[cfg(target_os = "linux")]
+    use tokio::io::AsyncWriteExt;
+    use tokio::io::{DuplexStream, ReadHalf, WriteHalf};
 
     struct PanickingAcceptor;
 
@@ -328,11 +332,13 @@ mod supervisor_tests {
     }
 
     /// Fails with each error in turn, then hands over its peer, then has nobody.
+    #[cfg(target_os = "linux")]
     struct FailingAcceptor {
         errors: std::vec::IntoIter<io::Error>,
         peer: Option<DuplexStream>,
     }
 
+    #[cfg(target_os = "linux")]
     impl FailingAcceptor {
         fn new(numbers: &[i32], peer: Option<DuplexStream>) -> Self {
             let errors: Vec<_> = numbers
@@ -346,6 +352,7 @@ mod supervisor_tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
     impl Acceptor for FailingAcceptor {
         type Read = ReadHalf<DuplexStream>;
         type Write = WriteHalf<DuplexStream>;

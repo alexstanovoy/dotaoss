@@ -18,7 +18,7 @@ TIERS = ("pregate", "standard", "extended", "full")
 REACH = {"standard": "direct", "extended": "consumers"}
 STATIC, LINT = "static", "lint"
 # The lanes that build and test, the longest first: tools/gate_flow.py starts them in this order.
-LANES = ("test", "release", "proofs", "fuzz", "wasm", "panic")
+LANES = ("test", "release", "proofs", "fuzz", "wasm", "macos", "panic")
 PROVED = ("dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_sim")
 KIT_CRATES = tuple(f"dotaoss_kit{i:02d}" for i in range(1, 11))
 AUDITED = ("dotaoss_proto", "dotaoss_wire")  # the crates with the entrypoints that tools/panic_audit follows
@@ -241,6 +241,36 @@ def wasm_steps(plan: Plan, release: bool) -> list[Step]:
     ]
 
 
+def macos_steps(plan: Plan) -> list[Step]:
+    """The Unix/platform-sensitive crates type-check and lint cleanly for macOS (`aarch64-apple-darwin`)."""
+    runner = plan.touches("tools/check_macos.py")
+
+    def checked(name: str, crates: tuple[str, ...], *arguments: str) -> Step:
+        needed = runner or not set(crates).isdisjoint(plan.crates)
+        reason = "tools/check_macos.py changed" if runner else plan.unchanged(*crates)
+        return Step(name, "macos", python("check_macos.py", *arguments), needed, reason)
+
+    return [
+        checked("macos-lua", ("dotaoss_lua",), "-p", "dotaoss_lua", "--all-features"),
+        checked(
+            "macos-unix",
+            ("dotaoss_wire", "dotaoss_gym", "dotaoss_server", "dotaoss_bot_sdk", "dotaoss_testkit"),
+            "-p",
+            "dotaoss_wire",
+            "-p",
+            "dotaoss_gym",
+            "-p",
+            "dotaoss_server",
+            "-p",
+            "dotaoss_bot_sdk",
+            "-p",
+            "dotaoss_testkit",
+            "--features",
+            "dotaoss_wire/server,dotaoss_wire/websocket,dotaoss_wire/test-support,dotaoss_wire/panic-audit,dotaoss_server/test-support",
+        ),
+    ]
+
+
 def proof_step(plan: Plan, tier: str, again: bool) -> Step:
     """One run of the proofs for a tier: the longest lane it asks for holds the shorter ones, and what passed with the same
     content is not proved twice (tools/kani.sh). A release proves everything anew."""
@@ -300,7 +330,7 @@ def pregate_steps(plan: Plan, wasm: bool) -> list[Step]:
     proved = PROVED if "kani-gate" in plan.chosen else plan.units("kani-gate")
     whole = proof_step(plan, "standard", again=False)
     of_crates = {step.name for step in lint_steps(plan) if step.name.startswith("clippy")}  # those that the crates to lint decide
-    checks = [step for step in static_steps(plan) + lint_steps(plan) + audit_steps(plan) if step.name != "fmt"]
+    checks = [step for step in static_steps(plan) + lint_steps(plan) + audit_steps(plan) + macos_steps(plan) if step.name != "fmt"]
     variants = [step for step in test_steps(plan) if step.name in ("test-client-default", "test-dem-convert-minimal")]
     browser = [replace(step, reason="--wasm asks for it") if wasm and step.needed else by_rule(step) for step in wasm_steps(plan, release=False)]
     return [
@@ -320,7 +350,7 @@ def pregate_steps(plan: Plan, wasm: bool) -> list[Step]:
 
 def merge_steps(plan: Plan, tier: str, again: bool) -> list[Step]:
     """What a change must pass before it is merged or released."""
-    chosen = static_steps(plan) + lint_steps(plan) + test_steps(plan) + audit_steps(plan)
+    chosen = static_steps(plan) + lint_steps(plan) + test_steps(plan) + audit_steps(plan) + macos_steps(plan)
     chosen.append(proof_step(plan, tier, again))
     if tier != "standard":
         chosen += extended_steps(plan)
@@ -348,7 +378,7 @@ def stage_of(step: Step) -> str:
     """The part of the gate that a step belongs to, as `pregate --plan` tells it."""
     if step.name.endswith("fmt"):
         return "fmt"
-    if step.lane in ("proofs", "fuzz", "wasm", "panic") or step.name.startswith(("fuzz-", "panic-")):
+    if step.lane in ("proofs", "fuzz", "wasm", "macos", "panic") or step.name.startswith(("fuzz-", "panic-")):
         return "targets"
     if step.name.startswith("bench-"):
         return "benchmarks"

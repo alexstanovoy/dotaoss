@@ -228,6 +228,7 @@ paths = [
     "tools/bot_api_reference.tsv",
     "tools/check_allow_reasons.py",
     "tools/check_effect_modifiers.py",
+    "tools/check_macos.py",
     "tools/verified_effect_modifiers.tsv",
     "tools/non_libserver_effects.tsv",
     "tools/check_measured.py",
