@@ -265,18 +265,21 @@ fn resolve_courier_order(
             } else {
                 state.team.enemy()
             };
+            let flying = state
+                .unit(courier)
+                .is_some_and(|unit| unit.level >= dotaoss_core::rules::COURIER_FLYING_LEVEL);
             let anchor = dotaoss_core::fountain_pos(snapshot.map, side);
-            let Some(shop) = snapshot
-                .map
-                .secret_shops
-                .iter()
-                .min_by_key(|shop| shop.pos.distance_squared(anchor))
-            else {
+            let Some(dest) = dotaoss_client_sdk::courier::secret_shop_spot(
+                snapshot.map.secret_shops.iter().map(|shop| shop.pos),
+                anchor,
+                side,
+                flying,
+            ) else {
                 state.decline("ActionImmediate_Courier_action_unavailable");
                 return None;
             };
             Some(Order::Move {
-                target: dotaoss_proto::NavTarget::Pos(shop.pos),
+                target: dotaoss_proto::NavTarget::Pos(dest),
             })
         }
         2..=6 => {

@@ -21,6 +21,33 @@ pub enum CourierCommand {
     TransferItems,
 }
 
+/// Destination for a courier ordered to a team's secret shop, selecting the shop nearest
+/// `anchor`. Flying couriers park at a hidden cliff/tree offset within secret shop reach
+/// rather than directly on top of the shop.
+pub fn secret_shop_spot(
+    shops: impl IntoIterator<Item = Vec2>,
+    anchor: Vec2,
+    side: Team,
+    flying: bool,
+) -> Option<Vec2> {
+    let pos = shops
+        .into_iter()
+        .min_by_key(|shop| shop.distance_squared(anchor))?;
+    if !flying {
+        return Some(pos);
+    }
+    let (dx, dy) = if side == Team::Dire {
+        (28_263, 13_301)
+    } else {
+        (-31_423, 10_024)
+    };
+    let max = Fixed::from_int(rules::MAP_SIZE);
+    Some(Vec2 {
+        x: (pos.x + Fixed::from_ratio(dx, 100)).clamp(Fixed::ZERO, max),
+        y: (pos.y + Fixed::from_ratio(dy, 100)).clamp(Fixed::ZERO, max),
+    })
+}
+
 impl CourierCommand {
     /// Resolves an order for the living courier. A missing destination or unlearned
     /// ability yields `None`. Admission and cooldown can be checked with
@@ -42,26 +69,12 @@ impl CourierCommand {
         } else {
             let statics = session.statics();
             let anchor = statics.shop_fountains()[usize::from(courier.team == Team::Dire)];
-            let shop = statics
-                .secret_shops()
-                .iter()
-                .min_by_key(|shop| shop.pos.distance_squared(anchor))?;
-            // Dota 7.40+ (`CDOTA_Ability_Courier_GoToSecretShop`): flying couriers park at a
-            // hidden cliff/tree offset within Secret Shop reach rather than on top of the shop.
-            let dest = if courier.level >= rules::COURIER_FLYING_LEVEL {
-                let (dx, dy) = if courier.team == Team::Dire {
-                    (28_263, 13_301)
-                } else {
-                    (-31_423, 10_024)
-                };
-                let max = Fixed::from_int(rules::MAP_SIZE);
-                Vec2 {
-                    x: (shop.pos.x + Fixed::from_ratio(dx, 100)).clamp(Fixed::ZERO, max),
-                    y: (shop.pos.y + Fixed::from_ratio(dy, 100)).clamp(Fixed::ZERO, max),
-                }
-            } else {
-                shop.pos
-            };
+            let dest = secret_shop_spot(
+                statics.secret_shops().iter().map(|shop| shop.pos),
+                anchor,
+                courier.team,
+                courier.level >= rules::COURIER_FLYING_LEVEL,
+            )?;
             Order::Move {
                 target: NavTarget::Pos(dest),
             }

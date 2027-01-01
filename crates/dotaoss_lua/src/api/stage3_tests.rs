@@ -88,6 +88,108 @@ fn courier_actions_states_and_availability_cover_workshop_errands() {
 }
 
 #[test]
+fn flying_courier_secret_shop_uses_hidden_offset_matching_client_sdk() {
+    let mut rig = Rig::new(|snapshot, _| {
+        snapshot.map = dotaoss_core::map_of(dotaoss_proto::MapId(0));
+    });
+    let radiant_shop = {
+        let state = rig.state.borrow();
+        let map = state.snapshot.as_ref().unwrap().map;
+        let anchor = dotaoss_core::fountain_pos(map, Team::Radiant);
+        map.secret_shops
+            .iter()
+            .min_by_key(|s| s.pos.distance_squared(anchor))
+            .unwrap()
+            .pos
+    };
+    let dire_shop = {
+        let state = rig.state.borrow();
+        let map = state.snapshot.as_ref().unwrap().map;
+        let anchor = dotaoss_core::fountain_pos(map, Team::Dire);
+        map.secret_shops
+            .iter()
+            .min_by_key(|s| s.pos.distance_squared(anchor))
+            .unwrap()
+            .pos
+    };
+
+    // Ground courier moves to the shop center.
+    rig.run("assert(GetBot():ActionImmediate_Courier(GetCourier(0), COURIER_ACTION_SECRET_SHOP))")
+        .unwrap();
+    let ground_dest = match rig
+        .state
+        .borrow()
+        .orders
+        .last()
+        .and_then(|o| o.unit_order())
+    {
+        Some(Order::Move {
+            target: dotaoss_proto::NavTarget::Pos(p),
+        }) => *p,
+        other => panic!("expected Move order, got {other:?}"),
+    };
+    assert_eq!(ground_dest, radiant_shop);
+
+    // Promote courier to flying level and check both allied and enemy secret shops.
+    {
+        let mut state = rig.state.borrow_mut();
+        state.orders.clear();
+        let snapshot = state.snapshot.as_mut().unwrap();
+        let courier = snapshot
+            .units
+            .iter_mut()
+            .find(|u| u.unit.kind == UnitKind::Courier && u.unit.team == Team::Radiant)
+            .unwrap();
+        courier.unit.level = dotaoss_core::rules::COURIER_FLYING_LEVEL;
+    }
+    rig.run(
+        "local b, c = GetBot(), GetCourier(0) \
+         assert(b:ActionImmediate_Courier(c, COURIER_ACTION_SECRET_SHOP)) \
+         assert(b:ActionImmediate_Courier(c, COURIER_ACTION_ENEMY_SECRET_SHOP))",
+    )
+    .unwrap();
+    let state = rig.state.borrow();
+    let flying_own = match state.orders[0].unit_order() {
+        Some(Order::Move {
+            target: dotaoss_proto::NavTarget::Pos(p),
+        }) => *p,
+        other => panic!("expected Move order, got {other:?}"),
+    };
+    let flying_enemy = match state.orders[1].unit_order() {
+        Some(Order::Move {
+            target: dotaoss_proto::NavTarget::Pos(p),
+        }) => *p,
+        other => panic!("expected Move order, got {other:?}"),
+    };
+    let map = state.snapshot.as_ref().unwrap().map;
+    let shops = || map.secret_shops.iter().map(|shop| shop.pos);
+    assert_eq!(
+        flying_own,
+        dotaoss_client_sdk::courier::secret_shop_spot(
+            shops(),
+            dotaoss_core::fountain_pos(map, Team::Radiant),
+            Team::Radiant,
+            true,
+        )
+        .unwrap(),
+        "flying courier should park at the hidden offset near Radiant secret shop"
+    );
+    assert_ne!(flying_own, radiant_shop);
+    assert_eq!(
+        flying_enemy,
+        dotaoss_client_sdk::courier::secret_shop_spot(
+            shops(),
+            dotaoss_core::fountain_pos(map, Team::Dire),
+            Team::Dire,
+            true,
+        )
+        .unwrap(),
+        "flying courier should park at the hidden offset near Dire secret shop"
+    );
+    assert_ne!(flying_enemy, dire_shop);
+}
+
+#[test]
 fn courier_that_an_errand_brought_back_to_its_base_reads_at_base() {
     // Dota's state after a return errand is unverified: the model keeps the earlier answer for a courier that has run
     // an errand and stands at its base.
