@@ -238,7 +238,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_states(crate::StateRow::always(crate::State::SILENCED.union(crate::State::DISARMED)),).with_stat(stats::spirit_bear_fetch_self),
+}).with_steers_movement().with_states(crate::StateRow::always(crate::State::SILENCED.union(crate::State::DISARMED)),).with_stat(stats::spirit_bear_fetch_self),
 ];
 const EXTRA_ROWS: [&AbilityData; 7] = [
     &LONE_DRUID_SPIRIT_BEAR_RETURN,

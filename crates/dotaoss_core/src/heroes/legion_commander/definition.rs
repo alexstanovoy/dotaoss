@@ -120,7 +120,7 @@ pub const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_steers_movement(),
     gathered(EffectId::DUEL_DAMAGE_BOOST.0, "modifier_legion_commander_duel_damage_boost", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::Stacks { most: u16::MAX },

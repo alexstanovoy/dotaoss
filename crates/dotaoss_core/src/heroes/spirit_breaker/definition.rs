@@ -67,7 +67,7 @@ pub const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_stat(stats::charge_of_darkness).with_states(crate::StateRow::always(crate::State::PHASED)),
+}).with_steers_movement().with_stat(stats::charge_of_darkness).with_states(crate::StateRow::always(crate::State::PHASED)),
     EffectDef {
     audience: crate::EffectAudience::CasterSide,
     ..buff(EffectId::CHARGE_OF_DARKNESS_TARGET.0, "modifier_spirit_breaker_charge_of_darkness_target", crate::EffectPolicy {

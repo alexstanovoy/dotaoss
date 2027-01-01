@@ -1472,6 +1472,9 @@ pub struct CachedModState {
     pub debuff_immune: bool,
     pub has_taunt: bool,
     pub has_wearer_only_stun: bool,
+    /// Whether anything on the wearer may have a say in where it goes: a fear, a taunt, or an effect whose row
+    /// [steers its movement](dotaoss_core::EffectDef::steers_movement), suppressed or not.
+    pub steered: bool,
 }
 
 /// Single-word dirty-tracked cache for an entity's active modifier states and debuff immunity.
@@ -1485,6 +1488,8 @@ pub const CLEARED_SHIFT: u32 = dotaoss_core::State::BIT_COUNT;
 pub const DEBUFF_IMMUNE_BIT: u64 = 1u64 << (2 * dotaoss_core::State::BIT_COUNT);
 pub const HAS_TAUNT_BIT: u64 = 1u64 << (2 * dotaoss_core::State::BIT_COUNT + 1);
 pub const HAS_WEARER_ONLY_STUN_BIT: u64 = 1u64 << (2 * dotaoss_core::State::BIT_COUNT + 2);
+pub const STEERED_BIT: u64 = 1u64 << 49;
+const _: () = assert!(STEERED_BIT == HAS_WEARER_ONLY_STUN_BIT << 1);
 pub const CACHE_VALID_BIT: u64 = 1u64 << 63;
 
 impl ModStateCache {
@@ -1512,6 +1517,7 @@ impl ModStateCache {
             debuff_immune: bits & DEBUFF_IMMUNE_BIT != 0,
             has_taunt: bits & HAS_TAUNT_BIT != 0,
             has_wearer_only_stun: bits & HAS_WEARER_ONLY_STUN_BIT != 0,
+            steered: bits & STEERED_BIT != 0,
         })
     }
 
@@ -1528,6 +1534,9 @@ impl ModStateCache {
         }
         if state.has_wearer_only_stun {
             bits |= HAS_WEARER_ONLY_STUN_BIT;
+        }
+        if state.steered {
+            bits |= STEERED_BIT;
         }
         self.0.store(bits, std::sync::atomic::Ordering::Relaxed);
     }
@@ -1657,6 +1666,7 @@ impl Modifiers {
         let mut dormant_cleared = State::NONE;
         let mut dormant_taunt = false;
         let mut dormant_wos = false;
+        let mut steered = false;
 
         for held in self.active() {
             let effect = held.effect_id();
@@ -1674,6 +1684,8 @@ impl Modifiers {
             {
                 debuff_immune = true;
             }
+            steered |= states.intersects(State::FEARED.union(State::TAUNTED))
+                || dotaoss_core::effect_def(effect).is_some_and(|row| row.steers_movement);
             let is_taunt = states.contains(State::TAUNTED);
             let non_taunt = states.without(State::TAUNTED);
             let cleared = held.kind.cleared_states_with_effect(effect);
@@ -1701,6 +1713,7 @@ impl Modifiers {
                 debuff_immune: true,
                 has_taunt: always_taunt,
                 has_wearer_only_stun: always_wos,
+                steered,
             }
         } else {
             CachedModState {
@@ -1709,6 +1722,7 @@ impl Modifiers {
                 debuff_immune: false,
                 has_taunt: always_taunt | dormant_taunt,
                 has_wearer_only_stun: always_wos | dormant_wos,
+                steered,
             }
         }
     }
@@ -3978,6 +3992,43 @@ mod effect_seam_tests {
                 row.stats_read_source && row.stack_policy() == StackPolicy::PerSource
             })
         );
+    }
+
+    #[test]
+    fn whatever_steers_its_wearer_marks_it_for_as_long_as_it_is_worn() {
+        use dotaoss_core::State;
+        let compelling = State::FEARED.union(State::TAUNTED);
+        let steering: Vec<EffectId> = dotaoss_core::EFFECTS
+            .iter()
+            .filter(|row| row.steers_movement || row.states.always.intersects(compelling))
+            .map(|row| row.id)
+            .collect();
+        for effect in [
+            EffectId::AETHER_REMNANT_PULL,
+            EffectId::PUDGE_SWALLOW_HIDE,
+            EffectId::DARK_WILLOW_FEAR,
+            EffectId::HUSKAR_LIFE_BREAK_TAUNT,
+        ] {
+            assert!(steering.contains(&effect), "{effect:?}");
+        }
+
+        let mut units = crate::engine::EntityAllocator::new();
+        let unit = units.alloc();
+        let mut table = ModifierTable::stat_and_index_tracked();
+        table.insert(unit, Modifiers::default());
+        let worn = |effect| {
+            let state = ModifierKind::state(effect, dotaoss_core::ModFlags::NONE);
+            Modifier::from_delta(state, None, None, Some(30))
+        };
+        table.put_raw(unit, worn(EffectId::VENGEANCE_AURA));
+        let steered = |table: &ModifierTable| table.get(unit).expect("a row").state_cache().steered;
+        assert!(!steered(&table));
+        for effect in steering {
+            table.put_raw(unit, worn(effect));
+            assert!(steered(&table), "{effect:?}");
+            table.remove_at(unit, 1);
+            assert!(!steered(&table), "{effect:?}");
+        }
     }
 
     #[test]

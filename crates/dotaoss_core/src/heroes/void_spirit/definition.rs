@@ -49,7 +49,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_states(StateRow::always(State::SILENCED)),
+}).with_steers_movement().with_states(StateRow::always(State::SILENCED)),
     buff(EffectId::DISSIMILATE_PHASE.0, "modifier_void_spirit_dissimilate_phase", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,

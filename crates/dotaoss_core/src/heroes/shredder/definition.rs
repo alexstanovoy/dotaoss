@@ -65,7 +65,7 @@ pub const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}),
+}).with_steers_movement(),
     buff(EffectId::REACTIVE_ARMOR_STACK.0, "modifier_shredder_reactive_armor", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
     count: crate::Count::Rows,

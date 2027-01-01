@@ -129,7 +129,7 @@ pub const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_stat(stats::madness_debuff).with_states(StateRow::always(State::SILENCED.union(State::MUTED))),
+}).with_steers_movement().with_stat(stats::madness_debuff).with_states(StateRow::always(State::SILENCED.union(State::MUTED))),
     dispellable_debuff(EffectId::BEX_COSMIC_HORRORS_ROOTED.0, "modifier_bex_cosmic_horrors_rooted", crate::EffectPolicy {
     stack: crate::StackPolicy::Replace,
     count: crate::Count::None,

@@ -147,12 +147,16 @@ impl World {
                 .map(|i| prev[i]);
             let prev_caps = old.map_or(0, |s| s.caps & !PENDING);
             let was_pending = old.is_some_and(|s| (s.caps & PENDING) != 0);
+            let lost_cap = (prev_caps & !now_caps) != 0;
+            // Nothing was lost and nothing is to be remembered: no need to judge the landing, which is slow.
+            if now_caps == 0 && !was_pending && !lost_cap {
+                continue;
+            }
             let prev_radius = old.map_or(0, |s| s.tree_radius);
             let last_valid = self
                 .pos(entity)
                 .filter(|&at| self.landing_clear(entity, at))
                 .or_else(|| old.and_then(|s| s.last_valid));
-            let lost_cap = (prev_caps & !now_caps) != 0;
             if (now_caps & FLIGHT) != 0 || (now_caps != 0 && !(was_pending || lost_cap)) {
                 next.push(crate::game::systems::item_runtime::PathingCapState {
                     entity,
@@ -293,6 +297,7 @@ impl World {
         self.modifiers.set_walked_this_tick(true);
         let mut scratch = std::mem::take(&mut self.local_scratch);
         let entities = self.take_entity_snapshot();
+        let abilities_move = self.abilities_move_bodies();
         for entity in entities.iter().copied() {
             // Every mover begins the tick standing; a step taken below
             // says otherwise.
@@ -300,7 +305,7 @@ impl World {
                 motion.delta = Vec2::ZERO;
                 motion.still = motion.still.saturating_add(1);
             }
-            self.walk_one(entity, &mut scratch);
+            self.walk_one(entity, abilities_move, &mut scratch);
         }
         self.recycle_entity_snapshot(entities);
         self.local_scratch = scratch;
@@ -308,15 +313,15 @@ impl World {
     }
 
     /// One entity's tick of walking, as its [`World::walk_goal`] says.
-    fn walk_one(&mut self, entity: Entity, scratch: &mut LocalScratch) {
+    fn walk_one(&mut self, entity: Entity, abilities_move: bool, scratch: &mut LocalScratch) {
+        debug_assert!(abilities_move || !self.abilities_move_bodies());
         self.note_cast_gap(entity);
         self.drop_overtaken_turn(entity);
         self.advance_patrol_waypoint(entity);
-        let goal = if self.displaced(entity) {
-            self.walk_goal(entity).in_place()
-        } else {
-            self.walk_goal(entity)
-        };
+        let mut goal = self.walk_goal(entity, abilities_move);
+        if self.displaced(entity) {
+            goal = goal.in_place();
+        }
         match goal {
             Goal::Flee(from) => self.flee(entity, from, scratch),
             Goal::Stand => {
@@ -470,21 +475,81 @@ impl World {
     /// decides: in reach it stands and comes round to it, out of reach it
     /// walks at it. Only with nothing to fight does it walk where it was
     /// told.
-    fn walk_goal(&self, entity: Entity) -> Goal {
+    fn walk_goal(&self, entity: Entity, abilities_move: bool) -> Goal {
+        let steered = abilities_move
+            || self
+                .modifiers
+                .get(entity)
+                .is_some_and(|on_it| on_it.state_cache().steered);
+        debug_assert!(
+            steered || self.carried_goal(entity).is_none() && self.compelled_goal(entity).is_none(),
+            "something steers {entity:?} that neither a mark nor a table of moving bodies tells of"
+        );
+        if steered && let Some(goal) = self.carried_goal(entity) {
+            return goal;
+        }
+        if self.walk_held_stunned(entity) {
+            return Goal::Stand;
+        }
+        if steered && let Some(goal) = self.compelled_goal(entity) {
+            return goal;
+        }
+        self.ordinary_walk_goal(entity)
+    }
+
+    /// Whether any ability that moves bodies by itself is under way. Almost always none is, and then nobody has to be
+    /// asked whether it is theirs.
+    fn abilities_move_bodies(&self) -> bool {
+        let (phoenix, bex, pangolier) = (&self.phoenix, &self.bex, &self.pangolier);
+        let (ember, dawnbreaker) = (&self.ember_spirit, &self.dawnbreaker);
+        !(phoenix.novas.is_empty()
+            && phoenix.dives.is_empty()
+            && phoenix.rays.is_empty()
+            && self.owned_effects.records.searing_swoops.is_empty()
+            && pangolier.swashbuckles.is_empty()
+            && pangolier.hops.is_empty()
+            && pangolier.rolls.is_empty()
+            && pangolier.rollups.is_empty()
+            && self.kez.rushes.is_empty()
+            && self.kez.impales.is_empty()
+            && bex.shrieks.is_empty()
+            && bex.howling_masses.is_empty()
+            && bex.grasp_pulls.is_empty()
+            && ember.sleights.is_empty()
+            && ember.dashes.is_empty()
+            && ember.dash_landed_at.is_empty()
+            && self.magnataur.skewers.is_empty()
+            && self.storm_spirit.zips.is_empty()
+            && self.huskar.leaps.is_empty()
+            && dawnbreaker.starbreakers.is_empty()
+            && dawnbreaker.hammers.is_empty()
+            && dawnbreaker.guardians.is_empty()
+            && self.primal_beast.onslaughts.is_empty()
+            && self.hoodwink.sharpshooters.is_empty()
+            && self.centaur.carts.is_empty())
+    }
+
+    /// The aim of a cast that an entity was ordered to make and comes round to between actions.
+    fn cast_aim(&self, entity: Entity) -> Option<Vec2> {
+        self.pending_cast(entity)
+            .filter(|&cast| {
+                self.acting_on(entity).is_none() && !self.ignores_cast_angle(entity, cast)
+            })
+            .and_then(|pending| self.cast_spot(entity, pending))
+    }
+
+    /// What an entity does while an ability has hold of its body: it takes no step of its own, though some abilities let
+    /// it come round to a cast.
+    fn carried_goal(&self, entity: Entity) -> Option<Goal> {
         if self.is_supernova_passenger(entity) {
-            return self
-                .supernova_pending_cast(entity)
-                .and_then(|pending| self.cast_spot(entity, pending))
-                .map_or(Goal::Stand, Goal::Face);
+            return Some(
+                self.supernova_pending_cast(entity)
+                    .and_then(|pending| self.cast_spot(entity, pending))
+                    .map_or(Goal::Stand, Goal::Face),
+            );
         }
         if self.bex_allows_cast_facing(entity) {
-            let aim = self
-                .pending_cast(entity)
-                .filter(|&cast| {
-                    self.acting_on(entity).is_none() && !self.ignores_cast_angle(entity, cast)
-                })
-                .and_then(|pending| self.cast_spot(entity, pending));
-            return aim.map_or(Goal::Stand, Goal::Face);
+            return Some(self.cast_aim(entity).map_or(Goal::Stand, Goal::Face));
         }
         if self.is_phoenix_diving(entity)
             || self.is_searing_swooping(entity)
@@ -493,9 +558,66 @@ impl World {
             || self.kez_owns_movement(entity)
             || self.bex_owns_movement(entity)
         {
-            return Goal::Stand;
+            return Some(Goal::Stand);
         }
-        self.ordinary_walk_goal(entity)
+        if self.is_sleight_of_fisting(entity) {
+            return Some(self.cast_aim(entity).map_or(Goal::Stand, Goal::Face));
+        }
+        let held = self.armageddon_owns_movement(entity)
+            || self.is_swallowed(entity)
+            || self.is_charging_of_darkness(entity)
+            || self.is_infesting(entity)
+            || self.is_skewering(entity)
+            || self.is_ball_lightning_active(entity)
+            || self.is_life_breaking(entity)
+            || self.is_fire_remnant_dashing(entity)
+            || self.blocks_normal_walk_dawnbreaker(entity)
+            || self.is_onslaught_active(entity)
+            || self.gazed_by_sinister_gaze(entity)
+            || self.pulled_by_aether_remnant(entity)
+            || self.is_timber_chaining(entity)
+            || self.is_hoodwink_sharpshooting(entity);
+        held.then_some(Goal::Stand)
+    }
+
+    /// What an entity that is not stunned does when something other than its orders decides: the cart it rides in, a
+    /// fear, a mesmerizing wheel, a taunt, a duel, or the druid a bear fetches for.
+    fn compelled_goal(&self, entity: Entity) -> Option<Goal> {
+        let walk_or_face = |pos, reach| {
+            if self.walk_held_rooted(entity) {
+                Goal::Face(pos)
+            } else {
+                Goal::Walk(pos, reach)
+            }
+        };
+        if self.is_cart_passenger(entity) {
+            // It rides, and only comes round to what it attacks or casts at.
+            return self
+                .walk_before_standing_order(entity)
+                .or(Some(Goal::Stand));
+        }
+        if self.feared(entity) {
+            if let Some(fountain) = self.terrorize_flee_pos(entity) {
+                return Some(Goal::Walk(fountain, Fixed::ZERO));
+            }
+            if let Some(spot) = self.dead_shot_flee_pos(entity) {
+                return Some(Goal::FleeTo(spot));
+            }
+            return Some(self.flees_from(entity).map_or(Goal::Stand, Goal::Flee));
+        }
+        if let Some(pos) = self.mesmerized_destination(entity) {
+            return Some(walk_or_face(pos, rules::units(24)));
+        }
+        if let Some(taunter) = self
+            .taunted_by(entity)
+            .or_else(|| self.duel_opponent(entity))
+        {
+            return Some(self.pos(taunter).map_or(Goal::Stand, |pos| {
+                walk_or_face(pos, self.attack_reach(entity, taunter, pos))
+            }));
+        }
+        self.fetch_destination(entity)
+            .map(|pos| walk_or_face(pos, rules::units(150)))
     }
 
     fn walk_held_stunned(&self, entity: Entity) -> bool {
@@ -515,72 +637,6 @@ impl World {
     }
 
     fn ordinary_walk_goal(&self, entity: Entity) -> Goal {
-        if self.is_sleight_of_fisting(entity) {
-            let aim = self
-                .pending_cast(entity)
-                .filter(|&cast| {
-                    self.acting_on(entity).is_none() && !self.ignores_cast_angle(entity, cast)
-                })
-                .and_then(|pending| self.cast_spot(entity, pending));
-            return aim.map_or(Goal::Stand, Goal::Face);
-        }
-        if self.walk_held_stunned(entity)
-            || self.armageddon_owns_movement(entity)
-            || self.is_swallowed(entity)
-            || self.is_charging_of_darkness(entity)
-            || self.is_infesting(entity)
-            || self.is_skewering(entity)
-            || self.is_ball_lightning_active(entity)
-            || self.is_life_breaking(entity)
-            || self.is_fire_remnant_dashing(entity)
-            || self.blocks_normal_walk_dawnbreaker(entity)
-            || self.is_onslaught_active(entity)
-            || self.gazed_by_sinister_gaze(entity)
-            || self.pulled_by_aether_remnant(entity)
-            || self.is_timber_chaining(entity)
-            || self.is_hoodwink_sharpshooting(entity)
-        {
-            return Goal::Stand;
-        }
-        if self.is_cart_passenger(entity) {
-            // It rides, and only comes round to what it attacks or casts at.
-            return self
-                .walk_before_standing_order(entity)
-                .unwrap_or(Goal::Stand);
-        }
-        if self.feared(entity) {
-            if let Some(fountain) = self.terrorize_flee_pos(entity) {
-                return Goal::Walk(fountain, Fixed::ZERO);
-            }
-            if let Some(spot) = self.dead_shot_flee_pos(entity) {
-                return Goal::FleeTo(spot);
-            }
-            return self.flees_from(entity).map_or(Goal::Stand, Goal::Flee);
-        }
-        if let Some(pos) = self.mesmerized_destination(entity) {
-            return if self.walk_held_rooted(entity) {
-                Goal::Face(pos)
-            } else {
-                Goal::Walk(pos, rules::units(24))
-            };
-        }
-        if let Some(taunter) = self
-            .taunted_by(entity)
-            .or_else(|| self.duel_opponent(entity))
-        {
-            return match self.pos(taunter) {
-                Some(pos) if self.walk_held_rooted(entity) => Goal::Face(pos),
-                Some(pos) => Goal::Walk(pos, self.attack_reach(entity, taunter, pos)),
-                None => Goal::Stand,
-            };
-        }
-        if let Some(pos) = self.fetch_destination(entity) {
-            return if self.walk_held_rooted(entity) {
-                Goal::Face(pos)
-            } else {
-                Goal::Walk(pos, rules::units(150))
-            };
-        }
         if self.is_channelling(entity)
             && self
                 .channel_policy(entity)
@@ -627,14 +683,9 @@ impl World {
         if self.walk_held_rooted(entity) {
             // A root stops the walk, not the turn: a cast it was ordered to
             // make comes first between actions, as it would unrooted.
-            let aim = self
-                .pending_cast(entity)
-                .filter(|&cast| {
-                    self.acting_on(entity).is_none() && !self.ignores_cast_angle(entity, cast)
-                })
-                .and_then(|pending| self.cast_spot(entity, pending));
             return Some(
-                aim.or_else(set_on)
+                self.cast_aim(entity)
+                    .or_else(set_on)
                     .or_else(|| self.rooted_order_aim(entity))
                     .map_or(Goal::Stand, Goal::Face),
             );
@@ -724,7 +775,7 @@ impl World {
         let Some(from) = self.pos(entity) else {
             return false;
         };
-        match self.walk_goal(entity) {
+        match self.walk_goal(entity, self.abilities_move_bodies()) {
             Goal::Flee(_) | Goal::Straight(_) | Goal::FleeTo(_) => true,
             Goal::Stand | Goal::Face(_) | Goal::Turn(_) => false,
             Goal::Walk(dest, arrive) => {

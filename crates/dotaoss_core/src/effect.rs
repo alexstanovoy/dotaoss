@@ -290,6 +290,9 @@ pub struct EffectDef {
     pub stat: Option<crate::StatTable>,
     /// The states it holds on whatever wears it, as Dota's modifier declares them.
     pub states: StateRow,
+    /// Whether it has a say in where its wearer goes, or keeps it from going anywhere by itself. A stun, a fear and a
+    /// taunt tell of that by their states.
+    pub steers_movement: bool,
 }
 
 impl EffectDef {
@@ -321,6 +324,11 @@ impl EffectDef {
 
     pub(crate) const fn with_stat(mut self, table: crate::StatTable) -> Self {
         self.stat = Some(table);
+        self
+    }
+
+    pub(crate) const fn with_steers_movement(mut self) -> Self {
+        self.steers_movement = true;
         self
     }
 
@@ -420,6 +428,7 @@ const fn effect(
         stats_read_source: false,
         stat: None,
         states: StateRow::NONE,
+        steers_movement: false,
     }
 }
 
@@ -5426,6 +5435,10 @@ pub static EFFECTS: [EffectDef; EFFECT_COUNT] = {
         }
         hero += 1;
     }
+    // Armageddon runs its caster along, and whoever Pudge has swallowed goes where he goes.
+    table[EffectId::ARMAGEDDON_WINDUP.0 as usize].steers_movement = true;
+    table[EffectId::ARMAGEDDON_CHARGE.0 as usize].steers_movement = true;
+    table[EffectId::PUDGE_SWALLOW_HIDE.0 as usize].steers_movement = true;
     // Bounty Hunter's Track debuff is only visible to Bounty Hunter's team, never the tracked enemy.
     table[EffectId::BOUNTY_HUNTER_TRACK.0 as usize].audience = EffectAudience::CasterSide;
     // Lunar Blessing and Precision Aura give the hero who lays them more than its allies.

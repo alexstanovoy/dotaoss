@@ -88,7 +88,7 @@ pub const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_stat(stats::infest).with_states(crate::StateRow::always(
+}).with_steers_movement().with_stat(stats::infest).with_states(crate::StateRow::always(
                 crate::State::INVULNERABLE
                     .union(crate::State::ROOTED)
                     .union(crate::State::ETHEREAL)

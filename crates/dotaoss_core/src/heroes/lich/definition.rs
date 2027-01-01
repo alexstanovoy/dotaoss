@@ -120,7 +120,7 @@ const EFFECTS: &[EffectDef] = &[
     resist: crate::Resist::Scaled,
     immunity: crate::ImmunityPolicy::AsInflictor,
     beat: crate::TickSchedule::AfterInterval,
-}).with_states(crate::StateRow::always(
+}).with_steers_movement().with_states(crate::StateRow::always(
                 crate::State::SILENCED
                     .union(crate::State::MUTED)
                     .union(crate::State::DISARMED)
