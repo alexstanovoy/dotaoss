@@ -89,8 +89,8 @@ class Routing(unittest.TestCase):
         self.assertEqual(groups_of(f"{SIM}/game/world.rs"), expected)
 
     def test_a_proto_change_runs_everything_built_on_it(self):
-        # The importers are crates of their own that read the game files and link no DotaOSS crate.
-        self.assertEqual(groups_of("crates/dotaoss_proto/src/lib.rs"), set(ROUTER.names) - {"import_items", "import_map", "tooling"})
+        # The importers are crates of their own that read the game files and link no DotaOSS crate, and a delta stream knows nothing of the game.
+        self.assertEqual(groups_of("crates/dotaoss_proto/src/lib.rs"), set(ROUTER.names) - {"import_items", "import_map", "tooling", "delta_stream"})
 
     def test_the_item_ids_run_the_importer(self):
         self.assertIn("import_items", groups_of("crates/dotaoss_proto/registry/ids.txt"))

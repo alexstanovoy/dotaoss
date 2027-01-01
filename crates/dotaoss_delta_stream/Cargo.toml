@@ -1,0 +1,36 @@
+[package]
+name = "dotaoss_delta_stream"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Sends states as steps over links that lose packets, and keeps them in logs that can be read from any tick."
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[features]
+default = []
+# Reading logs and packed frames, in pure Rust on every target.
+log = ["dep:ruzstd"]
+# Writing logs and packing frames, which takes the C library and is not available on wasm32.
+log-write = ["log", "dep:zstd"]
+# WebTransport of the browser (wasm32 only).
+web = ["dep:js-sys", "dep:wasm-bindgen"]
+
+[dependencies]
+ruzstd = { workspace = true, optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+zstd = { workspace = true, optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = { version = "0.3.106", default-features = false, features = ["std"], optional = true }
+wasm-bindgen = { version = "0.2.129", default-features = false, features = ["std"], optional = true }
+
+[dev-dependencies]
+dotaoss_dev_features.workspace = true
+
+[lints]
+workspace = true

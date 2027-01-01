@@ -443,6 +443,7 @@ STEPS: dict[str, tuple[On, ...]] = {
     # That these builds compile, clippy tells. A change below them that they use selects them as well (MINIMAL).
     "test-client-default": (On(r"crates/dotaoss_client_sdk/(?:Cargo\.toml|src/.*)", featured),),
     "test-dem-convert-minimal": (On(r"crates/dotaoss_dem_convert/.*(?:\.rs|\.toml)", featured),),
+    "test-stream-minimal": (On(r"crates/dotaoss_delta_stream/.*(?:\.rs|\.toml)", featured),),
     # The matches that take a build of their own to replay: once the pins that are quick to check were recorded anew.
     "bench-pins": (On(PINS), On(r"crates/dotaoss_(?:world/benches/.*|sim/src/bench_support\.rs)")),
     "bench-pins-lua": (On(PINS), On(r"crates/dotaoss_(?:lua/(?:benches|tests/support)|world/benches/support)/.*")),
@@ -460,14 +461,16 @@ STEPS: dict[str, tuple[On, ...]] = {
     "wasm-bot": (On(r"crates/dotaoss_bot/(?:src/.*|Cargo\.toml)", browser),),
     "wasm-lua": (On(r"crates/dotaoss_(?:lua|replay)/(?:src/.*|Cargo\.toml)", browser),),
     "wasm-web": (On(r"crates/dotaoss_(?:client_sdk|wire)/(?:src/.*|Cargo\.toml)", browser),),
+    "wasm-stream": (On(r"crates/dotaoss_delta_stream/(?:src/.*|Cargo\.toml)", browser),),
+    "wasm-stream-wasi": (On(r"crates/dotaoss_delta_stream/(?:src/.*|Cargo\.toml)", browser),),
     "macos-lua": (On(r"crates/dotaoss_lua/(?:src/.*|tests/.*|benches/.*|examples/.*|Cargo\.toml)", code), On(r"tools/check_macos\.py")),
     "macos-unix": (On(r"crates/dotaoss_(?:wire|gym|server|bot_sdk|testkit)/(?:src/.*|tests/.*|examples/.*|Cargo\.toml)", code), On(r"tools/check_macos\.py")),
 }
 
 # The tests of a crate whose build has fewer features, and the one that compiles what a crate has for the browser alone: each is needed
 # when something changed below that this part uses.
-MINIMAL = {"dotaoss_client_sdk": "test-client-default", "dotaoss_dem_convert": "test-dem-convert-minimal"}
-BROWSER_BUILDS = {"dotaoss_client_sdk": "wasm-web", "dotaoss_wire": "wasm-web"}
+MINIMAL = {"dotaoss_client_sdk": "test-client-default", "dotaoss_dem_convert": "test-dem-convert-minimal", "dotaoss_delta_stream": "test-stream-minimal"}
+BROWSER_BUILDS = {"dotaoss_client_sdk": "wasm-web", "dotaoss_wire": "wasm-web", "dotaoss_delta_stream": "wasm-stream"}
 
 # The projection writes the types of these files, and what plays a match reads them, on the far side of the wire.
 PROJECTION = r"crates/dotaoss_sim/src/game/project/.*\.rs"

@@ -26,6 +26,11 @@
 [crate.dotaoss_replay]
 features = ["reader", "writer"]
 
+[crate.dotaoss_delta_stream]
+# `web` is the browser's (wasm32 only; the gate's wasm steps check it). Without features it is tested by the gate's step test-stream-minimal.
+features = ["log-write"]
+wasm_only_features = ["web"]
+
 [crate.dotaoss_lua]
 features = ["native"]
 
@@ -166,6 +171,11 @@ tests = [{ crate = "dotaoss_core" }]
 name = "replay"
 about = "reading and writing replay streams and metadata, playback timing, and team projection"
 tests = [{ crate = "dotaoss_replay" }]
+
+[[group]]
+name = "delta_stream"
+about = "states as steps over a bad line and in logs"
+tests = [{ crate = "dotaoss_delta_stream" }]
 
 [[group]]
 name = "lua"

@@ -349,7 +349,7 @@ class Everything(unittest.TestCase):
         self.assertEqual(set(chosen["test"].units), set(ROUTER.names))
         self.assertEqual(called(chosen["kani-all"]), ["tools/kani.sh", "--lane", "all", "--again"])
         self.assertEqual(called(chosen["workshop-pin"]), ["python3", "tools/pins.py", "verify", "workshop"])
-        self.assertEqual(sum(name.startswith("wasm") for name in chosen), 12)
+        self.assertEqual(sum(name.startswith("wasm") for name in chosen), 16)
         self.assertLessEqual(set(steps("extended", "Cargo.toml", arch="all")) - {"kani-ext", "workshop-pin-prefix"}, set(chosen))
 
 

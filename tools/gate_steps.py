@@ -183,6 +183,8 @@ def lint_steps(plan: Plan) -> list[Step]:
         variant("clippy-world-testing", "dotaoss_world", "--features", "bench,testing"),
         variant("clippy-lua-native", "dotaoss_lua", "--features", "native"),
         variant("clippy-lua", "dotaoss_lua", "--all-features"),
+        variant("clippy-stream-log", "dotaoss_delta_stream", "--features", "log"),
+        variant("clippy-stream-log-write", "dotaoss_delta_stream", "--all-features"),
         # Apart from the other builds: rustdoc takes RUSTDOCFLAGS, and the audit of the builds expects the flags of the compiler.
         Step("doc-proto", LINT, fixed("cargo", "doc", "--no-deps", "--locked", "-p", "dotaoss_proto", "--target-dir", str(target_directory() / "docs")),
              "dotaoss_proto" in plan.crates, plan.unchanged("dotaoss_proto"), environment={"RUSTDOCFLAGS": "-D rustdoc::broken_intra_doc_links"}),
@@ -205,6 +207,7 @@ def test_steps(plan: Plan) -> list[Step]:
         Step("test", "test", groups("run"), any_group, "no test group", units=plan.groups),
         minimal("test-client-default", "dotaoss_client_sdk", "--lib"),
         minimal("test-dem-convert-minimal", "dotaoss_dem_convert"),
+        minimal("test-stream-minimal", "dotaoss_delta_stream"),
         Step("pending-contracts", "test", groups("pending"), any_group, "no test group", units=plan.groups),
     ]
 
@@ -227,8 +230,8 @@ def wasm_steps(plan: Plan, release: bool) -> list[Step]:
     needs the build with the browser's socket, and not every build that compiles it."""
     kind, profile = ("wasm-release", ("--release",)) if release else ("wasm", ())
 
-    def checked(name: str, crates: tuple[str, ...], *arguments: str) -> Step:
-        command = ("cargo", "check", *profile, "--target", "wasm32-unknown-unknown", *arguments)
+    def checked(name: str, crates: tuple[str, ...], *arguments: str, target: str = "wasm32-unknown-unknown") -> Step:
+        command = ("cargo", "check", *profile, "--target", target, *arguments)
         return Step(f"{kind}{name}", "wasm", fixed(*command), not set(crates).isdisjoint(plan.crates), plan.unchanged(*crates))
 
     return [
@@ -238,6 +241,9 @@ def wasm_steps(plan: Plan, release: bool) -> list[Step]:
         checked("-bot", ("dotaoss_bot",), "-p", "dotaoss_bot", "--no-default-features"),
         checked("-lua", ("dotaoss_lua", "dotaoss_replay"), "-p", "dotaoss_lua", "--no-default-features"),
         checked("-web", ("dotaoss_client_sdk", "dotaoss_wire"), "-p", "dotaoss_client_sdk", "--features", "dotaoss_client_sdk/web"),
+        checked("-stream", ("dotaoss_delta_stream",), "-p", "dotaoss_delta_stream", "--features", "log,web"),
+        # A program that the browser's tools run outside of it reads logs too.
+        checked("-stream-wasi", ("dotaoss_delta_stream",), "-p", "dotaoss_delta_stream", "--features", "log", target="wasm32-wasip1"),
     ]
 
 
@@ -331,7 +337,7 @@ def pregate_steps(plan: Plan, wasm: bool) -> list[Step]:
     whole = proof_step(plan, "standard", again=False)
     of_crates = {step.name for step in lint_steps(plan) if step.name.startswith("clippy")}  # those that the crates to lint decide
     checks = [step for step in static_steps(plan) + lint_steps(plan) + audit_steps(plan) + macos_steps(plan) if step.name != "fmt"]
-    variants = [step for step in test_steps(plan) if step.name in ("test-client-default", "test-dem-convert-minimal")]
+    variants = [step for step in test_steps(plan) if step.name in ("test-client-default", "test-dem-convert-minimal", "test-stream-minimal")]
     browser = [replace(step, reason="--wasm asks for it") if wasm and step.needed else by_rule(step) for step in wasm_steps(plan, release=False)]
     return [
         by_crate("fmt", STATIC, plan.units("fmt"), lambda crates: [*named("-p", "cargo", "fmt")(crates), "--check"], "no Rust of a crate changed", "fmt"),

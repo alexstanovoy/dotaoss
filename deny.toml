@@ -37,7 +37,7 @@ deny = [
     { crate = "openssl-sys", reason = "TLS is rustls + ring" },
     { crate = "native-tls", reason = "TLS is rustls + ring" },
     { crate = "libz-sys", reason = "deflate is miniz_oxide / zlib-rs" },
-    { crate = "zstd", wrappers = ["dotaoss_replay", "dotaoss_dem_convert"], reason = "C: replay writer and offline .dem.zst converter only" },
+    { crate = "zstd", wrappers = ["dotaoss_replay", "dotaoss_dem_convert", "dotaoss_delta_stream"], reason = "C: replay and delta stream writers and offline .dem.zst converter only" },
     { crate = "zstd-sys", wrappers = ["zstd-safe"], reason = "C: replay writer only" },
 ]
 

@@ -437,6 +437,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dotaoss_delta_stream"
+version = "0.1.0"
+dependencies = [
+ "dotaoss_dev_features",
+ "js-sys",
+ "ruzstd",
+ "wasm-bindgen",
+ "zstd",
+]
+
+[[package]]
 name = "dotaoss_dem_convert"
 version = "0.1.0"
 dependencies = [

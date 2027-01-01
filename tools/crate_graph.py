@@ -16,8 +16,8 @@ PREFIX = "dotaoss_"
 WEB = "wasm32-unknown-unknown"
 KITS = tuple(f"kit{i:02d}" for i in range(1, 11))
 KIT_SET = frozenset(KITS)
-BROWSER = {"proto", "data", "bridge", "core", "sim", *KITS, "world", "client_sdk", "wire", "replay", "bot_sdk", "bot", "lua"}
-EMPTY_DEFAULT = {"proto", "data", "bridge", "core", "sim", *KITS, "world", "wire", "replay", "client_sdk", "bot_sdk", "bot", "lua", "testkit"}
+BROWSER = {"proto", "data", "bridge", "core", "sim", *KITS, "world", "client_sdk", "wire", "replay", "bot_sdk", "bot", "lua", "delta_stream"}
+EMPTY_DEFAULT = {"proto", "data", "bridge", "core", "sim", *KITS, "world", "wire", "replay", "client_sdk", "bot_sdk", "bot", "lua", "testkit", "delta_stream"}
 NORMAL = {
     "proto": set(),
     "data": {"proto"},
@@ -41,6 +41,8 @@ NORMAL = {
     "testkit": {"bridge", "sim", "core", "proto", "client_sdk", "replay", "server", "wire"},
     "scenarios": {"core", "proto", "testkit", "world"},
     "dev_features": set(),
+    # It knows nothing of the game, so that anything that sends states can use it.
+    "delta_stream": set(),
 }
 OPTIONAL_NORMAL = {
     "bot_sdk": {"replay"},
@@ -75,6 +77,7 @@ FORBIDDEN = {
     "bot": {"lua", "gym", "sim", *KITS, "world", "server"},
     "gym": {"wire", "server", "lua", "bot"},
     "testkit": {"bot", "bot_sdk", "gym"},
+    "delta_stream": NORMAL.keys() - {"delta_stream"},
 }
 
 
@@ -218,6 +221,14 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
             banned.update({"clap", "tracing-subscriber"})
         if "viewer" not in features:
             banned.update({"serde_json", "sha2", "clap", "tracing-subscriber"})
+    if root == "delta_stream":
+        banned.update({"serde", "tokio", "socket2", "mio", "getrandom"})
+        if "log" not in features:
+            banned.add("ruzstd")
+        if "log-write" not in features:
+            banned.add("zstd")
+        if "web" not in features:
+            banned.update({"js-sys", "wasm-bindgen"})
     bad = packages & banned
     if root == "client_sdk" and "transport" not in features:
         bad.update(f"{f} requires transport" for f in features & {"tokio", "websocket"})
@@ -227,7 +238,7 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
 def configurations(package: dict, target: str | None):
     # Default production invocation, then the full supported power set without defaults.
     yield []
-    excluded = {"default", "web"} if not target else {"default", "server", "host", "tokio", "websocket", "writer", "native", "play", "cli", "e2e"}
+    excluded = {"default", "web"} if not target else {"default", "server", "host", "tokio", "websocket", "writer", "log-write", "native", "play", "cli", "e2e"}
     names = sorted(package["features"].keys() - excluded)
     if len(names) > 8:
         raise ValueError(f"{package['name']}: define a bounded feature matrix")
