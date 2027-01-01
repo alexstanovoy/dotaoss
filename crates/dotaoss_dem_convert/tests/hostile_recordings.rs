@@ -764,7 +764,7 @@ fn class_info_before_server_info_is_an_error() {
         &pb_msg(&[pb_i32(1, 0), pb_text(2, "CDOTAGamerulesProxy")]),
     );
     let mut dem = Vec::new();
-    dem.extend_from_slice(b"PBDEMS2 ");
+    dem.extend_from_slice(&dotadem::MAGIC);
     dem.extend_from_slice(&[0u8; 8]);
     dem.extend_from_slice(&dem_file_header(HEADER_BUILD));
     dem.extend_from_slice(&dem_frame(DEM_SEND_TABLES, NO_TICK, &send_tables));

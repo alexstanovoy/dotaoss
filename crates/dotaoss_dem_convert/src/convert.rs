@@ -3887,6 +3887,8 @@ impl Converter {
                 return combat_state::EntityFate::Deleted;
             }
             let Some(entity) = entities.get(id.index()) else {
+                // An entity that is deleted after it left raises no event, so it counts as alive until
+                // its slot has another.
                 return if self.out_of_sight.has(id.index()) {
                     combat_state::EntityFate::Alive
                 } else {
