@@ -17,14 +17,15 @@ use std::sync::Arc;
 use dotaoss_core::admission::Verdict;
 use dotaoss_core::map_of;
 use dotaoss_proto::{
-    EntityId, FullRecord, HeroId, MatchInfo, Order, OutgoingOrder, PlayerId, RejectReason,
-    ServerMsg, SideRecord, SlotId, Talents, Team, Tick, UnitKind, UnitView, WorldView,
+    EntityId, FullRecord, HeroId, MatchInfo, Order, OutgoingOrder, PlayerId, QueueMode,
+    RejectReason, ServerMsg, SideRecord, SlotId, Talents, Team, Tick, UnitKind, UnitView,
+    WorldView,
 };
 
 use dotaoss_client_sdk::{
     ClientSession, IngestError, Ingested, IssueError, IssuedOrder, MatchStatic, Observer, Owner,
     ReadySeat, Seated, SessionDriver, SessionError, SessionOptions, SharedTeamView, SubmitError,
-    validate_position_deltas,
+    upsert_bounded_body, validate_position_deltas,
 };
 
 pub use activity::{Activity, ActivityClock, ActivityPhase, ActivityProfile, CurrentActivity};
@@ -43,6 +44,71 @@ use memory::BodyMemory;
 use missiles::Missiles;
 use tracks::Tracks;
 
+/// Tracks when each controlled body last sent a standing move or attack order,
+/// so repeated orders that are no longer being carried out can be re-sent at bounded intervals.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct StandingClock {
+    bodies: Vec<(Option<EntityId>, Option<(u32, u32)>)>,
+    hero: Option<EntityId>,
+}
+
+impl StandingClock {
+    fn normalize(&self, unit: Option<EntityId>) -> Option<EntityId> {
+        unit.filter(|id| Some(*id) != self.hero)
+    }
+
+    fn bind_hero(&mut self, hero: Option<EntityId>) {
+        if self.hero != hero {
+            if let Some(id) = hero
+                && let Some(idx) = self.bodies.iter().position(|(key, _)| *key == Some(id))
+            {
+                let (_, moved) = self.bodies.remove(idx);
+                let slot = upsert_bounded_body(&mut self.bodies, None, Option::is_none);
+                *slot = moved;
+            } else if let Some((_, entry)) = self.bodies.iter_mut().find(|(key, _)| key.is_none()) {
+                *entry = None;
+            }
+            self.hero = hero;
+        }
+    }
+
+    fn record(&mut self, seq: u32, tick: u32, order: &IssuedOrder) {
+        let IssuedOrder::Unit {
+            unit,
+            order,
+            queue: QueueMode::Now,
+        } = order
+        else {
+            return;
+        };
+        if !matches!(
+            order,
+            Order::Move { .. } | Order::MoveDirection { .. } | Order::Attack { .. }
+        ) {
+            return;
+        }
+        let key = self.normalize(*unit);
+        let slot = upsert_bounded_body(&mut self.bodies, key, Option::is_none);
+        *slot = Some((seq, tick));
+    }
+
+    fn reject(&mut self, seq: u32) {
+        for (_, entry) in &mut self.bodies {
+            if entry.is_some_and(|(recorded, _)| recorded == seq) {
+                *entry = None;
+            }
+        }
+    }
+
+    fn sent_at(&self, unit: Option<EntityId>) -> Option<u32> {
+        let key = self.normalize(unit);
+        self.bodies
+            .iter()
+            .find(|(body, _)| *body == key)
+            .and_then(|(_, entry)| entry.map(|(_, tick)| tick))
+    }
+}
+
 /// A [`ClientSession`] extended with bounded bot-tracking state.
 ///
 /// Dereferences to [`ClientSession`] so core protocol, view, shop, and
@@ -54,6 +120,7 @@ pub struct BotSession {
     memory: BodyMemory,
     missiles: Missiles,
     item_uses: ItemUses,
+    standing_sent: StandingClock,
 }
 
 impl Deref for BotSession {
@@ -69,6 +136,7 @@ impl Deref for BotSession {
 pub struct ReadyBotSeat<'a> {
     seat: ReadySeat<'a>,
     item_uses: &'a mut ItemUses,
+    standing_sent: &'a mut StandingClock,
     bodies: [Option<EntityId>; 2],
 }
 
@@ -92,6 +160,7 @@ impl ReadyBotSeat<'_> {
         enqueue: impl FnOnce(&OutgoingOrder) -> Result<(), E>,
     ) -> Result<u32, SubmitError<E>> {
         let seq = self.seat.issue(command.clone(), seen, enqueue)?;
+        self.standing_sent.record(seq, self.latest().index(), &command);
         self.record_item_use(seq, seen, command);
         Ok(seq)
     }
@@ -104,6 +173,7 @@ impl ReadyBotSeat<'_> {
         enqueue: impl FnOnce(&OutgoingOrder) -> Result<(), E>,
     ) -> Result<u32, SubmitError<E>> {
         let seq = self.seat.issue_unchecked(command.clone(), seen, enqueue)?;
+        self.standing_sent.record(seq, self.latest().index(), &command);
         self.record_item_use(seq, seen, command);
         Ok(seq)
     }
@@ -160,6 +230,7 @@ impl BotSession {
             memory: BodyMemory::default(),
             missiles: Missiles::default(),
             item_uses: ItemUses::default(),
+            standing_sent: StandingClock::default(),
         };
         let mut folded_events = false;
         if let Some(prev) = bot.session.previous_arc().cloned() {
@@ -227,6 +298,7 @@ impl BotSession {
     pub fn bind_connection(&mut self, player: PlayerId) -> bool {
         if self.session.bind_connection(player) {
             self.item_uses = ItemUses::default();
+            self.standing_sent = StandingClock::default();
             true
         } else {
             false
@@ -250,6 +322,7 @@ impl BotSession {
         Ok(ReadyBotSeat {
             seat,
             item_uses: &mut self.item_uses,
+            standing_sent: &mut self.standing_sent,
             bodies,
         })
     }
@@ -267,6 +340,7 @@ impl BotSession {
                 let ingested = self.session.ingest(other, obs)?;
                 if let Ingested::Rejected { seq, reason } = ingested {
                     self.item_uses.reject(seq, reason);
+                    self.standing_sent.reject(seq);
                 }
                 Ok(ingested)
             }
@@ -380,7 +454,13 @@ impl BotSession {
     /// Rolls back an order the server refused.
     pub fn ingest_rejection(&mut self, seq: u32, reason: RejectReason) -> Ingested {
         self.item_uses.reject(seq, reason);
+        self.standing_sent.reject(seq);
         self.session.ingest_rejection(seq, reason)
+    }
+
+    /// Tick when `unit`'s current standing move or attack was last sent, if tracked.
+    pub(crate) fn standing_sent_at(&self, unit: Option<EntityId>) -> Option<u32> {
+        self.standing_sent.sent_at(unit)
     }
 
     fn owner(&self) -> Option<Owner> {
@@ -419,6 +499,12 @@ impl BotSession {
         self.missiles
             .fold(view.tick.index(), &view.projectiles, &view.loot);
         self.item_uses.bind(self.item_bodies());
+        let hero_body = self
+            .session
+            .own_player()
+            .and_then(|player| player.unit)
+            .filter(|id| view.unit(*id).is_some_and(|unit| unit.hp > 0));
+        self.standing_sent.bind_hero(hero_body);
     }
 
     /// Refusal of each body's latest unqueued item request, correlated by its sequence.

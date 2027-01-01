@@ -196,3 +196,321 @@ fn play_teams_with_stack_anchors_dire_worker_stack_bytes_once() {
         vec![(Some("arena-dire".to_owned()), 16 << 20)]
     );
 }
+
+#[test]
+fn repeated_walk_resends_after_displacement_manta_and_taunt_without_breaking_swings() {
+    use dotaoss_bot_sdk::BotSession;
+    use dotaoss_bot_sdk::orders::{Delivery, delivery};
+    use dotaoss_client_sdk::{IssuedOrder, MatchStatic, SessionOptions};
+    use dotaoss_core::{DOTA_ID, map_of};
+    use dotaoss_gym::Game;
+    use dotaoss_proto::{
+        AbilitySlot, AttackTarget, Cheat, ControlKind, EventKind, ItemId, ItemSlot, ModifierTicks,
+        NavTarget, Order, OutgoingOrder, ServerMsg, Target, Vec2,
+    };
+
+    struct RepeatHarness {
+        game: Game<Player>,
+        sessions: Vec<BotSession>,
+        outbox: Vec<Vec<OutgoingOrder>>,
+        dealt: i32,
+    }
+
+    impl RepeatHarness {
+        fn new() -> Self {
+            let picks = vec![
+                Pick {
+                    slot: SlotId::of::<0>(),
+                    team: Team::Radiant,
+                    hero: HeroId::SNIPER,
+                },
+                Pick {
+                    slot: SlotId::of::<1>(),
+                    team: Team::Dire,
+                    hero: HeroId::AXE,
+                },
+            ];
+            let mut spec = MatchSpec::solo_mid(picks, 7, 20_000);
+            spec.cheats = true;
+            let (game, streams) = Game::<Player>::new(&spec).expect("match");
+            let sessions: Vec<_> = streams
+                .into_iter()
+                .enumerate()
+                .map(|(seat, stream)| {
+                    let mut stream = stream.into_iter();
+                    let Some(ServerMsg::MatchStart { info }) = stream.next() else {
+                        panic!("expected MatchStart");
+                    };
+                    let pick = info.picks[seat].clone();
+                    let mut session = BotSession::seat(
+                        MatchStatic::new(&info).expect("statics"),
+                        pick.slot,
+                        Some(pick.hero),
+                        SessionOptions::default(),
+                    )
+                    .expect("session");
+                    for message in stream {
+                        session.ingest(message, &mut ()).expect("fold");
+                    }
+                    session
+                })
+                .collect();
+            let outbox = vec![Vec::new(); sessions.len()];
+            Self {
+                game,
+                sessions,
+                outbox,
+                dealt: 0,
+            }
+        }
+
+        fn send(&mut self, seat: usize, order: IssuedOrder) {
+            let mut ready = self.sessions[seat].seated().expect("seated");
+            let seen = ready.latest();
+            let out = &mut self.outbox[seat];
+            ready
+                .issue_unchecked(order, seen, |outgoing| {
+                    out.push(outgoing.clone());
+                    Ok::<_, core::convert::Infallible>(())
+                })
+                .expect("issued");
+        }
+
+        fn deliver(&mut self, order: IssuedOrder) -> Delivery {
+            let verdict = delivery(&self.sessions[0], order.clone());
+            if verdict == Delivery::Send {
+                self.send(0, order);
+            }
+            verdict
+        }
+
+        fn step(&mut self, ticks: u32) {
+            for _ in 0..ticks {
+                for session in &mut self.sessions {
+                    session.end_turn();
+                }
+                let batches: Vec<&[OutgoingOrder]> =
+                    self.outbox.iter().map(Vec::as_slice).collect();
+                let streams = self.game.step_batches(&batches).expect("step");
+                self.outbox.iter_mut().for_each(Vec::clear);
+                for (session, stream) in self.sessions.iter_mut().zip(streams) {
+                    for message in stream {
+                        session.ingest(message, &mut ()).expect("fold");
+                    }
+                }
+                let now = self.sessions[0].current().map(|view| view.tick);
+                let me = self.sessions[0].own_hero().map(|hero| hero.id);
+                for event in self.sessions[0]
+                    .recent_events()
+                    .iter()
+                    .filter(|event| Some(event.tick) == now)
+                {
+                    if let EventKind::Damaged {
+                        source,
+                        amount,
+                        inflictor: None,
+                        ..
+                    } = &event.kind
+                        && me.is_some()
+                        && *source == me
+                    {
+                        self.dealt += amount;
+                    }
+                }
+            }
+        }
+
+        fn jump(&mut self, seat: usize, at: Vec2) {
+            self.send(seat, IssuedOrder::cheat(Cheat::Teleport { at }));
+        }
+
+        fn me(&self) -> Vec2 {
+            self.sessions[0].own_hero().expect("hero").pos
+        }
+    }
+
+    fn apart(a: Vec2, b: Vec2) -> i64 {
+        let dx = i64::from((a.x - b.x).to_int());
+        let dy = i64::from((a.y - b.y).to_int());
+        (dx * dx + dy * dy).isqrt()
+    }
+
+    let [radiant, dire] = map_of(DOTA_ID).fountains;
+    let middle = Vec2::from_ints(
+        (radiant.x.to_int() + dire.x.to_int()) / 2,
+        (radiant.y.to_int() + dire.y.to_int()) / 2,
+    );
+
+    // 1. Displaced off arrived goal: repeated walk must be resent and move hero back.
+    {
+        let mut h = RepeatHarness::new();
+        let goal = middle + Vec2::from_ints(-400, -400);
+        h.jump(0, goal + Vec2::from_ints(-300, -300));
+        h.step(5);
+        let walk = IssuedOrder::hero(Order::Move {
+            target: NavTarget::Pos(goal),
+        });
+        assert_eq!(h.deliver(walk.clone()), Delivery::Send);
+        h.step(90);
+        assert!(apart(h.me(), goal) < 64, "hero should reach goal first");
+        h.jump(0, goal + Vec2::from_ints(-1200, -1200));
+        h.step(5);
+        let before = apart(h.me(), goal);
+        let mut sent = 0u32;
+        for _ in 0..30 {
+            sent += u32::from(h.deliver(walk.clone()) == Delivery::Send);
+            h.step(5);
+        }
+        assert!(sent >= 1, "displaced hero must resend walk");
+        assert!(
+            before - apart(h.me(), goal) > 1_000,
+            "displaced hero must walk back toward goal, moved {}",
+            before - apart(h.me(), goal)
+        );
+    }
+
+    // 2. Manta Style clears the server-side move: repeated retreat must resume.
+    {
+        let mut h = RepeatHarness::new();
+        h.jump(0, middle);
+        h.step(5);
+        let walk = IssuedOrder::hero(Order::Move {
+            target: NavTarget::Pos(radiant),
+        });
+        assert_eq!(h.deliver(walk.clone()), Delivery::Send);
+        h.step(30);
+        h.send(
+            0,
+            IssuedOrder::cheat(Cheat::Item {
+                item: ItemId::MANTA,
+            }),
+        );
+        h.step(2);
+        let slot = h.sessions[0]
+            .own_hero()
+            .expect("hero")
+            .items
+            .iter()
+            .position(|held| held.is_some_and(|item| item.id == ItemId::MANTA))
+            .expect("manta");
+        h.send(
+            0,
+            IssuedOrder::hero(Order::Use {
+                slot: ItemSlot::new(slot as u8).expect("slot"),
+                target: Target::None,
+            }),
+        );
+        h.step(15);
+        let before = apart(h.me(), radiant);
+        let mut sent = 0u32;
+        for _ in 0..30 {
+            sent += u32::from(h.deliver(walk.clone()) == Delivery::Send);
+            h.step(5);
+        }
+        assert!(sent >= 1, "manta-stopped hero must resend retreat");
+        assert!(
+            before - apart(h.me(), radiant) > 1_000,
+            "manta-stopped hero must continue retreating, moved {}",
+            before - apart(h.me(), radiant)
+        );
+    }
+
+    // 3. Berserker's Call interrupts a retreat: repeated retreat must resume once taunt ends.
+    {
+        let mut h = RepeatHarness::new();
+        h.jump(0, middle);
+        h.step(5);
+        let walk = IssuedOrder::hero(Order::Move {
+            target: NavTarget::Pos(radiant),
+        });
+        assert_eq!(h.deliver(walk.clone()), Delivery::Send);
+        h.step(30);
+        h.send(
+            1,
+            IssuedOrder::hero(Order::Learn {
+                slot: AbilitySlot::of::<0>(),
+            }),
+        );
+        let here = h.me();
+        h.jump(1, here + Vec2::from_ints(120, 0));
+        h.step(3);
+        h.send(
+            1,
+            IssuedOrder::hero(Order::Cast {
+                slot: AbilitySlot::of::<0>(),
+                target: Target::None,
+            }),
+        );
+        h.step(90);
+        let before = apart(h.me(), radiant);
+        let mut sent = 0u32;
+        for _ in 0..30 {
+            sent += u32::from(h.deliver(walk.clone()) == Delivery::Send);
+            h.step(5);
+        }
+        assert!(sent >= 1, "taunted hero must resend retreat");
+        assert!(
+            before - apart(h.me(), radiant) > 1_000,
+            "taunted hero must continue retreating, moved {}",
+            before - apart(h.me(), radiant)
+        );
+    }
+
+    // 4. Attack-move repeated every tick must not interrupt swings while aggro shows the target.
+    {
+        let mut h = RepeatHarness::new();
+        let spot = middle + Vec2::from_ints(-600, -600);
+        h.jump(0, spot);
+        h.jump(1, spot + Vec2::from_ints(350, 0));
+        h.step(10);
+        let march = IssuedOrder::hero(Order::Attack {
+            target: AttackTarget::Pos(spot + Vec2::from_ints(900, 0)),
+        });
+        for _ in 0..240 {
+            let _ = h.deliver(march.clone());
+            h.step(1);
+        }
+        assert!(
+            h.dealt >= 150,
+            "repeated attack-move must not cancel swings, dealt only {}",
+            h.dealt
+        );
+    }
+
+    // 5. Stunned off goal: repeat is resent at most once every 8 ticks.
+    {
+        let mut h = RepeatHarness::new();
+        h.jump(0, middle);
+        h.step(5);
+        h.send(
+            0,
+            IssuedOrder::cheat(Cheat::Control {
+                target: Target::None,
+                control: ControlKind::Stun,
+                ticks: ModifierTicks::new(120).expect("ticks"),
+            }),
+        );
+        h.step(2);
+        let walk = IssuedOrder::hero(Order::Move {
+            target: NavTarget::Pos(radiant),
+        });
+        let mut sent_ticks = Vec::new();
+        for _ in 0..40 {
+            let tick = h.sessions[0].current().expect("view").tick.index();
+            if h.deliver(walk.clone()) == Delivery::Send {
+                sent_ticks.push(tick);
+            }
+            h.step(1);
+        }
+        assert!(
+            sent_ticks.len() >= 4,
+            "stunned hero should resend periodically: {sent_ticks:?}"
+        );
+        for pair in sent_ticks.windows(2) {
+            assert!(
+                pair[1] - pair[0] >= 8,
+                "repeat resends must be spaced by at least 8 ticks: {sent_ticks:?}"
+            );
+        }
+    }
+}

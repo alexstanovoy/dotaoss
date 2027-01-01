@@ -2,8 +2,11 @@
 use crate::bot_actions::BotActions;
 use crate::memory::{KnownUnit, Snapshot};
 use crate::session::BotSession;
-use dotaoss_client_sdk::{ClientSession, IssuedOrder, OrderLedger, body_alive};
-use dotaoss_proto::{EntityId, Order, SlotId, UnitKind, UnitView, limits::MAX_ORDERS_PER_TICK};
+use dotaoss_client_sdk::{IssuedOrder, body_alive};
+use dotaoss_proto::{
+    AttackTarget, EntityId, Fixed, NavTarget, Order, SlotId, UnitKind, UnitView, Vec2,
+    limits::MAX_ORDERS_PER_TICK,
+};
 
 /// Action controllers of a bot: its hero, its courier, and the other units it owns and
 /// controls (summons, illusions, dominated creeps), up to [`MINION_BODIES`] of them at once.
@@ -181,6 +184,9 @@ impl Controllers {
     }
 }
 
+/// Ticks between two sends of a repeated standing order that the seat's view does not show being carried out.
+pub const REPEAT_RESEND_TICKS: u32 = 8;
+
 /// What a seat does with an order its script issued. Every host filters through this one rule, so a live match, its
 /// re-feed and a local arena keep the same request ledger and predictions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -188,11 +194,11 @@ pub enum Delivery {
     Send,
     /// The order needs the seat's hero, which the seat does not have now.
     Bodiless,
-    /// The ledger already holds this request, so sending it again changes nothing.
+    /// The ledger already holds this request and the view still shows it being carried out (or it was sent recently).
     Repeat,
 }
 
-pub fn delivery(session: &ClientSession, order: IssuedOrder) -> Delivery {
+pub fn delivery(session: &BotSession, order: IssuedOrder) -> Delivery {
     let own_hero_id = session.own_player().and_then(|player| player.unit);
     let retained_body = own_hero_id.is_some();
     let bodiless = match &order {
@@ -204,21 +210,75 @@ pub fn delivery(session: &ClientSession, order: IssuedOrder) -> Delivery {
         IssuedOrder::Seat(_) | IssuedOrder::Cheat { .. } => false,
     };
     if bodiless {
-        Delivery::Bodiless
-    } else if session.ledger().repeats(order) {
-        Delivery::Repeat
-    } else {
+        return Delivery::Bodiless;
+    }
+    if !session.ledger().repeats(order.clone()) {
+        return Delivery::Send;
+    }
+    let tick = session.current().map_or(0, |view| view.tick.index());
+    let due = session
+        .standing_sent_at(order.unit_selector())
+        .is_none_or(|sent| tick.saturating_sub(sent) >= REPEAT_RESEND_TICKS);
+    if due && !carried_out(session, &order) {
         Delivery::Send
+    } else {
+        Delivery::Repeat
     }
 }
 
-/// The ledger as the bot session's view and entity tracks now hold it: orders of a dead or lost
-/// body dropped, and standing moves/attacks targeting a unit no longer in sight turned to the
-/// place it was last seen (or dropped when a death or visibility gap invalidated that position).
-pub fn reconcile_ledger(session: &BotSession) -> OrderLedger {
-    session
-        .ledger()
-        .map_standing(|order| reconcile_directive(session, order))
+/// Whether the seat's own view shows the body carrying out `order`. What the view does not show is not assumed.
+fn carried_out(session: &BotSession, order: &IssuedOrder) -> bool {
+    let (Some(view), Some((unit, order, _))) = (session.current(), order.as_unit()) else {
+        return false;
+    };
+    let Some(id) = unit.or_else(|| session.own_hero().map(|hero| hero.id)) else {
+        return false;
+    };
+    let Some(body) = view.unit(id) else {
+        return false;
+    };
+    let set_on = view
+        .aggro
+        .iter()
+        .find(|row| row.unit == id)
+        .and_then(|row| row.target);
+    let before = session
+        .previous()
+        .and_then(|before| before.unit(id))
+        .map(|before| before.pos);
+    let nearer = |goal: Vec2| {
+        body.pos.within(goal, Fixed::from_int(16))
+            || before
+                .is_some_and(|before| body.pos.distance_squared(goal) < before.distance_squared(goal))
+    };
+    match *order {
+        Order::Attack {
+            target: AttackTarget::Unit(target),
+        } => set_on == Some(target),
+        Order::Move {
+            target: NavTarget::Pos(goal),
+        }
+        | Order::MoveDirection { toward: goal } => nearer(goal),
+        Order::Move {
+            target: NavTarget::Unit(target),
+        } => view.unit(target).is_some_and(|mark| {
+            let follow = body.bound + mark.bound + Fixed::from_int(128);
+            body.pos.within(mark.pos, follow)
+                || before.is_some_and(|before| {
+                    body.pos.distance_squared(mark.pos) < before.distance_squared(mark.pos)
+                })
+        }),
+        Order::Move {
+            target: NavTarget::None,
+        } => before == Some(body.pos) && body.action.is_none() && set_on.is_none(),
+        Order::Attack {
+            target: AttackTarget::Pos(goal),
+        } => set_on.is_some() || nearer(goal),
+        Order::Attack {
+            target: AttackTarget::None,
+        } => set_on.is_some(),
+        _ => true,
+    }
 }
 
 /// A standing order as the bot session's view and entity tracks now hold it: dropped when its
