@@ -44,6 +44,6 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(not(target_os = "linux"))]
 fn main() -> std::process::ExitCode {
-    eprintln!("sohai_vs_sohai: the host loads bot packs from a directory on Linux alone");
+    eprintln!("sohai_vs_sohai: this bench is built and measured on Linux alone");
     std::process::ExitCode::FAILURE
 }
