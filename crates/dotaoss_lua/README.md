@@ -131,7 +131,7 @@ recordings and requires the current wire fingerprint.
 
 ## Building and testing
 
-`dotaoss_lua` is a member of the DotaOSS workspace, outside the default members like `dotaoss_radovid` and `dotaoss_gym` (a plain
+`dotaoss_lua` is a member of the DotaOSS workspace, outside the default members like `dotaoss_dem_convert` and `dotaoss_gym` (a plain
 `cargo build` does not compile the interpreter), and builds on `luagee`, the Lua interpreter, from crates.io. Run these from
 the DotaOSS repository root:
 
