@@ -14,8 +14,8 @@ pub use refeed::{RefeedOutcome, refeed, refeed_fixed_team, refeed_team};
 mod worker;
 pub use live::{TeamOutcome, play_team, play_team_recorded};
 pub use worker::{
-    DEFAULT_INITIALIZATION_FUEL, FailureLedger, HeroSelection, MAX_INITIALIZATION_FUEL,
-    NativeConfig, NativeError, NativeTeam,
+    DEFAULT_INITIALIZATION_FUEL, DEFAULT_MAX_WORKERS, FailureLedger, HeroSelection,
+    MAX_INITIALIZATION_FUEL, NativeConfig, NativeError, NativeTeam,
 };
 
 use crate::{BindingError, BotSeat, Limits, ModuleBank};

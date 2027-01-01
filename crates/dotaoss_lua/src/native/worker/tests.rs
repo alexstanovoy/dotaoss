@@ -536,3 +536,57 @@ fn the_match_result_and_the_summary_count_one_ledger_and_keep_discarded_turns_ap
         (12, 24)
     );
 }
+
+#[test]
+fn worker_limit_is_configurable_per_caller_and_rejects_zero() {
+    let counter = AtomicUsize::new(0);
+    // Custom tight cap of 2 allows 2 and rejects the 3rd until one drops.
+    let p1 = WorkerPermit::acquire_from(&counter, Some(2)).expect("1st");
+    let p2 = WorkerPermit::acquire_from(&counter, Some(2)).expect("2nd");
+    assert!(matches!(
+        WorkerPermit::acquire_from(&counter, Some(2)),
+        Err(NativeError::Setup(_))
+    ));
+    drop(p1);
+    let p3 = WorkerPermit::acquire_from(&counter, Some(2)).expect("after release");
+    drop((p2, p3));
+    assert_eq!(counter.load(Ordering::Acquire), 0);
+
+    // Custom cap above the default 32 allows 36 and refuses the 37th.
+    let mut high = Vec::new();
+    for _ in 0..36 {
+        high.push(WorkerPermit::acquire_from(&counter, Some(36)).expect("under 36"));
+    }
+    assert!(matches!(
+        WorkerPermit::acquire_from(&counter, Some(36)),
+        Err(NativeError::Setup(_))
+    ));
+    // Unlimited (`None`) still succeeds even while 36 permits are active.
+    let extra = WorkerPermit::acquire_from(&counter, None).expect("unlimited");
+    drop((high, extra));
+    assert_eq!(counter.load(Ordering::Acquire), 0);
+
+    // NativeConfig validates `Some(0)` as an invalid setup and accepts custom/unlimited caps.
+    let make_cfg = || {
+        NativeConfig::new(
+            Team::Radiant,
+            vec![BotSeat {
+                slot: SlotId::of::<0>(),
+                hero: dotaoss_proto::HeroId::SHADOW_FIEND,
+            }],
+            crate::test_support::DEFAULT_KEYS,
+        )
+    };
+    let mut zero_cfg = make_cfg();
+    zero_cfg.max_workers = Some(0);
+    assert!(matches!(
+        NativeTeam::new(zero_cfg, ModuleBank::new(SCRIPT_LIMITS)),
+        Err(NativeError::Setup(_))
+    ));
+
+    let mut unlimited_cfg = make_cfg();
+    unlimited_cfg.max_workers = None;
+    let worker =
+        NativeTeam::new(unlimited_cfg, ModuleBank::new(SCRIPT_LIMITS)).expect("unlimited worker");
+    drop(worker);
+}

@@ -65,7 +65,8 @@ pub fn prepare_team_lobby(
             .name("lua_draft".to_owned())
             .stack_size(stack_size)
             .spawn_scoped(scope, move || {
-                let _permit = WorkerPermit::acquire().map_err(io::Error::other)?;
+                let _permit =
+                    WorkerPermit::acquire(config.max_workers).map_err(io::Error::other)?;
                 let mut lua = (config.hero_selection == HeroSelection::Pack)
                     .then(|| prepare_draft(config, draft_sources))
                     .transpose()

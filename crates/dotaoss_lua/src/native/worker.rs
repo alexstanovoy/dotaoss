@@ -13,6 +13,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 const MAX_CONSECUTIVE_LATE_TICKS: u8 = 3;
+/// Default process-wide cap on concurrent Lua worker threads.
+pub const DEFAULT_MAX_WORKERS: usize = 32;
 /// Default one-time script-chunk / module-load fuel budget per override script.
 pub const DEFAULT_INITIALIZATION_FUEL: u64 = 4_000_000;
 /// Upper bound on configurable one-time script initialization fuel.
@@ -41,6 +43,8 @@ pub struct NativeConfig {
     pub statistics: bool,
     /// Use bounded fuel without a wall deadline. Enabled by default.
     pub deterministic: bool,
+    /// Process-wide concurrent worker thread cap; `None` disables the cap, and `Some(0)` is refused.
+    pub max_workers: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +69,7 @@ impl NativeConfig {
             declared_bot_slots: Vec::new(),
             statistics: false,
             deterministic: true,
+            max_workers: Some(DEFAULT_MAX_WORKERS),
         }
     }
 
@@ -203,7 +208,7 @@ impl NativeTeam {
         validate_config(&config)?;
         let measured = config.statistics;
         let deterministic = config.deterministic;
-        let permit = WorkerPermit::acquire()?;
+        let permit = WorkerPermit::acquire(config.max_workers)?;
         let (requests, input) = mpsc::sync_channel(1);
         let (output, replies) = mpsc::sync_channel(1);
         let (ready, startup) = mpsc::sync_channel(1);
@@ -786,6 +791,11 @@ pub(super) fn validate_config(config: &NativeConfig) -> Result<(), NativeError> 
             "native initialization fuel is outside its bounds".to_owned(),
         ));
     }
+    if config.max_workers == Some(0) {
+        return Err(NativeError::Setup(
+            "native worker limit must be at least one".to_owned(),
+        ));
+    }
     if !bounded_limits(config.limits) {
         return Err(NativeError::Setup(
             "native limits may only reduce the script host limits".to_owned(),
@@ -842,20 +852,29 @@ pub(super) fn setup(error: crate::BindingError) -> NativeError {
 }
 
 static LIVE_WORKERS: AtomicUsize = AtomicUsize::new(0);
-pub(super) struct WorkerPermit;
-impl WorkerPermit {
-    pub(super) fn acquire() -> Result<Self, NativeError> {
-        LIVE_WORKERS
+pub(super) struct WorkerPermit<'a>(&'a AtomicUsize);
+impl WorkerPermit<'static> {
+    pub(super) fn acquire(limit: Option<usize>) -> Result<Self, NativeError> {
+        WorkerPermit::acquire_from(&LIVE_WORKERS, limit)
+    }
+}
+impl<'a> WorkerPermit<'a> {
+    fn acquire_from(counter: &'a AtomicUsize, limit: Option<usize>) -> Result<Self, NativeError> {
+        counter
             .try_update(Ordering::AcqRel, Ordering::Acquire, |live| {
-                if live < 32 { Some(live + 1) } else { None }
+                if limit.is_none_or(|cap| live < cap) {
+                    live.checked_add(1)
+                } else {
+                    None
+                }
             })
-            .map(|_| Self)
+            .map(|_| Self(counter))
             .map_err(|_| NativeError::Setup("native worker capacity is exhausted".to_owned()))
     }
 }
-impl Drop for WorkerPermit {
+impl Drop for WorkerPermit<'_> {
     fn drop(&mut self) {
-        let previous = LIVE_WORKERS.fetch_sub(1, Ordering::Release);
+        let previous = self.0.fetch_sub(1, Ordering::Release);
         assert!(previous > 0, "a worker owns its permit");
     }
 }
