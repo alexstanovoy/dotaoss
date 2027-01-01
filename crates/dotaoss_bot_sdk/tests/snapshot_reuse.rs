@@ -234,9 +234,9 @@ macro_rules! assert_same {
 fn assert_equal(reused: &Snapshot, fresh: &Snapshot, filled: &mut BTreeMap<&'static str, bool>) {
     assert_same!(reused, fresh, filled;
         lists: felled_trees planted_trees players units talents stock attacks workshop_events workshop_castability
-            action_impacts projectiles linear_velocities teleports pings runes loot lairs ground_zones;
+            action_impacts refusals projectiles linear_velocities teleports pings runes loot lairs ground_zones;
         others: ended statics team tick game_tick day_tick time_of_day_override horn catalogue glyph_cooldown
-            item_refusals lane_fronts
+            lane_fronts
     );
 }
 

@@ -27,8 +27,15 @@ impl SpareSnapshot {
         &self,
         session: &dotaoss_bot_sdk::BotSession,
     ) -> Result<Snapshot, dotaoss_bot_sdk::memory::MemoryError> {
+        self.capture_team(&[session])
+    }
+
+    pub fn capture_team(
+        &self,
+        sessions: &[&dotaoss_bot_sdk::BotSession],
+    ) -> Result<Snapshot, dotaoss_bot_sdk::memory::MemoryError> {
         let retired = self.0.lock().ok().and_then(|mut spare| spare.take());
-        Snapshot::capture_reusing(session, retired)
+        Snapshot::capture_team_reusing(sessions, retired)
     }
 
     pub fn keep(&self, retired: Option<Snapshot>) {

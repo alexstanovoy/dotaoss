@@ -31,7 +31,7 @@ use dotaoss_client_sdk::{
 pub use activity::{Activity, ActivityClock, ActivityPhase, ActivityProfile, CurrentActivity};
 pub use damage::{DamageSource, RecentDamage};
 pub use dotaoss_client_sdk::{DEFAULT_FORGET_AFTER_TICKS, INSTANT_MOVE_DISTANCE, ObservedEvent};
-pub use item_uses::ItemUseRefusal;
+pub use item_uses::{ItemUseRefusal, MAX_RECENT_REFUSALS, OrderRefusal};
 pub use missiles::{LootTrack, MissileTrack};
 pub use tracks::{
     AbilityCastObservation, AttackLaunchObservation, DamageObservation, DeathObservation,
@@ -135,6 +135,7 @@ impl Deref for BotSession {
 /// A mutable seated bot session with a fixed observation for the duration of the borrow.
 pub struct ReadyBotSeat<'a> {
     seat: ReadySeat<'a>,
+    slot: SlotId,
     item_uses: &'a mut ItemUses,
     standing_sent: &'a mut StandingClock,
     bodies: [Option<EntityId>; 2],
@@ -159,10 +160,21 @@ impl ReadyBotSeat<'_> {
         seen: Tick,
         enqueue: impl FnOnce(&OutgoingOrder) -> Result<(), E>,
     ) -> Result<u32, SubmitError<E>> {
-        let seq = self.seat.issue(command.clone(), seen, enqueue)?;
-        self.standing_sent.record(seq, self.latest().index(), &command);
-        self.record_item_use(seq, seen, command);
-        Ok(seq)
+        match self.seat.issue(command.clone(), seen, enqueue) {
+            Ok(seq) => {
+                self.standing_sent
+                    .record(seq, self.latest().index(), &command);
+                self.item_uses
+                    .record_sent(self.slot, seq, seen.index(), command, self.bodies);
+                Ok(seq)
+            }
+            Err(SubmitError::Issue(IssueError::Refused(reason))) => {
+                self.item_uses
+                    .record_local(self.slot, seen.index(), command, reason, self.bodies);
+                Err(SubmitError::Issue(IssueError::Refused(reason)))
+            }
+            Err(err) => Err(err),
+        }
     }
 
     /// Transactional order submission without client-side admission refusal or pending-window cap.
@@ -173,24 +185,11 @@ impl ReadyBotSeat<'_> {
         enqueue: impl FnOnce(&OutgoingOrder) -> Result<(), E>,
     ) -> Result<u32, SubmitError<E>> {
         let seq = self.seat.issue_unchecked(command.clone(), seen, enqueue)?;
-        self.standing_sent.record(seq, self.latest().index(), &command);
-        self.record_item_use(seq, seen, command);
+        self.standing_sent
+            .record(seq, self.latest().index(), &command);
+        self.item_uses
+            .record_sent(self.slot, seq, seen.index(), command, self.bodies);
         Ok(seq)
-    }
-
-    fn record_item_use(&mut self, seq: u32, seen: Tick, order: IssuedOrder) {
-        if let IssuedOrder::Unit {
-            unit,
-            order: Order::Use { .. },
-            ..
-        } = &order
-            && !order.waits()
-        {
-            self.item_uses.bind(self.bodies);
-            if let Some(source) = unit.or(self.bodies[0]) {
-                self.item_uses.record(seq, seen.index(), order, source);
-            }
-        }
     }
 }
 
@@ -317,10 +316,12 @@ impl BotSession {
 
     /// Borrows this seat for transactional order admission and issuance.
     pub fn seated(&mut self) -> Result<ReadyBotSeat<'_>, IssueError> {
+        let slot = self.session.slot().ok_or(IssueError::NotSeated)?;
         let bodies = self.item_bodies();
         let seat = self.session.seated()?;
         Ok(ReadyBotSeat {
             seat,
+            slot,
             item_uses: &mut self.item_uses,
             standing_sent: &mut self.standing_sent,
             bodies,
@@ -499,12 +500,19 @@ impl BotSession {
         self.missiles
             .fold(view.tick.index(), &view.projectiles, &view.loot);
         self.item_uses.bind(self.item_bodies());
+        self.item_uses
+            .prune_settled(self.session.pending_orders().confirmed_through());
         let hero_body = self
             .session
             .own_player()
             .and_then(|player| player.unit)
             .filter(|id| view.unit(*id).is_some_and(|unit| unit.hp > 0));
         self.standing_sent.bind_hero(hero_body);
+    }
+
+    /// Recent refused orders for this seat, from both local admission checks and server rejections.
+    pub fn refusals(&self) -> &[OrderRefusal] {
+        self.item_uses.all_refusals()
     }
 
     /// Refusal of each body's latest unqueued item request, correlated by its sequence.

@@ -426,15 +426,25 @@ pub fn open_duel([radiant, dire]: [ModuleBank; 2], cfg: &MatchPinConfig) -> Resu
 /// A tick's turn of both teams, each with how many of its callbacks failed.
 #[cfg(all(feature = "native", target_os = "linux"))]
 pub fn think_both(
-    [rad, dire]: &mut [NativeTeam; 2],
+    teams: &mut [NativeTeam; 2],
     rs: &BotSession,
     ds: &BotSession,
+) -> Result<[(TeamTurn, u64); 2], String> {
+    think_both_teams(teams, &[rs], &[ds])
+}
+
+/// A tick's turn of both teams across all of each side's seat sessions.
+#[cfg(all(feature = "native", target_os = "linux"))]
+pub fn think_both_teams(
+    [rad, dire]: &mut [NativeTeam; 2],
+    rs: &[&BotSession],
+    ds: &[&BotSession],
 ) -> Result<[(TeamTurn, u64); 2], String> {
     // Each NativeTeam owns a Lua worker thread; this scope overlaps Dire's capture_request
     // + blocking wait with Radiant's, then merges results in fixed [Radiant, Dire] order.
     let (r_res, d_res) = std::thread::scope(|s| {
-        let h = s.spawn(|| dire.think(ds));
-        (rad.think(rs), h.join().expect("dire think panicked"))
+        let h = s.spawn(|| dire.think_team(ds));
+        (rad.think_team(rs), h.join().expect("dire think panicked"))
     });
     let (rt, dt) = (
         r_res.map_err(|e| format!("Radiant think: {e}"))?,

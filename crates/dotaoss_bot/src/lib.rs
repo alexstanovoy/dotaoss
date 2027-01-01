@@ -759,7 +759,10 @@ impl Bot for StockBot {
 
     fn think(&mut self, turn: Turn<'_>, out: &mut Commands) -> Result<(), BotError> {
         let session = turn.validate(&self.slots, out)?;
-        let snapshot = self.memory.observe(session).map_err(BotError::new)?;
+        let snapshot = self
+            .memory
+            .observe_team(turn.sessions)
+            .map_err(BotError::new)?;
         let mut purchases = None;
         let mut orders = Vec::new();
         for (index, &slot) in self.slots.iter().enumerate() {

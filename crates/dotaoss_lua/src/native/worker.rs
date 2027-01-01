@@ -336,14 +336,22 @@ impl NativeTeam {
         reason = "opt-in live host wall-clock deadline outside deterministic mode"
     )]
     pub fn think(&mut self, session: &BotSession) -> Result<TeamTurn, NativeError> {
+        self.think_team(&[session])
+    }
+
+    #[expect(
+        clippy::disallowed_types,
+        reason = "opt-in live host wall-clock deadline outside deterministic mode"
+    )]
+    pub fn think_team(&mut self, sessions: &[&BotSession]) -> Result<TeamTurn, NativeError> {
         if self.retired() {
             return Err(NativeError::Retired);
         }
         if self.deterministic {
-            return self.think_deterministic(session);
+            return self.think_deterministic(sessions);
         }
         let began = Instant::now();
-        let (snapshot, capture_ns) = self.capture_request(session)?;
+        let (snapshot, capture_ns) = self.capture_request(sessions)?;
         // A tick that waits for an initializing turn spends its wall time on that turn. The turn
         // may start initializing during the wait, so the flag is read when the wait ends.
         let mut waited_on_initialization = false;
@@ -409,8 +417,14 @@ impl NativeTeam {
         }
     }
 
-    fn capture_request(&mut self, session: &BotSession) -> Result<(Snapshot, u64), NativeError> {
-        if session.team() != self.team {
+    fn capture_request(
+        &mut self,
+        sessions: &[&BotSession],
+    ) -> Result<(Snapshot, u64), NativeError> {
+        let first = *sessions.first().ok_or_else(|| {
+            NativeError::Input("worker needs its team's filtered session".to_owned())
+        })?;
+        if first.team() != self.team {
             return Err(NativeError::Input(
                 "worker needs its team's filtered session".to_owned(),
             ));
@@ -421,7 +435,7 @@ impl NativeTeam {
             .map(|_| crate::statistics::cpu_now());
         let snapshot = self
             .spare
-            .capture(session)
+            .capture_team(sessions)
             .map_err(|error| NativeError::Input(error.to_string()))?;
         let capture_ns = capture_start.map_or(0, |start| {
             crate::statistics::cpu_now().saturating_sub(start)
@@ -437,8 +451,8 @@ impl NativeTeam {
         Ok((snapshot, capture_ns))
     }
 
-    fn think_deterministic(&mut self, session: &BotSession) -> Reply {
-        let (snapshot, capture_ns) = self.capture_request(session)?;
+    fn think_deterministic(&mut self, sessions: &[&BotSession]) -> Reply {
+        let (snapshot, capture_ns) = self.capture_request(sessions)?;
         self.requests
             .as_ref()
             .expect("active worker")

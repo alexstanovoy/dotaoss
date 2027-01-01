@@ -147,6 +147,11 @@ impl<P, A: Access, Act: SeatActions> SeatEpisode<P, A, Act> {
     pub fn tick(&self) -> u32 {
         self.seated.tick()
     }
+
+    /// Recent refused orders across all seats in roster order.
+    pub fn refusals(&self) -> Vec<dotaoss_bot_sdk::OrderRefusal> {
+        self.seated.refusals()
+    }
 }
 
 impl<P, Act: SeatActions> SeatEpisode<P, Privileged, Act> {

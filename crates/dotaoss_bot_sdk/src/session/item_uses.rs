@@ -1,7 +1,25 @@
-//! Retained refusal facts for the seat's two controlled bodies. What an item did is an observation of
-//! the unit that used it, kept on its track beside everyone else's.
+//! Retained order refusal facts for a seat: correlated server rejections and immediate
+//! local admission refusals, kept in one bounded per-seat record.
+use std::collections::VecDeque;
+
 use dotaoss_client_sdk::IssuedOrder;
-use dotaoss_proto::{EntityId, Order, RejectReason};
+use dotaoss_core::admission::MAX_PENDING_ORDERS;
+use dotaoss_proto::{EntityId, Order, RejectReason, SlotId};
+
+/// Maximum recent refused orders retained per seat.
+pub const MAX_RECENT_REFUSALS: usize = dotaoss_proto::limits::MAX_ORDERS_PER_TICK;
+
+/// One refused order from either a local admission check or a server rejection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OrderRefusal {
+    pub slot: SlotId,
+    pub source: Option<EntityId>,
+    /// `Some(seq)` when rejected by the server; `None` when refused locally before send.
+    pub sequence: Option<u32>,
+    pub issued_at: u32,
+    pub order: IssuedOrder,
+    pub reason: RejectReason,
+}
 
 /// A received refusal, correlated with the locally numbered request it rejected.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -12,6 +30,7 @@ pub struct ItemUseRefusal {
     pub order: Order,
     pub reason: RejectReason,
 }
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Request {
     sequence: u32,
@@ -19,13 +38,26 @@ struct Request {
     issued_at: u32,
     order: Order,
 }
-/// Fixed storage; replacing a body clears its history.
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SentOrder {
+    sequence: u32,
+    slot: SlotId,
+    source: Option<EntityId>,
+    issued_at: u32,
+    order: IssuedOrder,
+}
+
+/// Bounded refusal bookkeeping for one seat; replacing a hero or courier body clears its item-use slot.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct ItemUses {
     bodies: [Option<EntityId>; 2],
     requests: [Option<Request>; 2],
     refused: [Option<ItemUseRefusal>; 2],
+    sent: VecDeque<SentOrder>,
+    recent: Vec<OrderRefusal>,
 }
+
 impl ItemUses {
     pub fn bind(&mut self, bodies: [Option<EntityId>; 2]) {
         for (index, body) in bodies.into_iter().enumerate() {
@@ -36,21 +68,89 @@ impl ItemUses {
             }
         }
     }
-    pub fn record(&mut self, sequence: u32, seen: u32, issued: IssuedOrder, source: EntityId) {
-        let IssuedOrder::Unit { order, .. } = issued else {
-            return;
-        };
-        let Some(index) = self.bodies.iter().position(|&body| body == Some(source)) else {
-            return;
-        };
-        self.requests[index] = Some(Request {
+
+    pub fn prune_settled(&mut self, confirmed_through: u32) {
+        while self
+            .sent
+            .front()
+            .is_some_and(|entry| entry.sequence <= confirmed_through)
+        {
+            self.sent.pop_front();
+        }
+    }
+
+    fn resolve_source(order: &IssuedOrder, hero: Option<EntityId>) -> Option<EntityId> {
+        match order {
+            IssuedOrder::Unit { unit, .. } | IssuedOrder::Cheat { unit, .. } => unit.or(hero),
+            IssuedOrder::Seat(_) => hero,
+        }
+    }
+
+    fn push_refusal(&mut self, refusal: OrderRefusal) {
+        if self.recent.len() >= MAX_RECENT_REFUSALS {
+            self.recent.remove(0);
+        }
+        self.recent.push(refusal);
+    }
+
+    pub fn record_sent(
+        &mut self,
+        slot: SlotId,
+        sequence: u32,
+        seen: u32,
+        issued: IssuedOrder,
+        bodies: [Option<EntityId>; 2],
+    ) {
+        self.bind(bodies);
+        let source = Self::resolve_source(&issued, bodies[0]);
+        if self.sent.len() >= MAX_PENDING_ORDERS {
+            self.sent.pop_front();
+        }
+        self.sent.push_back(SentOrder {
             sequence,
+            slot,
             source,
             issued_at: seen,
-            order,
+            order: issued.clone(),
         });
-        self.refused[index] = None;
+        if let IssuedOrder::Unit {
+            order: order @ Order::Use { .. },
+            ..
+        } = &issued
+            && !issued.waits()
+            && let Some(source) = source
+            && let Some(index) = self.bodies.iter().position(|&body| body == Some(source))
+        {
+            self.requests[index] = Some(Request {
+                sequence,
+                source,
+                issued_at: seen,
+                order: *order,
+            });
+            self.refused[index] = None;
+        }
     }
+
+    pub fn record_local(
+        &mut self,
+        slot: SlotId,
+        seen: u32,
+        issued: IssuedOrder,
+        reason: RejectReason,
+        bodies: [Option<EntityId>; 2],
+    ) {
+        self.bind(bodies);
+        let source = Self::resolve_source(&issued, bodies[0]);
+        self.push_refusal(OrderRefusal {
+            slot,
+            source,
+            sequence: None,
+            issued_at: seen,
+            order: issued,
+            reason,
+        });
+    }
+
     pub fn reject(&mut self, sequence: u32, reason: RejectReason) {
         for (index, request) in self.requests.iter().enumerate() {
             if let Some(request) = request
@@ -66,16 +166,36 @@ impl ItemUses {
                 });
             }
         }
+        if let Some(pos) = self
+            .sent
+            .iter()
+            .position(|entry| entry.sequence == sequence)
+            && let Some(entry) = self.sent.remove(pos)
+        {
+            self.push_refusal(OrderRefusal {
+                slot: entry.slot,
+                source: entry.source,
+                sequence: Some(sequence),
+                issued_at: entry.issued_at,
+                order: entry.order,
+                reason,
+            });
+        }
     }
+
     pub fn refusals(&self) -> [Option<ItemUseRefusal>; 2] {
         self.refused.clone()
+    }
+
+    pub fn all_refusals(&self) -> &[OrderRefusal] {
+        &self.recent
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dotaoss_proto::{ItemSlot, Target};
+    use dotaoss_proto::{ItemId, ItemSlot, Target};
     fn source(index: u32) -> EntityId {
         EntityId::new(index, 0)
     }
@@ -91,28 +211,74 @@ mod tests {
     #[test]
     fn only_the_correlated_request_can_be_refused_and_a_new_body_replaces_old_facts() {
         let mut uses = ItemUses::default();
+        let slot = SlotId::of::<0>();
         let hero = source(7);
         let courier = source(8);
-        uses.bind([Some(hero), Some(courier)]);
-        uses.record(10, 20, issued(None), hero);
-        uses.record(11, 20, issued(Some(courier)), courier);
+        let bodies = [Some(hero), Some(courier)];
+        uses.record_sent(slot, 10, 20, issued(None), bodies);
+        uses.record_sent(slot, 11, 20, issued(Some(courier)), bodies);
         uses.reject(9, RejectReason::Disabled);
         assert_eq!(uses.refusals(), [None, None]);
+        assert!(uses.all_refusals().is_empty());
         uses.reject(10, RejectReason::OnCooldown);
         assert_eq!(
             uses.refusals()[0].as_ref().unwrap().reason,
             RejectReason::OnCooldown
         );
         assert_eq!(uses.refusals()[1], None);
-        uses.record(12, 21, issued(None), hero);
+        assert_eq!(uses.all_refusals().len(), 1);
+        assert_eq!(uses.all_refusals()[0].sequence, Some(10));
+        uses.record_sent(slot, 12, 21, issued(None), bodies);
         uses.reject(10, RejectReason::EmptySlot);
         assert_eq!(uses.refusals(), [None, None]);
         uses.reject(11, RejectReason::Disabled);
         assert_eq!(uses.refusals()[1].as_ref().unwrap().source, courier);
         let replacement = EntityId::new(courier.index(), 1);
-        uses.bind([Some(hero), Some(replacement)]);
-        uses.record(13, 21, issued(Some(replacement)), replacement);
+        uses.record_sent(
+            slot,
+            13,
+            21,
+            issued(Some(replacement)),
+            [Some(hero), Some(replacement)],
+        );
         uses.reject(11, RejectReason::Disabled);
         assert_eq!(uses.refusals(), [None, None]);
+    }
+
+    #[test]
+    fn local_and_server_non_item_refusals_are_recorded_in_order() {
+        let mut uses = ItemUses::default();
+        let slot = SlotId::of::<2>();
+        let hero = source(4);
+        let bodies = [Some(hero), None];
+        let buy = IssuedOrder::hero(Order::Buy {
+            item: ItemId::BLINK_DAGGER,
+        });
+        uses.record_local(slot, 15, buy.clone(), RejectReason::NotEnoughGold, bodies);
+        uses.record_sent(slot, 3, 16, buy.clone(), bodies);
+        uses.reject(3, RejectReason::OutOfStock);
+        assert_eq!(uses.all_refusals().len(), 2);
+        assert_eq!(
+            uses.all_refusals()[0],
+            OrderRefusal {
+                slot,
+                source: Some(hero),
+                sequence: None,
+                issued_at: 15,
+                order: buy.clone(),
+                reason: RejectReason::NotEnoughGold,
+            }
+        );
+        assert_eq!(
+            uses.all_refusals()[1],
+            OrderRefusal {
+                slot,
+                source: Some(hero),
+                sequence: Some(3),
+                issued_at: 16,
+                order: buy,
+                reason: RejectReason::OutOfStock,
+            }
+        );
     }
 }

@@ -1,6 +1,6 @@
 //! Bounded observations derived exclusively from a seat's projected stream.
 use crate::{
-    ActivityClock, BotSession, DirectionHistory, EntityTrack, ItemUseObservation, ItemUseRefusal,
+    ActivityClock, BotSession, DirectionHistory, EntityTrack, ItemUseObservation, OrderRefusal,
     OwnerUpgrades, RecentDamage, VelocityEstimate,
     bot_actions::{BotActionImpact, BotActionView},
 };
@@ -188,7 +188,7 @@ pub struct Snapshot {
     pub workshop_events: Vec<Observed>,
     pub workshop_castability: Vec<(EntityId, dotaoss_proto::WorkshopCastability)>,
     pub action_impacts: Vec<BotActionImpact>,
-    pub item_refusals: [Option<ItemUseRefusal>; 2],
+    pub refusals: Vec<OrderRefusal>,
     pub projectiles: Vec<dotaoss_proto::ProjectileView>,
     /// Observed velocity (world units/sec) for visible non-homing projectiles, sorted by id.
     pub linear_velocities: Vec<(EntityId, [f64; 2])>,
@@ -329,19 +329,45 @@ impl Snapshot {
     }
 
     pub fn capture(session: &BotSession) -> Result<Self, MemoryError> {
-        Self::capture_reusing(session, None)
+        Self::capture_team_reusing(&[session], None)
+    }
+
+    pub fn capture_team(sessions: &[&BotSession]) -> Result<Self, MemoryError> {
+        Self::capture_team_reusing(sessions, None)
     }
 
     /// [`capture`](Self::capture) in the memory of a snapshot that is no longer needed: a host that
     /// hands back the one of the turn before takes new memory only when the match outgrows it.
     pub fn capture_reusing(
         session: &BotSession,
+        retired: Option<Self>,
+    ) -> Result<Self, MemoryError> {
+        Self::capture_team_reusing(&[session], retired)
+    }
+
+    /// Captures one team snapshot from all controlled seats of that side, reusing `retired`'s
+    /// allocations when supplied.
+    pub fn capture_team_reusing(
+        sessions: &[&BotSession],
         mut retired: Option<Self>,
     ) -> Result<Self, MemoryError> {
+        let session = *sessions
+            .first()
+            .ok_or(MemoryError("a current view is required"))?;
         let view = session
             .current()
             .ok_or(MemoryError("a current view is required"))?;
-        validate_capture(session, view)?;
+        for other in &sessions[1..] {
+            if other.team() != session.team()
+                || !std::sync::Arc::ptr_eq(other.statics(), session.statics())
+                || other.current().map(|v| v.tick) != Some(view.tick)
+            {
+                return Err(MemoryError(
+                    "team sessions must share team, match, and tick",
+                ));
+            }
+        }
+        validate_capture(sessions, session, view)?;
         let retired = &mut retired;
         let own_talents = |talents: &&TalentView| {
             view.players
@@ -386,7 +412,7 @@ impl Snapshot {
                 |held| &mut held.workshop_castability,
                 session.workshop_castability(),
             ),
-            item_refusals: session.item_use_refusals(),
+            refusals: capture_refusals(sessions, room(retired, |held| &mut held.refusals)),
             action_impacts: action_impacts(session, room(retired, |held| &mut held.action_impacts)),
             projectiles: refill(retired, |held| &mut held.projectiles, &view.projectiles),
             linear_velocities: capture_linear_velocities(
@@ -514,7 +540,26 @@ fn visible_loot(
         .filter(move |loot| loot.seen_by.is_none_or(|seen| seen.by(team)))
 }
 
+fn capture_refusals(sessions: &[&BotSession], mut held: Vec<OrderRefusal>) -> Vec<OrderRefusal> {
+    let mut index = 0;
+    for session in sessions {
+        for refusal in session.refusals() {
+            if let Some(slot) = held.get_mut(index) {
+                if slot != refusal {
+                    *slot = refusal.clone();
+                }
+            } else {
+                held.push(refusal.clone());
+            }
+            index += 1;
+        }
+    }
+    held.truncate(index);
+    held
+}
+
 fn validate_capture(
+    sessions: &[&BotSession],
     session: &BotSession,
     view: &dotaoss_proto::WorldView,
 ) -> Result<(), MemoryError> {
@@ -529,7 +574,7 @@ fn validate_capture(
     if session.recent_events().len() > 16384
         || session.entities().len() > MAX_HANDLES
         || view.players.len() > 10
-        || snapshot_bytes(session, view).is_none_or(|bytes| bytes > MAX_SNAPSHOT_BYTES)
+        || snapshot_bytes(sessions, session, view).is_none_or(|bytes| bytes > MAX_SNAPSHOT_BYTES)
     {
         return Err(MemoryError("Lua snapshot storage limit exceeded"));
     }
@@ -756,10 +801,15 @@ fn capture_pings(
     latest
 }
 
-fn snapshot_bytes(session: &BotSession, view: &dotaoss_proto::WorldView) -> Option<usize> {
+fn snapshot_bytes(
+    sessions: &[&BotSession],
+    session: &BotSession,
+    view: &dotaoss_proto::WorldView,
+) -> Option<usize> {
     fn rows<T>(rows: usize) -> Option<usize> {
         rows.checked_mul(std::mem::size_of::<T>())
     }
+    let refusal_count: usize = sessions.iter().map(|s| s.refusals().len()).sum();
     let bytes = std::mem::size_of::<Snapshot>()
         .checked_add(rows::<TalentView>(view.talents.len())?)?
         .checked_add(rows::<StockView>(view.stock.len())?)?
@@ -768,6 +818,7 @@ fn snapshot_bytes(session: &BotSession, view: &dotaoss_proto::WorldView) -> Opti
             session.recent_events().len(),
         )?)?
         .checked_add(rows::<BotActionImpact>(session.recent_events().len())?)?
+        .checked_add(rows::<OrderRefusal>(refusal_count)?)?
         .checked_add(rows::<Observed>(session.recent_events().len() + 1)?)?
         .checked_add(rows::<dotaoss_proto::RuneView>(view.runes.len())?)?
         .checked_add(rows::<dotaoss_proto::LootView>(view.loot.len())?)?
@@ -839,12 +890,8 @@ fn attack_facts(
 }
 
 impl BotActionView for Snapshot {
-    fn item_use_refusal(&self, id: EntityId) -> Option<ItemUseRefusal> {
-        self.item_refusals
-            .iter()
-            .flatten()
-            .find(|fact| fact.source == id)
-            .cloned()
+    fn refusals(&self) -> &[OrderRefusal] {
+        &self.refusals
     }
     fn item_use_observation(&self, id: EntityId) -> Option<ItemUseObservation> {
         self.known_unit(id)?.last_item_use
@@ -980,13 +1027,13 @@ fn observed_events(session: &BotSession, mut held: Vec<Observed>) -> Vec<Observe
     held
 }
 
-/// The projected history of one seat. Reset by constructing a new memory on a new match.
+/// The projected history of a seat or team. Reset by constructing a new memory on a new match.
 #[derive(Default)]
 pub struct Memory {
     latest: Option<Snapshot>,
     /// The snapshot before the latest: the next one is captured in its memory.
     retired: Option<Snapshot>,
-    slot: Option<SlotId>,
+    slots: [Option<SlotId>; 5],
 }
 
 impl Memory {
@@ -997,20 +1044,44 @@ impl Memory {
     /// Accept one complete baseline followed by contiguous turns. A bad frame leaves the last
     /// accepted observation intact.
     pub fn observe(&mut self, session: &BotSession) -> Result<&Snapshot, MemoryError> {
-        let slot = session
-            .slot()
+        self.observe_team(&[session])
+    }
+
+    /// Accept one complete baseline followed by contiguous turns for all controlled seats of a team.
+    pub fn observe_team(&mut self, sessions: &[&BotSession]) -> Result<&Snapshot, MemoryError> {
+        let first = *sessions
+            .first()
             .ok_or(MemoryError("expected a player's session"))?;
-        let tick = session
+        if sessions.len() > self.slots.len() {
+            return Err(MemoryError(
+                "bot API supports at most five players per side",
+            ));
+        }
+        let mut slots = [None; 5];
+        let tick = first
             .current()
             .ok_or(MemoryError("missing bot snapshot"))?
             .tick;
-        if session.last_event_tick() != Some(tick) {
-            return Err(MemoryError("incomplete bot turn"));
+        for (dst, session) in slots.iter_mut().zip(sessions) {
+            let slot = session
+                .slot()
+                .ok_or(MemoryError("expected a player's session"))?;
+            if session.current().map(|v| v.tick) != Some(tick)
+                || session.last_event_tick() != Some(tick)
+            {
+                return Err(MemoryError("incomplete bot turn"));
+            }
+            if session.team() != first.team()
+                || !std::sync::Arc::ptr_eq(session.statics(), first.statics())
+            {
+                return Err(MemoryError("bot seat or match changed"));
+            }
+            *dst = Some(slot);
         }
         if let Some(previous) = &self.latest {
-            if self.slot != Some(slot)
-                || previous.team != session.team()
-                || !std::sync::Arc::ptr_eq(&previous.statics, session.statics())
+            if self.slots != slots
+                || previous.team != first.team()
+                || !std::sync::Arc::ptr_eq(&previous.statics, first.statics())
             {
                 return Err(MemoryError("bot seat or match changed"));
             }
@@ -1018,9 +1089,9 @@ impl Memory {
                 return Err(MemoryError("repeated or missing bot turn"));
             }
         }
-        let mut frame = Snapshot::capture_reusing(session, self.retired.take())?;
+        let mut frame = Snapshot::capture_team_reusing(sessions, self.retired.take())?;
         frame.remember(self.latest.as_ref());
-        self.slot = Some(slot);
+        self.slots = slots;
         self.retired = self.latest.take();
         Ok(self.latest.insert(frame))
     }

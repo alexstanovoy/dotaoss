@@ -125,6 +125,14 @@ impl<A: Access> Seated<A> {
         Ok(&self.sessions[self.position(slot)?])
     }
 
+    /// Recent refused orders across all seats in roster order.
+    pub fn refusals(&self) -> Vec<dotaoss_bot_sdk::OrderRefusal> {
+        self.sessions
+            .iter()
+            .flat_map(|session| session.refusals().iter().cloned())
+            .collect()
+    }
+
     pub(crate) fn seat_at(&self, position: usize) -> &BotSession {
         &self.sessions[position]
     }

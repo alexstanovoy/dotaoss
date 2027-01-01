@@ -44,12 +44,17 @@ pub fn play_team_recorded<T: Transport>(
         frames.as_deref().unwrap_or_default(),
         recording,
         |sessions, commands| {
-            let newest = sessions
+            let newest_tick = sessions
                 .iter()
-                .rev()
-                .max_by_key(|session| session.current().map(|view| view.tick))
+                .filter_map(|session| session.current().map(|view| view.tick))
+                .max()
                 .ok_or_else(|| io::Error::other("tick without a session"))?;
-            if let Some(turn) = decide(worker, newest, (&mut result, failures_before), &mut warned)
+            let ready: Vec<&BotSession> = sessions
+                .iter()
+                .copied()
+                .filter(|session| session.current().map(|view| view.tick) == Some(newest_tick))
+                .collect();
+            if let Some(turn) = decide(worker, &ready, (&mut result, failures_before), &mut warned)
             {
                 for bot in turn.bots {
                     for line in bot.chat {
@@ -78,12 +83,12 @@ pub fn play_team_recorded<T: Transport>(
 
 fn decide(
     worker: &mut NativeTeam,
-    session: &BotSession,
+    sessions: &[&BotSession],
     (result, failures_before): (&mut TeamOutcome, u64),
     warned: &mut bool,
 ) -> Option<TeamTurn> {
-    let tick = session.current().expect("a complete tick").tick.index();
-    match worker.think(session) {
+    let tick = sessions[0].current().expect("a complete tick").tick.index();
+    match worker.think_team(sessions) {
         Ok(turn) => {
             result.hook_activity += turn.hook_activity;
             result.script_failures = worker.failures().accepted - failures_before;

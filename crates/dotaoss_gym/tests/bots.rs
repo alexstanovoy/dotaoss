@@ -599,3 +599,288 @@ fn match_spec_matches_lobby_seed_enables_default_neutral_items_and_hides_seed() 
         "MatchSpec and LocalLobby with the same seed must produce identical worlds"
     );
 }
+
+#[test]
+fn local_item_refusal_releases_bot_actions_in_one_tick() {
+    use dotaoss_bot_sdk::BotSession;
+    use dotaoss_bot_sdk::bot_actions::{BotAction, BotActionMode, BotActionType, BotActions};
+    use dotaoss_client_sdk::{
+        AckPolicy, IssueError, IssuedOrder, MatchStatic, SessionOptions, SubmitError,
+    };
+    use dotaoss_gym::Game;
+    use dotaoss_proto::{Cheat, ItemId, ItemSlot, Order, RejectReason, ServerMsg, Target};
+
+    let picks = vec![
+        Pick {
+            slot: SlotId::of::<0>(),
+            team: Team::Radiant,
+            hero: HeroId::SHADOW_FIEND,
+        },
+        Pick {
+            slot: SlotId::of::<5>(),
+            team: Team::Dire,
+            hero: HeroId::SHADOW_FIEND,
+        },
+    ];
+    let mut spec = MatchSpec::solo_mid(picks, 77, 500);
+    spec.cheats = true;
+    let (mut game, opening) = Game::<Player>::new(&spec).expect("match");
+    let info = match &opening[0][0] {
+        ServerMsg::MatchStart { info } => (**info).clone(),
+        _ => panic!("expected MatchStart"),
+    };
+    let statics = MatchStatic::new(&info).expect("statics");
+    let mut sessions: Vec<BotSession> = info
+        .picks
+        .iter()
+        .zip(opening)
+        .map(|(pick, stream)| {
+            let mut s = BotSession::seat(
+                statics.clone(),
+                pick.slot,
+                None,
+                SessionOptions {
+                    ack: AckPolicy::Never,
+                    ..SessionOptions::default()
+                },
+            )
+            .expect("seat");
+            for msg in stream.into_iter().skip(1) {
+                s.ingest(msg, &mut ()).expect("opening");
+            }
+            s
+        })
+        .collect();
+
+    let step = |game: &mut Game<Player>,
+                sessions: &mut [BotSession],
+                orders: &[Vec<dotaoss_proto::OutgoingOrder>]| {
+        let refs: Vec<&[dotaoss_proto::OutgoingOrder]> = orders.iter().map(Vec::as_slice).collect();
+        let told = game.step_batches(&refs).expect("step");
+        for (session, stream) in sessions.iter_mut().zip(told) {
+            for msg in stream {
+                session.ingest(msg, &mut ()).expect("ingest");
+            }
+        }
+    };
+
+    // Give Phase Boots and activate them so they go on cooldown.
+    let mut init = Vec::new();
+    for order in [
+        IssuedOrder::cheat(Cheat::StartGame),
+        IssuedOrder::cheat(Cheat::Item {
+            item: ItemId::PHASE_BOOTS,
+        }),
+    ] {
+        let seen = sessions[0].tick().expect("tick");
+        sessions[0]
+            .seated()
+            .expect("seat")
+            .issue_unchecked(order, seen, |o| {
+                init.push(o.clone());
+                Ok::<(), ()>(())
+            })
+            .expect("issue");
+    }
+    step(&mut game, &mut sessions, &[init, Vec::new()]);
+    step(&mut game, &mut sessions, &[Vec::new(), Vec::new()]);
+
+    let use_boots = Order::Use {
+        slot: ItemSlot::of::<0>(),
+        target: Target::None,
+    };
+    let mut first_use = Vec::new();
+    let seen = sessions[0].tick().expect("tick");
+    sessions[0]
+        .seated()
+        .expect("seat")
+        .issue(IssuedOrder::hero(use_boots), seen, |o| {
+            first_use.push(o.clone());
+            Ok::<(), ()>(())
+        })
+        .expect("first activation succeeds");
+    step(&mut game, &mut sessions, &[first_use, Vec::new()]);
+    step(&mut game, &mut sessions, &[Vec::new(), Vec::new()]);
+
+    // Now Phase Boots are on cooldown: start a BotActions item use and let local issue() refuse it.
+    let hero = sessions[0].own_hero().expect("hero").clone();
+    let mut actions = BotActions::default();
+    actions.bind(Some(hero.id));
+    actions
+        .request(
+            BotAction::ordinary(use_boots, &hero).expect("action"),
+            BotActionMode::Replace,
+        )
+        .expect("request");
+    assert_eq!(actions.start_ready(&sessions[0]), Some(use_boots));
+    assert_eq!(actions.current_type(), BotActionType::UseAbility);
+
+    let seen = sessions[0].tick().expect("tick");
+    let refused =
+        sessions[0]
+            .seated()
+            .expect("seat")
+            .issue(IssuedOrder::hero(use_boots), seen, |_| Ok::<(), ()>(()));
+    assert!(
+        matches!(
+            refused,
+            Err(SubmitError::Issue(IssueError::Refused(
+                RejectReason::OnCooldown
+            )))
+        ),
+        "expected local OnCooldown refusal, got {refused:?}"
+    );
+    assert_eq!(
+        sessions[0]
+            .refusals()
+            .last()
+            .map(|r| (r.slot, r.sequence, r.reason)),
+        Some((SlotId::of::<0>(), None, RejectReason::OnCooldown)),
+        "local refusal must be recorded with sequence = None"
+    );
+
+    step(&mut game, &mut sessions, &[Vec::new(), Vec::new()]);
+    actions.update(&sessions[0]);
+    assert_eq!(
+        actions.current_type(),
+        BotActionType::Idle,
+        "local item refusal must release BotActions on the very next tick"
+    );
+}
+
+#[test]
+fn second_seat_item_refusal_releases_team_lua_bot_in_one_tick() {
+    use dotaoss_client_sdk::IssuedOrder;
+    use dotaoss_lua::{BotSeat, Keys, Limits, LuaTeam, ScriptKind};
+    use dotaoss_proto::{Cheat, ItemId, ItemSlot, Order, RejectReason, Target};
+
+    let picks = vec![
+        Pick {
+            slot: SlotId::of::<0>(),
+            team: Team::Radiant,
+            hero: HeroId::SHADOW_FIEND,
+        },
+        Pick {
+            slot: SlotId::of::<1>(),
+            team: Team::Radiant,
+            hero: HeroId::LINA,
+        },
+        Pick {
+            slot: SlotId::of::<5>(),
+            team: Team::Dire,
+            hero: HeroId::SHADOW_FIEND,
+        },
+    ];
+    let mut spec = MatchSpec::solo_mid(picks, 88, 500);
+    spec.cheats = true;
+    let mut game = Seated::<Player>::new(&spec).expect("seated");
+
+    game.issue(SlotId::of::<1>(), IssuedOrder::cheat(Cheat::StartGame))
+        .expect("start");
+    game.issue(
+        SlotId::of::<1>(),
+        IssuedOrder::cheat(Cheat::Item {
+            item: ItemId::PHASE_BOOTS,
+        }),
+    )
+    .expect("boots");
+    game.step().expect("step 1");
+    game.step().expect("step 2");
+    game.issue(
+        SlotId::of::<1>(),
+        IssuedOrder::hero(Order::Use {
+            slot: ItemSlot::of::<0>(),
+            target: Target::None,
+        }),
+    )
+    .expect("put boots on cooldown");
+    game.step().expect("step 3");
+    game.step().expect("step 4");
+
+    // Seat 1 tries to use boots while on cooldown on its first Think, then checks whether
+    // GetCurrentActionType() returned to NONE (0) on subsequent ticks (reporting ticks via chat).
+    let script = br#"
+        local tried = false
+        local reported = false
+        local elapsed = 0
+        function Think()
+            local me = GetBot()
+            if not tried then
+                tried = true
+                local boots = me:GetItemInSlot(0)
+                assert(boots ~= nil, "expected boots in slot 0")
+                me:Action_UseAbility(boots)
+                return
+            end
+            elapsed = elapsed + 1
+            if not reported and me:GetCurrentActionType() == BOT_ACTION_TYPE_IDLE then
+                reported = true
+                me:ActionImmediate_Chat(tostring(elapsed), false)
+            end
+        end
+    "#;
+    let seats = [
+        BotSeat {
+            slot: SlotId::of::<0>(),
+            hero: HeroId::SHADOW_FIEND,
+        },
+        BotSeat {
+            slot: SlotId::of::<1>(),
+            hero: HeroId::LINA,
+        },
+    ];
+    let mut radiant = LuaTeam::new(
+        Team::Radiant,
+        &seats,
+        Limits::DEFAULT,
+        Keys {
+            hash: [1, 2],
+            random: 3,
+        },
+    )
+    .expect("lua team");
+    radiant
+        .add_script(SlotId::of::<1>(), ScriptKind::Takeover, "=seat1", script)
+        .expect("script");
+    let mut dire = Probe::single(5);
+
+    let mut released_after = None;
+    for _ in 0..20 {
+        game.step_with(&mut [&mut radiant, &mut dire])
+            .expect("step_with");
+        assert_eq!(
+            radiant.last_turn().failure_count(),
+            0,
+            "lua failure: {:?}",
+            radiant.last_turn().failures
+        );
+        for line in &radiant.last_turn().bots[1].chat {
+            if let dotaoss_proto::Body::Text(text) = &line.body {
+                released_after = text.parse::<i32>().ok();
+            }
+        }
+        if released_after.is_some() {
+            break;
+        }
+    }
+    assert_eq!(
+        released_after,
+        Some(1),
+        "second seat's refused item use must release BotActions in 1 tick, got {released_after:?}"
+    );
+
+    // Non-item refused orders (e.g. buying an unaffordable item) must also appear in refusals() with order & reason.
+    let expensive = IssuedOrder::hero(Order::Buy {
+        item: ItemId::BLINK_DAGGER,
+    });
+    game.issue(SlotId::of::<0>(), expensive.clone())
+        .expect("issue buy");
+    game.step().expect("step after buy");
+    let buy_refusal = game
+        .refusals()
+        .into_iter()
+        .find(|r| r.slot == SlotId::of::<0>() && r.order == expensive)
+        .expect("non-item buy refusal must be retained");
+    assert_eq!(buy_refusal.reason, RejectReason::NotEnoughGold);
+    assert!(buy_refusal.sequence.is_some());
+}

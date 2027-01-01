@@ -27,7 +27,7 @@ use workshop::{
 #[cfg(all(feature = "native", target_os = "linux"))]
 use {
     dotaoss_lua::native::load_modules,
-    workshop::{Duel, default_match_cfg, open_duel, think_both},
+    workshop::{Duel, default_match_cfg, open_duel, think_both_teams},
 };
 
 const PIN_SCHEMA_VERSION: u32 = 1;
@@ -633,7 +633,7 @@ fn drive_match_loop<F>(
     mut think_both: F,
 ) -> Result<RunOutcome, String>
 where
-    F: FnMut(&BotSession, &BotSession) -> Result<[(dotaoss_lua::TeamTurn, u64); 2], String>,
+    F: FnMut(&[&BotSession], &[&BotSession]) -> Result<[(dotaoss_lua::TeamTurn, u64); 2], String>,
 {
     let team_size = picks.len() / 2;
     let mut tracer = MatchTracer::new(opts, picks, max_ticks);
@@ -652,7 +652,9 @@ where
     }
     let mut step_orders: Vec<Vec<OutgoingOrder>> = vec![Vec::new(); picks.len()];
     while local.victor().is_none() && local.tick() < max_ticks {
-        let turns = think_both(&sessions[0], &sessions[team_size])?;
+        let rad_refs: Vec<&BotSession> = sessions[..team_size].iter().collect();
+        let dire_refs: Vec<&BotSession> = sessions[team_size..].iter().collect();
+        let turns = think_both(&rad_refs, &dire_refs)?;
         for (side, (turn, failures)) in turns.into_iter().enumerate() {
             side_failures[side] += failures;
             side_orders[side] +=
@@ -706,7 +708,7 @@ fn run_workshop_5v5(
         sessions,
     } = open_duel(banks, cfg)?;
     drive_match_loop(local, sessions, &picks, cfg.max_ticks, opts, |rs, ds| {
-        think_both(&mut teams, rs, ds)
+        think_both_teams(&mut teams, rs, ds)
     })
 }
 

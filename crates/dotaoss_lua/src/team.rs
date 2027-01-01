@@ -343,7 +343,7 @@ impl dotaoss_bot_sdk::Bot for LuaTeam {
         out: &mut dotaoss_bot_sdk::Commands,
     ) -> Result<(), dotaoss_bot_sdk::BotError> {
         use dotaoss_bot_sdk::BotError;
-        let session = turn.validate(&self.slots, out)?;
+        let _ = turn.validate(&self.slots, out)?;
         if self
             .last_tick
             .is_some_and(|tick| tick.checked_add(1) != Some(turn.tick.index()))
@@ -352,7 +352,7 @@ impl dotaoss_bot_sdk::Bot for LuaTeam {
                 "repeated or missing bot turn",
             )));
         }
-        self.last_turn = self.think(session).map_err(BotError::new)?;
+        self.last_turn = self.think_team(turn.sessions).map_err(BotError::new)?;
         for bot in &self.last_turn.bots {
             for order in &bot.orders {
                 out.push(bot.slot, order.clone()).map_err(BotError::new)?;
@@ -1027,12 +1027,19 @@ impl LuaTeam {
     }
 
     pub fn think(&mut self, session: &BotSession) -> Result<TeamTurn, BindingError> {
-        if session.team() != self.state.borrow().team {
+        self.think_team(&[session])
+    }
+
+    pub fn think_team(&mut self, sessions: &[&BotSession]) -> Result<TeamTurn, BindingError> {
+        let first = *sessions.first().ok_or(BindingError::Configuration(
+            "think needs this team's filtered session",
+        ))?;
+        if first.team() != self.state.borrow().team {
             return Err(BindingError::Configuration(
                 "think needs this team's filtered session",
             ));
         }
-        let snapshot = self.spare.capture(session)?;
+        let snapshot = self.spare.capture_team(sessions)?;
         self.think_snapshot(snapshot)
     }
 

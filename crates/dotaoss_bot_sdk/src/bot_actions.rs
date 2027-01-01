@@ -360,8 +360,8 @@ pub trait BotActionView {
     fn item_use_observation(&self, _id: EntityId) -> Option<crate::ItemUseObservation> {
         None
     }
-    fn item_use_refusal(&self, _id: EntityId) -> Option<crate::ItemUseRefusal> {
-        None
+    fn refusals(&self) -> &[crate::OrderRefusal] {
+        &[]
     }
     fn deaths(&self, _id: EntityId) -> Option<u16> {
         None
@@ -388,11 +388,8 @@ impl BotActionView for crate::BotSession {
                 .any(|rune| rune.id == id && rune.seen_by.is_none_or(|seen| seen.by(self.team())))
         })
     }
-    fn item_use_refusal(&self, id: EntityId) -> Option<crate::ItemUseRefusal> {
-        self.item_use_refusals()
-            .into_iter()
-            .flatten()
-            .find(|fact| fact.source == id)
+    fn refusals(&self) -> &[crate::OrderRefusal] {
+        self.refusals()
     }
     fn item_use_observation(&self, id: EntityId) -> Option<crate::ItemUseObservation> {
         self.entity(id)?.last_item_use
@@ -585,11 +582,16 @@ impl BotActions {
         source: EntityId,
         current: &RunningBotAction,
     ) -> Option<ItemActionEnd> {
-        if let Some(fact) = view.item_use_refusal(source)
-            && fact.source == source
-            && fact.order == current.action.order
-            && fact.issued_at >= current.started_at
-        {
+        if view.refusals().iter().rev().any(|fact| {
+            fact.source == Some(source)
+                && fact.issued_at >= current.started_at
+                && !fact.order.waits()
+                && matches!(
+                    fact.order,
+                    dotaoss_client_sdk::IssuedOrder::Unit { order, .. }
+                        if order == current.action.order
+                )
+        }) {
             return Some(ItemActionEnd::Failed);
         }
         if let Some(fact) = view.item_use_observation(source)
