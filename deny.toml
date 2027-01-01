@@ -50,6 +50,7 @@ allow-build-scripts = [
     "crossbeam-epoch",
     "crossbeam-utils",
     "crunchy",
+    "dotadem",
     "getrandom",
     "httparse",
     "libc",
@@ -88,6 +89,12 @@ allow-build-scripts = [
     "zstd-safe",
     "zstd-sys",
 ]
+
+# Local path dependency ../dotadem has a build.rs (generated protobuf decoders) and may hold
+# local Cargo/libFuzzer build outputs when tested alongside dotaoss.
+[[bans.build.bypass]]
+name = "dotadem"
+allow-globs = ["target/**", "fuzz/target/**"]
 
 [sources]
 unknown-registry = "deny"
