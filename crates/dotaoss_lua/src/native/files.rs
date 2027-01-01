@@ -2,97 +2,68 @@ use std::os::fd::AsRawFd;
 use std::path::Path;
 
 use rustix::fd::OwnedFd;
-use rustix::fs::{self, Dir, FileType, Mode, OFlags, ResolveFlags, Stat};
+use rustix::fs::{self, Mode, OFlags, ResolveFlags};
 
-use crate::{BindingError, Limits, ModuleBank, ModuleName};
-
-const MAX_ENTRIES: usize = 16384;
-const MAX_INTERRUPTS: usize = 8;
+use super::source_rules::{EntryKind, Moment, SourceRules, reached};
+use crate::{BindingError, Limits, ModuleBank};
 
 pub(super) fn load(
     pack: &Path,
     runtime: Option<&Path>,
     limits: Limits,
+    mut entries_left: usize,
 ) -> Result<ModuleBank, BindingError> {
     let mut bank = ModuleBank::new(limits);
-    let mut entries = 0;
-    Reader::new(pack, "bots", limits)?.walk_root(&mut bank, &mut entries)?;
+    Reader::new(pack, "bots", limits)?.walk_root(&mut bank, &mut entries_left)?;
     if let Some(runtime) = runtime {
-        Reader::new(runtime, "game", limits)?.walk_root(&mut bank, &mut entries)?;
+        Reader::new(runtime, "game", limits)?.walk_root(&mut bank, &mut entries_left)?;
     }
     Ok(bank)
 }
 
-struct Reader {
+pub(super) struct Reader {
     root: OwnedFd,
     proc: OwnedFd,
-    limits: Limits,
-    namespace: &'static str,
-}
-
-#[derive(Debug)]
-enum EntryKind {
-    Directory,
-    File,
+    rules: SourceRules,
 }
 
 impl Reader {
-    fn new(root: &Path, namespace: &'static str, limits: Limits) -> Result<Self, BindingError> {
-        let root = std::fs::canonicalize(root)
-            .map_err(|_| source_error(namespace, "", "module root cannot be resolved"))?;
+    pub(super) fn new(
+        root: &Path,
+        namespace: &'static str,
+        limits: Limits,
+    ) -> Result<Self, BindingError> {
+        let rules = SourceRules { namespace, limits };
         let root = fs::openat2(
             fs::CWD,
-            root,
+            rules.resolve_root(root)?,
             OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC | OFlags::NOFOLLOW,
             Mode::empty(),
             ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS,
         )
-        .map_err(|_| {
-            source_error(
-                namespace,
-                "",
-                "module root cannot be opened without symbolic links",
-            )
-        })?;
+        .map_err(|_| rules.error("", "module root cannot be opened without symbolic links"))?;
         let proc = fs::open(
             "/proc/self/fd",
             OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC | OFlags::NOFOLLOW,
             Mode::empty(),
         )
-        .map_err(|_| {
-            source_error(
-                namespace,
-                "",
-                "trusted descriptor directory cannot be opened",
-            )
-        })?;
+        .map_err(|_| rules.error("", "trusted descriptor directory cannot be opened"))?;
         if fs::fstatfs(&proc)
-            .map_err(|_| {
-                source_error(
-                    namespace,
-                    "",
-                    "descriptor filesystem metadata cannot be read",
-                )
-            })?
+            .map_err(|_| rules.error("", "descriptor filesystem metadata cannot be read"))?
             .f_type
             != fs::PROC_SUPER_MAGIC
         {
-            return Err(source_error(
-                namespace,
-                "",
-                "descriptor directory is not procfs",
-            ));
+            return Err(rules.error("", "descriptor directory is not procfs"));
         }
-        Ok(Self {
-            root,
-            proc,
-            limits,
-            namespace,
-        })
+        Ok(Self { root, proc, rules })
     }
 
-    fn walk_root(&self, bank: &mut ModuleBank, entries: &mut usize) -> Result<(), BindingError> {
-        self.walk(&self.root, "", 0, bank, entries)
+    fn walk_root(
+        &self,
+        bank: &mut ModuleBank,
+        entries_left: &mut usize,
+    ) -> Result<(), BindingError> {
+        self.walk(&self.root, "", 0, bank, entries_left)
     }
 
     fn pin(&self, relative: &str) -> Result<OwnedFd, BindingError> {
@@ -108,7 +79,7 @@ impl Reader {
                 | ResolveFlags::NO_XDEV,
         )
         .map_err(|error| {
-            self.error(
+            self.rules.error(
                 relative,
                 match error {
                     rustix::io::Errno::LOOP => "symbolic links are not allowed",
@@ -120,193 +91,51 @@ impl Reader {
         })
     }
 
-    fn error(&self, relative: &str, reason: impl Into<String>) -> BindingError {
-        source_error(self.namespace, relative, reason)
-    }
-
-    fn entry_kind(&self, relative: &str, stat: &Stat) -> Result<EntryKind, BindingError> {
-        match FileType::from_raw_mode(stat.st_mode) {
-            FileType::Directory => Ok(EntryKind::Directory),
-            FileType::RegularFile => Ok(EntryKind::File),
-            FileType::Symlink => Err(self.error(relative, "symbolic links are not allowed")),
-            FileType::Fifo => Err(self.error(relative, "FIFO sources are not allowed")),
-            FileType::CharacterDevice => {
-                Err(self.error(relative, "character device sources are not allowed"))
-            }
-            FileType::BlockDevice => {
-                Err(self.error(relative, "block device sources are not allowed"))
-            }
-            FileType::Socket => Err(self.error(relative, "socket sources are not allowed")),
-            _ => Err(self.error(relative, "unsupported module source kind")),
-        }
-    }
-
     fn walk(
         &self,
         pinned: &OwnedFd,
         relative: &str,
         depth: usize,
         bank: &mut ModuleBank,
-        entries: &mut usize,
+        entries_left: &mut usize,
     ) -> Result<(), BindingError> {
-        if depth > ModuleName::MAX_COMPONENTS {
-            return Err(self.error(relative, "module directory depth limit exceeded"));
-        }
-        let readable = fs::openat(
-            pinned,
-            ".",
-            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC | OFlags::NOFOLLOW,
-            Mode::empty(),
-        )
-        .map_err(|_| self.error(relative, "module directory cannot be opened"))?;
-        let mut directory = Dir::new(readable)
-            .map_err(|_| self.error(relative, "module directory cannot be read"))?;
-        while let Some(entry) = directory.read() {
-            if *entries >= MAX_ENTRIES {
-                return Err(self.error(relative, "module directory entry limit exceeded"));
-            }
-            *entries += 1;
-            let entry =
-                entry.map_err(|_| self.error(relative, "directory entry cannot be read"))?;
-            let Ok(name) = entry.file_name().to_str() else {
-                continue;
-            };
-            if name.starts_with('.') {
-                continue;
-            }
-            let path = if relative.is_empty() {
-                name.to_owned()
-            } else {
-                format!("{relative}/{name}")
-            };
-            if path.len() > ModuleName::MAX_LENGTH + 4 {
-                return Err(self.error(&path, "module path limit exceeded"));
-            }
+        self.rules.check_depth(relative, depth)?;
+        for name in self.rules.names(pinned, relative, entries_left)? {
+            let path = self.rules.path(relative, &name)?;
             let pinned = self.pin(&path)?;
-            let stat = fs::fstat(&pinned)
-                .map_err(|_| self.error(&path, "module source metadata cannot be read"))?;
-            match self.entry_kind(&path, &stat)? {
-                EntryKind::Directory => self.walk(&pinned, &path, depth + 1, bank, entries)?,
-                EntryKind::File => {
-                    if let Some(module) = path.strip_suffix(".lua") {
-                        self.admit_file(bank, &path, module, &pinned, &stat)?;
-                    }
-                }
+            let stat = fs::fstat(&pinned).map_err(|_| {
+                self.rules
+                    .error(&path, "module source metadata cannot be read")
+            })?;
+            reached(Moment::Inspected, &path);
+            match self.rules.entry_kind(&path, &stat)? {
+                EntryKind::Directory => self.walk(&pinned, &path, depth + 1, bank, entries_left)?,
+                EntryKind::File => self
+                    .rules
+                    .admit_file(bank, &path, &stat, || self.reopen(&path, &pinned))?,
             }
         }
         Ok(())
     }
 
-    fn admit_file(
-        &self,
-        bank: &mut ModuleBank,
-        path: &str,
-        module: &str,
-        pinned: &OwnedFd,
-        stat: &Stat,
-    ) -> Result<(), BindingError> {
-        let name = match module.parse::<ModuleName>() {
-            Ok(name) => name,
-            Err(crate::engine::ModuleNameError::Device) => {
-                let error = self.error(path, "invalid module name");
-                tracing::warn!(%error, "skipping module with reserved device name");
-                return Ok(());
-            }
-            Err(_) => return Err(self.error(path, "invalid module name")),
-        };
-        let source = self.read_regular(path, pinned, stat)?;
-        bank.insert_file(self.namespace, &name, &source)
-            .map_err(|error| self.error(path, error.to_string()))
-    }
-
-    fn read_regular(
-        &self,
-        relative: &str,
-        pinned: &OwnedFd,
-        before: &Stat,
-    ) -> Result<Vec<u8>, BindingError> {
-        require_single_link(before).map_err(|error| self.error(relative, error.to_string()))?;
-        let size = usize::try_from(before.st_size)
-            .map_err(|_| self.error(relative, "module source size cannot be represented"))?;
-        if size > self.limits.module_size {
-            return Err(self.error(relative, "module source limit exceeded"));
-        }
-        // Reopen the pinned inode, never its replaceable source name. The O_PATH descriptor stays alive throughout.
-        let name = pinned.as_raw_fd().to_string();
-        let readable = fs::openat(
+    /// Reopens the pinned inode, never its replaceable source name. The O_PATH descriptor stays alive throughout.
+    fn reopen(&self, relative: &str, pinned: &OwnedFd) -> Result<OwnedFd, BindingError> {
+        fs::openat(
             &self.proc,
-            name,
+            pinned.as_raw_fd().to_string(),
             OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK | OFlags::NOCTTY,
             Mode::empty(),
         )
-        .map_err(|_| self.error(relative, "pinned module source cannot be reopened"))?;
-        let reopened = fs::fstat(&readable)
-            .map_err(|_| self.error(relative, "reopened source metadata cannot be read"))?;
-        require_single_link(&reopened).map_err(|error| self.error(relative, error.to_string()))?;
-        if !same_object(before, &reopened)
-            || FileType::from_raw_mode(reopened.st_mode) != FileType::RegularFile
-        {
-            return Err(self.error(relative, "pinned source identity or kind changed"));
-        }
-        let limit = size
-            .checked_add(1)
-            .ok_or_else(|| self.error(relative, "module source limit exceeded"))?;
-        let source = read_bounded(&readable, limit)
-            .map_err(|error| self.error(relative, error.to_string()))?;
-        let after = fs::fstat(&readable)
-            .map_err(|_| self.error(relative, "read source metadata cannot be read"))?;
-        require_single_link(&after).map_err(|error| self.error(relative, error.to_string()))?;
-        if source.len() != size || !unchanged(before, &after) {
-            return Err(self.error(relative, "module source changed while reading"));
-        }
-        Ok(source)
+        .map_err(|_| {
+            self.rules
+                .error(relative, "pinned module source cannot be reopened")
+        })
     }
-}
 
-fn require_single_link(stat: &Stat) -> Result<(), BindingError> {
-    if stat.st_nlink > 1 {
-        return Err(BindingError::Configuration(
-            "multiple hard links are not allowed",
-        ));
-    }
-    Ok(())
-}
-
-fn same_object(a: &Stat, b: &Stat) -> bool {
-    a.st_dev == b.st_dev && a.st_ino == b.st_ino
-}
-
-fn unchanged(a: &Stat, b: &Stat) -> bool {
-    same_object(a, b)
-        && a.st_size == b.st_size
-        && a.st_mtime == b.st_mtime
-        && a.st_mtime_nsec == b.st_mtime_nsec
-        && a.st_ctime == b.st_ctime
-        && a.st_ctime_nsec == b.st_ctime_nsec
-}
-
-fn read_bounded(file: &OwnedFd, limit: usize) -> Result<Vec<u8>, BindingError> {
-    let mut source = Vec::with_capacity(limit);
-    let mut buffer = [0u8; 8192];
-    let mut interrupted = 0;
-    while source.len() < limit {
-        let wanted = buffer.len().min(limit - source.len());
-        match rustix::io::read(file, &mut buffer[..wanted]) {
-            Ok(0) => break,
-            Ok(count) => source.extend_from_slice(&buffer[..count]),
-            Err(rustix::io::Errno::INTR) if interrupted < MAX_INTERRUPTS => {
-                interrupted += 1;
-            }
-            Err(_) => return Err(BindingError::Configuration("module source read failed")),
-        }
-    }
-    Ok(source)
-}
-
-fn source_error(namespace: &str, relative: &str, reason: impl Into<String>) -> BindingError {
-    BindingError::Source {
-        path: format!("{namespace}/{relative}"),
-        reason: reason.into(),
+    #[cfg(test)]
+    pub(super) fn inspect_entry(&self, name: &str) -> Result<EntryKind, BindingError> {
+        let stat = fs::fstat(self.pin(name)?).expect("pinned metadata");
+        self.rules.entry_kind(name, &stat)
     }
 }
 
@@ -326,6 +155,7 @@ mod tests {
         .expect("O_PATH device metadata");
         let stat = fs::fstat(&pinned).expect("device metadata");
         let error = reader
+            .rules
             .entry_kind("null", &stat)
             .expect_err("devices never reach a readable open");
         assert_eq!(

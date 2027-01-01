@@ -1,54 +1,7 @@
-use crate::support;
-
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use crate::support::{self, Directory, make_fifo};
 
 use dotaoss_lua::{Limits, ScriptKind};
 use dotaoss_proto::{HeroId, SlotId, Team};
-
-static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(1);
-struct Directory(PathBuf);
-impl Directory {
-    fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "dotaoss_lua_files_{}_{}",
-            std::process::id(),
-            NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir(&root).expect("private fixture directory");
-        Self(root)
-    }
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-impl Drop for Directory {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).expect("remove owned fixture");
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn make_fifo(path: &Path) {
-    rustix::fs::mknodat(
-        rustix::fs::CWD,
-        path,
-        rustix::fs::FileType::Fifo,
-        rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
-        0,
-    )
-    .expect("fifo");
-}
-
-/// `rustix` offers no FIFO creation on Apple platforms.
-#[cfg(not(target_os = "linux"))]
-fn make_fifo(path: &Path) {
-    let status = std::process::Command::new("mkfifo")
-        .arg(path)
-        .status()
-        .expect("mkfifo");
-    assert!(status.success(), "fifo");
-}
 
 #[test]
 fn preloaded_modules_use_distinct_roots_and_need_no_files_during_think() {
