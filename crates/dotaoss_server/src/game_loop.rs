@@ -1534,8 +1534,6 @@ struct Inbox {
     last_pause_notice: Option<dotaoss_proto::PauseView>,
     /// Active host-tick pacing bridge while the match is paused.
     pause_clock: Option<PauseClock>,
-    /// The last camera recorded for each seat. Reports are independent of orders and visibility.
-    cameras: [Option<(u32, dotaoss_proto::CameraTarget)>; dotaoss_proto::limits::MAX_SEATS],
 }
 
 impl Inbox {
@@ -1547,7 +1545,6 @@ impl Inbox {
             pending_reset: [false; dotaoss_proto::limits::MAX_SEATS],
             last_pause_notice: None,
             pause_clock: None,
-            cameras: [None; dotaoss_proto::limits::MAX_SEATS],
         }
     }
 
@@ -3621,22 +3618,6 @@ impl Server {
                     let _ = inbox.acks.record(seat.slot, tick.index());
                 }
             }
-            NonHello::Camera(mut camera) => {
-                camera.position = dotaoss_core::clamp_to_map(camera.position);
-                if let Some(seat) = self.roster.seat_of(id)
-                    && !self.has_left(seat.slot)
-                    && camera.distance.raw > 0
-                    && let Some(previous) = inbox.cameras.get_mut(usize::from(seat.slot.index()))
-                    && previous.is_none_or(|(prev_tick, old)| prev_tick != tick && old != camera)
-                {
-                    *previous = Some((tick, camera));
-                    replay.record(&ReplayRecord::Camera {
-                        tick: Tick::new(tick),
-                        slot: seat.slot,
-                        view: dotaoss_proto::ReplayCamera::Target(camera),
-                    });
-                }
-            }
             NonHello::ViewAs { seat } => {
                 // Public spectators may choose the team view of any match seat, including
                 // one that departed. Its key-locked access is revoked separately.
@@ -3662,7 +3643,9 @@ impl Server {
                     }
                 }
             }
-            NonHello::Draft(_)
+            // Where a player looks is the player's own: a camera report is never kept or told.
+            NonHello::Camera(_)
+            | NonHello::Draft(_)
             | NonHello::Pong
             | NonHello::Probe { .. }
             | NonHello::Match(

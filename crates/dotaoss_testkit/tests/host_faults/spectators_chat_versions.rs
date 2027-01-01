@@ -712,8 +712,7 @@ fn versions_structured_fixed_invalid_human_and_replay_recorded() {
 #[test]
 fn out_of_domain_client_messages_breach_undecodable_on_server() {
     use dotaoss_proto::{
-        Audience, Body, CameraTarget, Fixed, Line, QueueMode, ReplayCamera, Target, UpgradeKind,
-        Vec2, encode_frame_to_vec,
+        Audience, Body, Line, QueueMode, Target, UpgradeKind, Vec2, encode_frame_to_vec,
     };
 
     // Each raw frame encodes a ClientMsg carrying an out-of-domain value on the wire.
@@ -830,59 +829,90 @@ fn out_of_domain_client_messages_breach_undecodable_on_server() {
             "{label}: expected Breach::Undecodable"
         );
     }
+}
 
-    // Off-map CameraTarget positions are clamped with clamp_to_map before recording to replay.
-    let mut co = make_lockstep(opts(314));
-    co.empty_after = Some(Duration::ZERO);
-    let mut h = MemoryHost::new_recorded(co).expect("cam host");
-    let (r, _, _) = join_bot(&mut h, "r", None, HeroId::SHADOW_FIEND, true);
-    let (d, _, _) = join_bot(&mut h, "d", None, HeroId::SHADOW_FIEND, true);
-    let _ = start_lockstep_match(&mut h, &[r, d]);
+/// Plays a lobby and a few ticks, and returns the recording and what each connection was told.
+/// With `reports`, both seats and both kinds of spectator keep telling the server their camera.
+fn match_with_camera_reports(reports: bool) -> (Vec<u8>, Vec<Vec<ServerMsg>>) {
+    use dotaoss_proto::{CameraTarget, Fixed};
 
-    let off_low = Vec2::from_ints(-5000, -9000);
-    let off_high = Vec2::from_ints(50_000, 60_000);
-    send_msg(
-        &mut h,
-        r,
-        &ClientMsg::Camera(CameraTarget {
-            position: off_low,
-            height: Fixed::from_int(128),
-            distance: Fixed::from_int(1200),
-        }),
-    );
-    step_lockstep(&mut h, &[r, d], 1);
-    send_msg(
-        &mut h,
-        r,
-        &ClientMsg::Camera(CameraTarget {
-            position: off_high,
-            height: Fixed::from_int(128),
-            distance: Fixed::from_int(1200),
-        }),
-    );
-    step_lockstep(&mut h, &[r, d], 2);
+    let mut options = make_lockstep(reserved_opts(314));
+    options.spectators = Spectators::Open;
+    options.empty_after = Some(Duration::ZERO);
+    let mut host = MemoryHost::new_recorded(options).expect("recorded host");
+    let radiant = connect_and_hello(&mut host, Role::Bot, "r", Some(KEYS[0]));
+    let dire = connect_and_hello(&mut host, Role::Bot, "d", Some(KEYS[1]));
+    let keyed = connect_and_hello(&mut host, Role::Spectator, "k", Some(KEYS[0]));
+    let open = connect_and_hello(&mut host, Role::Spectator, "o", None);
+    let peers = [radiant, dire, keyed, open];
+    let mut told = vec![Vec::new(); peers.len()];
+    let mut report_and_hear = |host: &mut MemoryHost, x: i32, y: i32| {
+        if reports {
+            let camera = ClientMsg::Camera(CameraTarget {
+                position: Vec2::from_ints(x, y),
+                height: Fixed::from_int(128),
+                distance: Fixed::from_int(1200),
+            });
+            for peer in peers {
+                assert!(
+                    send_msg(host, peer, &camera),
+                    "a camera report ends no connection"
+                );
+            }
+        }
+        for (peer, told) in peers.into_iter().zip(&mut told) {
+            told.extend(drain_replies(host, peer));
+        }
+    };
 
-    h.rst(r);
-    h.rst(d);
-    assert!(h.advance(Duration::ZERO).expect("end").is_some());
-    let buffers = h.take_replay().expect("replay buffers");
-    let cams: Vec<Vec2> = decode_replay_records(&buffers.replay)
+    report_and_hear(&mut host, 8000, 8000);
+    for seat in [radiant, dire] {
+        for action in [
+            DraftAction::PickHero(HeroId::SHADOW_FIEND),
+            DraftAction::SetReady(true),
+        ] {
+            send_msg(&mut host, seat, &ClientMsg::Draft(action));
+        }
+    }
+    assert!(host.advance(Duration::ZERO).expect("start").is_none());
+    assert!(host.advance(Duration::ZERO).expect("tick 1").is_none());
+    for (tick, (x, y)) in (1..).zip([(9000, 9000), (-5000, -9000), (50_000, 60_000)]) {
+        report_and_hear(&mut host, x, y);
+        for seat in [radiant, dire] {
+            let tick = dotaoss_proto::Tick::new(tick);
+            send_msg(&mut host, seat, &ClientMsg::Ack { tick });
+        }
+        assert!(host.advance(Duration::ZERO).expect("a tick").is_none());
+    }
+    report_and_hear(&mut host, 9500, 9500);
+
+    for peer in peers {
+        host.rst(peer);
+    }
+    assert!(host.advance(Duration::ZERO).expect("end").is_some());
+    (host.take_replay().expect("replay buffers").replay, told)
+}
+
+#[test]
+fn a_camera_report_is_neither_recorded_nor_told_to_anybody() {
+    let (quiet_replay, quiet_told) = match_with_camera_reports(false);
+    let (replay, told) = match_with_camera_reports(true);
+    let cameras: Vec<_> = decode_replay_records(&replay)
         .into_iter()
-        .filter_map(|rec| match rec {
-            ReplayRecord::Camera {
-                view: ReplayCamera::Target(cam),
-                ..
-            } => Some(cam.position),
-            _ => None,
-        })
+        .filter(|record| matches!(record, ReplayRecord::Camera { .. }))
         .collect();
-    assert_eq!(
-        cams,
-        vec![
-            dotaoss_core::clamp_to_map(off_low),
-            dotaoss_core::clamp_to_map(off_high),
-        ],
-        "server must clamp off-map CameraTarget positions before recording"
+    assert_eq!(cameras, [], "the server records no camera");
+    assert!(
+        replay == quiet_replay,
+        "camera reports leave no trace in the recording"
+    );
+    assert!(
+        told.iter().all(|told| last_snapshot(told).is_some()),
+        "every connection watched the match"
+    );
+    assert!(
+        told == quiet_told,
+        "camera reports change nothing any connection is told"
     );
 }
 
