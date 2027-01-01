@@ -747,3 +747,169 @@ fn a_publisher_hears_every_frame_and_answers_those_for_its_stream() {
     let answer = publisher.answer(at(20_000), &mut listener, &ASK(0));
     assert_eq!(kind(&answer.unwrap().unwrap()), ("pair", 0));
 }
+
+/// Publishers whose whole states take several calls to unpack.
+#[cfg(feature = "log-write")]
+mod large {
+    use super::*;
+
+    fn publisher(stream: u16, incarnation: u32) -> Publisher<WorldCodec> {
+        let config = PublisherConfig {
+            packed: true,
+            ..PublisherConfig::default()
+        };
+        let incarnation = std::num::NonZeroU32::new(incarnation).expect("not zero");
+        Publisher::new(WorldCodec, stream, incarnation, config)
+    }
+
+    /// `kind` makes blobs differ, which then do not fit a step.
+    fn large(tick: u32, kind: u8) -> Arc<World> {
+        let mut large = (*world(tick)).clone();
+        large.blob = (0..1_500_000u32)
+            .map(|nth| (nth / 1_000) as u8 ^ kind)
+            .collect();
+        Arc::new(large)
+    }
+
+    /// What comes of calls up to the one that says that nothing is left to unpack.
+    fn unpack(subscriber: &mut Subscriber<WorldCodec>, now: std::time::Duration) -> Came {
+        let mut actions = Vec::new();
+        for _ in 0..200 {
+            if !subscriber.poll(now, &mut actions).expect("a good frame") {
+                return actions.into();
+            }
+        }
+        panic!("it does not end");
+    }
+
+    #[test]
+    fn two_whole_states_in_a_row_are_both_shown_and_nothing_is_asked() {
+        let mut publisher = publisher(0, 1);
+        publisher.publish(5, world(5)).unwrap();
+        let mut subscriber = joined(&mut publisher, at(0));
+        let (mut ticks, mut asked) = (Vec::new(), Vec::new());
+        for tick in 6..40 {
+            let state = large(tick, tick.min(7) as u8);
+            let told = publisher.publish(tick, state).unwrap().plain.unwrap();
+            let now = at(u64::from(tick) * 33);
+            // Two pictures are drawn in each tick.
+            for came in [
+                receive(&mut subscriber, now, told.bytes()),
+                poll(&mut subscriber, now),
+                poll(&mut subscriber, now + at(16)),
+            ] {
+                ticks.extend(came.ticks());
+                asked.extend(came.sent);
+            }
+        }
+        assert_eq!(ticks, Vec::from_iter(6..40));
+        assert_eq!(asked, []);
+    }
+
+    #[test]
+    fn a_late_frame_of_another_stream_does_not_take_the_place_of_the_answer() {
+        let (mut old, mut new) = (publisher(0, 1), publisher(1, 1));
+        for publisher in [&mut old, &mut new] {
+            publisher.publish(3, large(3, 0)).unwrap();
+        }
+        let late = old.catch_up(0, 0).unwrap().unwrap();
+        let wanted = new.catch_up(0, 0).unwrap().unwrap();
+        for frames in [[&wanted, &late], [&late, &wanted]] {
+            let mut subscriber = subscriber();
+            subscriber.switch(1);
+            poll(&mut subscriber, at(0));
+            for frame in frames {
+                let came = receive(&mut subscriber, at(1), frame);
+                assert_eq!(came.ticks(), []);
+            }
+            assert_eq!(unpack(&mut subscriber, at(2)).ticks(), [3]);
+            assert_eq!(subscriber.have(), new.seq());
+        }
+    }
+
+    /// However many of them there are.
+    #[test]
+    fn what_is_unpacked_for_the_stream_that_is_left_is_given_up() {
+        let (mut old, mut new) = (publisher(0, 1), publisher(1, 1));
+        for publisher in [&mut old, &mut new] {
+            publisher.publish(3, large(3, 0)).unwrap();
+        }
+        let left = old.catch_up(0, 0).unwrap().unwrap();
+        let mut subscriber = subscriber();
+        for _ in 0..10 {
+            receive(&mut subscriber, at(0), &left);
+        }
+        subscriber.switch(1);
+        receive(
+            &mut subscriber,
+            at(1),
+            &new.catch_up(0, 0).unwrap().unwrap(),
+        );
+        assert_eq!(unpack(&mut subscriber, at(2)).ticks(), [3]);
+        assert_eq!(subscriber.have(), new.seq());
+    }
+
+    /// The frames of a publisher that was started anew come in any order.
+    #[test]
+    fn the_first_step_of_a_newer_publisher_does_not_take_the_place_of_its_answer() {
+        let mut first = running(10);
+        let mut subscriber = joined(&mut first, at(0));
+        let mut second = publisher(0, 2);
+        second.publish(11, large(11, 0)).unwrap();
+        let pair = second.catch_up(1, first.seq()).unwrap().unwrap();
+        let step = second.publish(12, large(12, 0)).unwrap().plain.unwrap();
+        assert_eq!(receive(&mut subscriber, at(33), &pair).ticks(), []);
+        receive(&mut subscriber, at(34), step.bytes());
+        assert_eq!(unpack(&mut subscriber, at(35)).ticks(), [11, 12]);
+    }
+
+    /// Faster than they can be unpacked. What is too much is as good as lost, and what is there already goes on.
+    #[test]
+    fn more_large_frames_than_can_wait_do_not_keep_the_first_ones_from_being_shown() {
+        let mut publisher = publisher(0, 1);
+        publisher.publish(0, world(0)).unwrap();
+        let mut subscriber = joined(&mut publisher, at(0));
+        for tick in 1..=20 {
+            let told = publisher.publish(tick, large(tick, tick as u8)).unwrap();
+            let came = receive(&mut subscriber, at(1), told.plain.unwrap().bytes());
+            assert_eq!((came.ticks(), came.sent), (vec![], vec![]));
+        }
+        assert_eq!(unpack(&mut subscriber, at(2)).ticks(), [1, 2, 3, 4]);
+        // The next word of the publisher shows what is missing.
+        let told = publisher.publish(21, large(21, 20)).unwrap().plain.unwrap();
+        let mut asked = receive(&mut subscriber, at(33), told.bytes()).sent;
+        asked.extend(poll(&mut subscriber, at(600)).sent);
+        assert_eq!(asked, [ASK(5)]);
+        let pair = answer(&mut publisher, &asked[0]).unwrap();
+        receive(&mut subscriber, at(601), &pair);
+        assert_eq!(unpack(&mut subscriber, at(602)).ticks(), [21]);
+    }
+
+    /// A line that brings several times what can be unpacked. What is asked for must not be what is lost.
+    #[test]
+    fn large_states_that_come_too_fast_are_left_out_but_time_goes_on() {
+        let mut publisher = publisher(0, 1);
+        publisher.publish(0, world(0)).unwrap();
+        let mut subscriber = joined(&mut publisher, at(0));
+        let mut shown = vec![0];
+        for tick in 1..=200 {
+            let told = publisher.publish(tick, large(tick, tick as u8)).unwrap();
+            let now = at(u64::from(tick) * 33);
+            let first = receive(&mut subscriber, now, told.plain.unwrap().bytes());
+            for came in [
+                first,
+                poll(&mut subscriber, now),
+                poll(&mut subscriber, now + at(16)),
+            ] {
+                shown.extend(came.ticks());
+                for question in came.sent {
+                    let answer = answer(&mut publisher, &question).expect("something is missing");
+                    shown.extend(receive(&mut subscriber, now, &answer).ticks());
+                }
+            }
+        }
+        let longest = shown.windows(2).map(|pair| pair[1] - pair[0]).max();
+        assert!(longest < Some(90), "no state for three seconds: {shown:?}");
+        assert!(shown.last() > Some(&110), "{shown:?}");
+    }
+}

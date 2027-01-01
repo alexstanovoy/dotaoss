@@ -1,5 +1,7 @@
 //! The receiving side of a live stream. It shows states in order, mends gaps, and never goes back in time.
 
+#[cfg(feature = "log")]
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,6 +13,8 @@ use crate::frame::{
     Change, Frame, FrameLimits, Lead, MAX_BUNDLE_DELTAS, Origin, Snapshot, SnapshotPair, TickSync,
 };
 use crate::pending::Pending;
+#[cfg(feature = "log")]
+use crate::{frame::Tag, unpack::Unpacking};
 
 /// How far ahead of the last state a step may be to be kept.
 const MAX_AHEAD: u64 = 4_096;
@@ -20,6 +24,9 @@ const MAX_PENDING_BYTES: usize = 8 * 1024 * 1024;
 const GRACE: u32 = 3;
 /// How long an answer may take.
 pub(crate) const RETRY: Duration = Duration::from_millis(500);
+/// How many frames may be unpacked at a time, each of which takes more than one call.
+#[cfg(feature = "log")]
+const MAX_UNPACKING: usize = 4;
 /// How often losses are told. A publisher lets a peer go that is silent for three times as long. It is told in time and not in
 /// ticks, which stand still in a pause.
 const HINT_EVERY: Duration = Duration::from_secs(10);
@@ -79,8 +86,10 @@ pub struct Subscriber<C: Codec> {
     /// Steps that were lost since the last hint, and when that was.
     lost: u32,
     hinted: Option<Duration>,
+    /// Large frames in the order in which they came. The first one goes on with each call. None takes the place of another, for who
+    /// sent it and what it holds is known in the end alone.
     #[cfg(feature = "log")]
-    unpacking: Option<(Lead, crate::unpack::Unpacking)>,
+    unpacking: VecDeque<(Lead, Unpacking)>,
 }
 
 impl<C: Codec> Subscriber<C> {
@@ -100,7 +109,7 @@ impl<C: Codec> Subscriber<C> {
             lost: 0,
             hinted: None,
             #[cfg(feature = "log")]
-            unpacking: None,
+            unpacking: VecDeque::new(),
         }
     }
 
@@ -121,6 +130,8 @@ impl<C: Codec> Subscriber<C> {
         self.stream = stream;
         self.differs = false;
         self.renew(0);
+        #[cfg(feature = "log")]
+        self.unpacking.clear();
     }
 
     /// Takes in one frame. An error says that it was refused, and everything is as it was before; only
@@ -141,8 +152,20 @@ impl<C: Codec> Subscriber<C> {
         #[cfg(feature = "log")]
         {
             let limit = lead.max_body_bytes(&self.limits);
-            let unpacking = crate::unpack::Unpacking::new(body.to_vec(), limit);
-            self.unpack(now, lead, unpacking, out).map(|_| ())
+            let mut unpacking = Unpacking::new(body.to_vec(), limit);
+            if unpacking.proceed()? {
+                return self.on_body(now, lead, &unpacking.unpacked, out);
+            }
+            if self.unpacking.len() < MAX_UNPACKING {
+                self.unpacking.push_back((lead, unpacking));
+            } else if let Some(last) = self.unpacking.back_mut()
+                && lead.tag == Tag::SnapshotPair
+                && last.0.tag != Tag::SnapshotPair
+            {
+                // One too many is as good as lost, and asked for like what is. So the answer must not be that one.
+                *last = (lead, unpacking);
+            }
+            Ok(())
         }
         #[cfg(not(feature = "log"))]
         {
@@ -176,16 +199,28 @@ impl<C: Codec> Subscriber<C> {
         Ok(more)
     }
 
+    /// Unpacks a part of the first large frame and takes the frame in once it is whole. Whether there is more to unpack.
     #[cfg(feature = "log")]
     fn go_on(
         &mut self,
         now: Duration,
         out: &mut Vec<Action<C::State>>,
     ) -> Result<bool, StreamError> {
-        match self.unpacking.take() {
-            Some((lead, unpacking)) => self.unpack(now, lead, unpacking, out),
-            None => Ok(false),
+        let Some((lead, mut unpacking)) = self.unpacking.pop_front() else {
+            return Ok(false);
+        };
+        if unpacking.proceed()? {
+            self.on_body(now, lead, &unpacking.unpacked, out)?;
+        } else {
+            self.unpacking.push_front((lead, unpacking));
         }
+        Ok(self.is_unpacking())
+    }
+
+    /// Whether what is missing may have come already.
+    #[cfg(feature = "log")]
+    fn is_unpacking(&self) -> bool {
+        !self.unpacking.is_empty()
     }
 
     #[cfg(not(feature = "log"))]
@@ -202,22 +237,13 @@ impl<C: Codec> Subscriber<C> {
         Ok(false)
     }
 
-    /// Unpacks a part of a frame and takes the frame in once it is whole. Only whole states take more than one call, and of those
-    /// the newest counts.
-    #[cfg(feature = "log")]
-    fn unpack(
-        &mut self,
-        now: Duration,
-        lead: Lead,
-        mut unpacking: crate::unpack::Unpacking,
-        out: &mut Vec<Action<C::State>>,
-    ) -> Result<bool, StreamError> {
-        if !unpacking.proceed()? {
-            self.unpacking = Some((lead, unpacking));
-            return Ok(true);
-        }
-        self.on_body(now, lead, &unpacking.unpacked, out)?;
-        Ok(false)
+    #[cfg(not(feature = "log"))]
+    #[expect(
+        clippy::unused_self,
+        reason = "unpacking, which the feature `log` adds, needs it"
+    )]
+    const fn is_unpacking(&self) -> bool {
+        false
     }
 
     fn on_body(
@@ -279,10 +305,6 @@ impl<C: Codec> Subscriber<C> {
         self.distrust = false;
         self.behind = None;
         self.asked = None;
-        #[cfg(feature = "log")]
-        {
-            self.unpacking = None;
-        }
     }
 
     fn on_changes(
@@ -296,7 +318,7 @@ impl<C: Codec> Subscriber<C> {
         for change in changes.iter().filter(|change| change.seq > have) {
             if have > 0 && change.seq.saturating_sub(have) > MAX_AHEAD {
                 // It was away for minutes: what comes now will not meet what it has.
-                self.behind = Some((now, GRACE));
+                self.fall_behind(now);
                 continue;
             }
             let step = Waiting {
@@ -417,8 +439,11 @@ impl<C: Codec> Subscriber<C> {
         };
         if sync.seq > have {
             // It is told some time after the step it speaks of, which therefore is not just late.
-            self.behind = Some((now, GRACE));
-            return self.ask(now, out);
+            self.fall_behind(now);
+            if !self.is_unpacking() {
+                self.ask(now, out);
+            }
+            return;
         }
         if sync.seq < have || sync.tick < chain.tick {
             return;
@@ -454,9 +479,16 @@ impl<C: Codec> Subscriber<C> {
         }
         let (_, late) = self.behind.get_or_insert((now, 0));
         *late = late.saturating_add(1);
-        if *late > GRACE {
+        // While something is unpacked it is asked for only when that takes too long, which `poll` sees.
+        if *late > GRACE && !self.is_unpacking() {
             self.ask(now, out);
         }
+    }
+
+    /// Something is missing for sure, and was so before if it was missing already.
+    fn fall_behind(&mut self, now: Duration) {
+        let since = self.behind.map_or(now, |(since, _)| since);
+        self.behind = Some((since, GRACE));
     }
 
     fn doubt(&mut self, now: Duration, out: &mut Vec<Action<C::State>>) {
