@@ -2237,6 +2237,8 @@ impl World {
         self.tick += 1;
         self.building_tick_view = true;
         self.item_use_meta_scratch.clear();
+        // Item uses carried out with this tick's orders were told before the tick and keep that audience.
+        let tick_events_from = events.len();
         self.tick_ability_grants();
         self.take_up_queues(events);
         // Who acts first within a tick wins every race decided in it: a
@@ -2266,7 +2268,7 @@ impl World {
         // before anything shows it: the view reads the stat table as the tick leaves it, and the
         // next tick's own settlement would show a speed, a regeneration or a resistance a tick late.
         self.timed(Phase::Stats, World::refresh_stats);
-        self.finalize_item_used_events(events);
+        self.finalize_item_used_events(&mut events[tick_events_from..]);
         self.note_ability_bars();
         #[cfg(any(test, feature = "testing"))]
         if self.run_test_invariants() {

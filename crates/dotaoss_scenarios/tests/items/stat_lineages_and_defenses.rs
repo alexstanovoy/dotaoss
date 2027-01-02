@@ -5,10 +5,11 @@ use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::ServerKits as _;
 use std::time::Duration;
 
+use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_core::NeutralKind;
 use dotaoss_proto::{
-    AbilityId, DamageKind, EffectId, Fixed, HeroId, ItemId, ItemSlot, Order, RulePreset,
-    StatusFlags, Team, UnitKind, Vec2,
+    AbilityId, ActionPhase, DamageKind, EffectId, EventKind, Fixed, HeroId, ItemId, ItemSlot,
+    Order, RulePreset, RuneKind, StatusFlags, Target, Team, UnitKind, Vec2,
 };
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Seat, TestServer, arena_east, item, offset,
@@ -655,10 +656,261 @@ fn invisible_fogged_item_use_withholds_event_and_matches_replay_for_enemy() {
         !s.events_for(dire)
             .since(mk)
             .all()
-            .any(|ev| matches!(ev.kind, dotaoss_proto::EventKind::ItemUsed { .. })),
+            .any(|ev| matches!(ev.kind, EventKind::ItemUsed { .. })),
         "fogged invisibility-breaking item use must not leak ItemUsed to opposing team"
     );
     s.assert_replay_parity_since(Team::Dire, mk);
+}
+
+#[test]
+fn fogged_channel_item_use_same_tick_as_visible_ally_matches_replay() {
+    let force_staff = item("item_force_staff");
+    let mekansm = item("item_mekansm");
+    let fog = Vec2::from_ints(2_000, 2_000);
+    let (mut s, [pugna, sven, cm, axe]) = TestServer::arena([
+        Seat::rad(HeroId::PUGNA)
+            .at(fog)
+            .level(25)
+            .max_abilities()
+            .items([force_staff])
+            .no_auto_attack()
+            .held(),
+        Seat::rad(HeroId::SVEN)
+            .at(offset(ARENA_EAST, -300, 0))
+            .level(25)
+            .items([mekansm])
+            .no_auto_attack()
+            .held(),
+        Seat::rad(HeroId::CRYSTAL_MAIDEN)
+            .at(offset(fog, 200, 0))
+            .level(25)
+            .no_auto_attack()
+            .held(),
+        Seat::dire(HeroId::AXE)
+            .at(ARENA_EAST)
+            .level(25)
+            .no_auto_attack()
+            .held(),
+    ])
+    .seed(5)
+    .with_fog()
+    .with_replay_parity()
+    .build();
+    s.start_game();
+    s.advance(200.ms());
+    s.hero(pugna).refresh();
+    s.advance(66.ms());
+
+    let cm_id = s.view(cm).id;
+    s.hero(pugna)
+        .cast_on(AbilityId::LIFE_DRAIN, cm)
+        .until_cast();
+    s.advance(200.ms());
+    assert_eq!(
+        s.view(pugna).action.map(|a| a.phase),
+        Some(ActionPhase::Channel),
+        "Pugna must be channeling Life Drain before issuing Force Staff"
+    );
+    assert!(!s.can_see(axe, pugna), "Pugna must be fogged to Dire");
+    assert!(!s.can_see(axe, cm), "ally target must be fogged to Dire");
+    assert!(s.can_see(axe, sven), "allied Sven must be visible to Dire");
+
+    let force_slot = s.view(pugna).slot_of(force_staff).expect("force staff");
+    let mek_slot = s.view(sven).slot_of(mekansm).expect("mekansm");
+    let sven_as_seen_by_axe = s.entity_of(axe, sven).expect("Axe sees Sven");
+    let mk = s.checkpoint();
+    let rejections = s.step_seat_orders_raw(&[
+        (
+            pugna,
+            IssuedOrder::hero(Order::Use {
+                slot: force_slot,
+                target: Target::Unit(cm_id),
+            }),
+        ),
+        (
+            sven,
+            IssuedOrder::hero(Order::Use {
+                slot: mek_slot,
+                target: Target::None,
+            }),
+        ),
+    ]);
+    assert!(
+        rejections.iter().all(Vec::is_empty),
+        "both same-tick item orders must be accepted: {rejections:?}"
+    );
+    s.advance(300.ms());
+
+    let rad_items: Vec<ItemId> = s
+        .events_for(cm)
+        .since(mk)
+        .all()
+        .filter_map(|ev| match ev.kind {
+            EventKind::ItemUsed { item, .. } => Some(item),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        rad_items.contains(&force_staff) && rad_items.contains(&mekansm),
+        "both Force Staff and Mekansm must execute on Radiant: {rad_items:?}"
+    );
+
+    let dire_uses: Vec<(Option<dotaoss_proto::EntityId>, ItemId)> = s
+        .events_for(axe)
+        .since(mk)
+        .all()
+        .filter_map(|ev| match ev.kind {
+            EventKind::ItemUsed { caster, item, .. } => Some((caster, item)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        dire_uses,
+        vec![(Some(sven_as_seen_by_axe), mekansm)],
+        "Dire must only be told visible Sven's Mekansm, never fogged Pugna's Force Staff"
+    );
+    s.assert_all_replay_parity_since(mk);
+}
+
+#[test]
+fn riftshadow_prism_from_invisibility_hides_real_hero_and_matches_replay() {
+    let prism = item("item_riftshadow_prism");
+    for use_rune in [false, true] {
+        let mut rad_seat = Seat::rad(HeroId::SVEN)
+            .at(offset(ARENA_EAST, -450, 0))
+            .level(25)
+            .neutral(4, "item_riftshadow_prism", None)
+            .no_auto_attack()
+            .held();
+        if !use_rune {
+            rad_seat = rad_seat.item(ItemId::SHADOW_BLADE);
+        }
+        let (mut s, [rad, foe]) = TestServer::arena([
+            rad_seat,
+            Seat::dire(HeroId::AXE)
+                .at(ARENA_EAST)
+                .level(25)
+                .no_auto_attack()
+                .held(),
+        ])
+        .seed(9)
+        .with_fog()
+        .with_replay_parity()
+        .build();
+        s.start_game();
+        s.advance(200.ms());
+        if use_rune {
+            s.grant_rune(rad, RuneKind::Invisibility);
+            s.wait_for_status(rad, StatusFlags::INVISIBLE, 4.s());
+        } else {
+            s.hero(rad).use_item(ItemId::SHADOW_BLADE).until_cast();
+            s.wait_for_status(rad, StatusFlags::INVISIBLE, 1.s());
+        }
+        assert!(
+            !s.can_see(foe, rad),
+            "hero must be invisible before using Riftshadow Prism (use_rune={use_rune})"
+        );
+
+        let mk = s.checkpoint();
+        s.hero(rad).use_neutral().until_cast();
+        s.advance(300.ms());
+
+        let rad_saw_prism = s
+            .events_for(rad)
+            .since(mk)
+            .all()
+            .any(|ev| matches!(ev.kind, EventKind::ItemUsed { item, .. } if item == prism));
+        assert!(
+            rad_saw_prism,
+            "caster's side must receive Riftshadow Prism ItemUsed (use_rune={use_rune})"
+        );
+        let seen_sven_bodies = s
+            .view_of(foe)
+            .as_view()
+            .units
+            .iter()
+            .filter(|u| u.team == Team::Radiant && u.hero == Some(HeroId::SVEN))
+            .count();
+        assert_eq!(
+            seen_sven_bodies, 2,
+            "enemy must see real hero beside its Riftshadow Prism image (use_rune={use_rune})"
+        );
+
+        let dire_uses: Vec<EventKind> = s
+            .events_for(foe)
+            .since(mk)
+            .all()
+            .filter(|ev| matches!(ev.kind, EventKind::ItemUsed { .. }))
+            .map(|ev| ev.kind.clone())
+            .collect();
+        assert!(
+            dire_uses.is_empty(),
+            "Riftshadow Prism from invisibility must not emit ItemUsed naming the real hero (use_rune={use_rune}): {dire_uses:?}"
+        );
+        s.assert_all_replay_parity_since(mk);
+    }
+}
+
+#[test]
+fn item_used_among_visible_manta_illusions_hides_real_hero_and_matches_replay() {
+    let mekansm = item("item_mekansm");
+    let (mut s, [rad, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .at(offset(ARENA_EAST, -450, 0))
+            .level(25)
+            .items([ItemId::MANTA, mekansm])
+            .no_auto_attack()
+            .held(),
+        Seat::dire(HeroId::AXE)
+            .at(ARENA_EAST)
+            .level(25)
+            .no_auto_attack()
+            .held(),
+    ])
+    .seed(9)
+    .with_fog()
+    .with_replay_parity()
+    .build();
+    s.start_game();
+    s.advance(200.ms());
+    s.hero(rad).use_item(ItemId::MANTA).until_cast();
+    s.advance(600.ms());
+
+    let seen_sven_bodies = s
+        .view_of(foe)
+        .as_view()
+        .units
+        .iter()
+        .filter(|u| u.team == Team::Radiant && u.hero == Some(HeroId::SVEN))
+        .count();
+    assert_eq!(
+        seen_sven_bodies, 3,
+        "enemy must see real hero among its two Manta illusions before item use"
+    );
+
+    let mk = s.checkpoint();
+    s.hero(rad).use_item("item_mekansm").until_cast();
+    s.advance(200.ms());
+
+    let rad_saw_mek = s
+        .events_for(rad)
+        .since(mk)
+        .all()
+        .any(|ev| matches!(ev.kind, EventKind::ItemUsed { item, .. } if item == mekansm));
+    assert!(rad_saw_mek, "Radiant must receive Mekansm ItemUsed");
+
+    let dire_uses: Vec<EventKind> = s
+        .events_for(foe)
+        .since(mk)
+        .all()
+        .filter(|ev| matches!(ev.kind, EventKind::ItemUsed { .. }))
+        .map(|ev| ev.kind.clone())
+        .collect();
+    assert!(
+        dire_uses.is_empty(),
+        "item used among seen Manta illusions must not emit ItemUsed naming the real hero: {dire_uses:?}"
+    );
+    s.assert_all_replay_parity_since(mk);
 }
 
 #[test]

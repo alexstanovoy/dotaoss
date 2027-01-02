@@ -165,6 +165,34 @@ fn mask_disguised_events(events: &mut Vec<EventKind>, handles: &Handles, team: T
             let show_target = target.is_some_and(|id| !handles.is_exposed_disguise_body(team, id));
             dotaoss_core::visibility::redact_item_proc(carrier, target, show_carrier, show_target)
         }
+        EventKind::ItemUsed {
+            caster,
+            item,
+            at,
+            target,
+        } => {
+            if target.is_some_and(|id| handles.is_exposed_disguise_body(team, id)) {
+                *target = None;
+                if !caster.is_some_and(|id| handles.is_own_unit(team, id)) {
+                    *at = None;
+                }
+            }
+            let Some(body) = caster.filter(|&id| handles.is_exposed_disguise_body(team, id)) else {
+                return true;
+            };
+            *caster = None;
+            let seen_before =
+                handles.was_visible(team, body) && !handles.was_exposed_disguise_body(team, body);
+            dotaoss_core::visibility::item_used_visibility(
+                *item,
+                false,
+                seen_before,
+                false,
+                true,
+                None,
+            )
+            .deliver
+        }
         EventKind::TreeFelled { by, .. } => {
             if by.is_some_and(|id| handles.is_exposed_disguise_body(team, id)) {
                 *by = None;
