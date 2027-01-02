@@ -336,7 +336,6 @@ fn lua_team_bot_trait_continues_past_skipped_tick_and_rejects_repeated_tick() {
     );
 }
 
-#[cfg(feature = "native")]
 #[test]
 fn lua_scripts_read_hero_animation_activity() {
     let reads = workshop_pack(

@@ -25,10 +25,9 @@ members = [
     "crates/kits/*",
     "crates/dotaoss_world",
 ]
-# dotaoss_dem_convert, dotaoss_gym and dotaoss_lua are helpers and hosts for client and bot writers and stay out of a plain cargo build and
+# dotaoss_arena, dotaoss_dem_convert, dotaoss_gym and dotaoss_lua are helpers and hosts for client and bot writers and stay out of a plain cargo build and
 # test: they are built by `-p` and `--workspace`.
 default-members = [
-    "crates/dotaoss_arena",
     "crates/dotaoss_bot",
     "crates/dotaoss_bot_sdk",
     "crates/dotaoss_bridge",

@@ -265,10 +265,8 @@ fn play_arena_teams(
                 break;
             }
 
-            totals[0].issued += count_deliverable(game, &rad_cmds)?;
-            totals[1].issued += count_deliverable(game, &dir_cmds)?;
-            game.give(&rad_cmds)?;
-            game.give(&dir_cmds)?;
+            totals[0].issued += game.give(&rad_cmds)? as u64;
+            totals[1].issued += game.give(&dir_cmds)? as u64;
             if game.is_paused() {
                 let _ = game.advance(1)?;
                 break;
@@ -302,18 +300,6 @@ fn play_arena_teams(
         }
         Ok(totals)
     })
-}
-
-fn count_deliverable(game: &Match<Privileged>, commands: &Commands) -> Result<u64> {
-    use dotaoss_bot_sdk::orders::{Delivery, delivery};
-    let mut count = 0u64;
-    for (slot, order) in commands.iter() {
-        let session = game.session(slot)?;
-        if delivery(session, order.clone()) == Delivery::Send {
-            count += 1;
-        }
-    }
-    Ok(count)
 }
 
 const MAX_AOT_DEOPTS: usize = 64;

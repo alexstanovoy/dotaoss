@@ -84,6 +84,7 @@ class Routing(unittest.TestCase):
             "bot",
             "bot_sdk",
             "gym",
+            "arena",
             "scenario_contracts",
         }
         self.assertEqual(groups_of(f"{SIM}/game/world.rs"), expected)
@@ -130,13 +131,13 @@ class Routing(unittest.TestCase):
                     self.assertEqual(test_groups.plan(ROUTER, [path], direct=reach), (set(), set(), True))
 
     def test_a_change_the_fuzz_targets_do_not_build_on_leaves_them_alone(self):
-        for path in ("DEVELOPMENT.md", "crates/dotaoss_gym/src/lib.rs"):
+        for path in ("DEVELOPMENT.md", "crates/dotaoss_gym/src/lib.rs", "crates/dotaoss_arena/src/main.rs"):
             self.assertFalse(test_groups.plan(ROUTER, [path])[2], path)
 
     def test_a_server_change_lints_the_server_and_the_crates_that_run_real_matches(self):
         self.assertEqual(
             test_groups.plan(ROUTER, [f"{SERVER}/net/conn.rs"])[1],
-            {"dotaoss_server", "dotaoss_bot", "dotaoss_lua", "dotaoss_gym", "dotaoss_testkit", "dotaoss_scenarios"},
+            {"dotaoss_server", "dotaoss_bot", "dotaoss_lua", "dotaoss_gym", "dotaoss_arena", "dotaoss_testkit", "dotaoss_scenarios"},
         )
 
     def test_the_test_certificate_runs_every_group_that_reads_it(self):
@@ -310,7 +311,7 @@ class PlanCommand(unittest.TestCase):
     def test_consumers_is_the_default_and_adds_all_that_builds_on_the_change(self):
         lines = self.lines("--consumers")
         self.assertEqual(lines, self.lines())
-        self.assertEqual(lines[:-1], ["reach consumers", "groups lua gym import_items game_determinism", "crates dotaoss_gym dotaoss_lua", "fuzz 1"])
+        self.assertEqual(lines[:-1], ["reach consumers", "groups lua arena import_items game_determinism", "crates dotaoss_arena dotaoss_lua", "fuzz 1"])
         self.assertRegex(lines[-1], r"^scope consumers-[0-9a-f]{16}$")
 
     def test_a_file_that_forces_everything_is_named(self):

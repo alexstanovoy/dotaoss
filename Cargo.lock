@@ -746,7 +746,6 @@ dependencies = [
  "dotaoss_client_sdk",
  "dotaoss_core",
  "dotaoss_dev_features",
- "dotaoss_gym",
  "dotaoss_proto",
  "dotaoss_server",
  "dotaoss_testkit",

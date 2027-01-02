@@ -57,7 +57,7 @@ DEV = {
     "bot": {"bot_sdk", "client_sdk", "replay", "server", "world"},
     "dem_convert": {"client_sdk", "replay"},
     "gym": {"bot", "client_sdk"},
-    "lua": {"client_sdk", "gym", "server", "testkit", "world"},
+    "lua": {"client_sdk", "server", "testkit", "world"},
     "scenarios": {"bot_sdk", "client_sdk", "replay"},
     "server": {"bot_sdk", "client_sdk", "replay", "wire"},
     "testkit": {"world"},

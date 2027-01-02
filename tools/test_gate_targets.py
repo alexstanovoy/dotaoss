@@ -13,6 +13,7 @@ import unittest
 from unittest import mock
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gate_manifests  # noqa: E402
 import gate_rules  # noqa: E402
 import gate_targets  # noqa: E402
@@ -146,14 +147,14 @@ class Rust(unittest.TestCase):
         self.assertEqual(choice.tests, {})
         self.assertRegex(choice.later[path], r"^\d+ test targets of dotaoss_lua build on it$")
 
-    def test_an_example_that_is_tested_calls_for_its_tests(self):
-        examples = "crates/dotaoss_gym/examples"
-        own = tests(choose(f"{examples}/arena/tests.rs"))
-        self.assertEqual(set(own), {"dotaoss_gym example:dotaoss_arena"})
-        self.assertTrue(own["dotaoss_gym example:dotaoss_arena"])
-        self.assertEqual(tests(choose(f"{examples}/arena/mod.rs")), own, "the tests below it")
-        self.assertEqual(set(tests(choose(f"{examples}/dotaoss_arena.rs"))), set(own))
-        self.assertEqual(choose(f"{examples}/random_duel.rs").tests, {}, "nothing tests that one")
+    def test_a_binary_that_is_tested_calls_for_its_tests(self):
+        source = "crates/dotaoss_arena/src"
+        own = tests(choose(f"{source}/arena/tests.rs"))
+        self.assertEqual(set(own), {"dotaoss_arena bin:dotaoss_arena"})
+        self.assertTrue(own["dotaoss_arena bin:dotaoss_arena"])
+        self.assertEqual(tests(choose(f"{source}/arena/mod.rs")), own, "the tests below it")
+        self.assertEqual(set(tests(choose(f"{source}/main.rs"))), set(own))
+        self.assertEqual(choose("crates/dotaoss_gym/examples/random_duel.rs").tests, {}, "nothing tests that one")
 
     def test_a_test_that_only_a_build_with_more_features_has_runs_in_that_build(self):
         for crate, path, module in (("dotaoss_world", "crates/dotaoss_world/src/game/tests/moved_inline/profile.rs", "game::tests::moved_inline::profile"),
