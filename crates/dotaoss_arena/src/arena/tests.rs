@@ -130,7 +130,7 @@ fn solo_mid_lobby_refuses_a_duplicate_and_a_change_after_ready() {
     assert!(!lobby.pick_and_ready(SlotId::of::<0>(), HeroId::LINA));
     assert!(!lobby.pick_and_ready(SlotId::of::<1>(), HeroId::AXE));
     assert!(lobby.pick_and_ready(SlotId::of::<1>(), HeroId::LINA));
-    let (_, info) = dotaoss_gym::Seated::<dotaoss_gym::Player>::from_lobby(lobby, 1, 2).unwrap();
+    let (_, info) = dotaoss_gym::Match::<dotaoss_gym::Player>::from_lobby(lobby, 1, 2).unwrap();
     assert_eq!(
         info.picks
             .iter()

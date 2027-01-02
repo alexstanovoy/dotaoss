@@ -21,36 +21,14 @@
 //! shared worker, so a step that blocks (on I/O, a lock held elsewhere, another driver) stalls
 //! that worker for everyone. A panic in caller code is caught on the worker and reported as
 //! [`GymError::Panicked`] for that position, after its payload is dropped; the episode is lost
-//! and its driver is spent, while the workers and other drivers carry on.
-//!
-//! **Destructors that panic.** A payload's destructor is caller code too. When it panics, the
-//! payload of that panic is dropped as well. When that one's destructor panics again, the caller's
-//! destructors have proven unsafe to run: the pool keeps that payload (leaks it) and turns
-//! *terminal*. A terminal pool runs nothing more and drops nothing more of the caller's: every
-//! job still queued, or enqueued later by a submitter that was blocked on a full queue, is
-//! answered with [`GymError::Undisposed`] and leaked whole (its episode, action and plan are
-//! never dropped). A submission after that is refused with the same error on the submitting
-//! thread, which still owns (and drops) what it tried to submit. What a pool leaks
-//! is therefore at most one payload for each worker that was running a job when the pool turned
-//! terminal (at most `threads`), plus the jobs that were queued or blocked in submission then
-//! (at most the queue's capacity plus the submitters waiting on it, each one accepted job of a
-//! live driver), each leaked whole and none executed. Every accepted job is answered exactly
-//! once and no driver hangs. Leaked jobs may hold handles to the pool itself, so a terminal pool
-//! does not wait for every handle to go: once nothing is queued and no submission that saw it
-//! healthy is still sending, its workers leave, and the scope they run in can end.
-//!
-//! Not guaranteed: anything about payload sizes (they are the caller's); anything about the
-//! caller's destructors that run on the caller's own threads (a refused submission, the episodes
-//! and actions a spent driver still holds when it is dropped), whose panics are the caller's; and
-//! a panic raised while another panic unwinds (a destructor that panics during unwinding), which
-//! Rust turns into an abort of the process.
+//! and its driver is spent, while the workers and other drivers carry on. If a caught panic's
+//! destructor itself panics, the secondary payload is dropped inside a second catch and leaked if
+//! that panics too, so the worker keeps serving healthy jobs.
 
 use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use crate::{GameId, GymError};
 
@@ -132,8 +110,6 @@ pub(crate) enum Failure<Error> {
     Error(Error),
     /// The caller's code panicked; the driver turns this into its error, on its own thread.
     Panicked,
-    /// The pool turned terminal before this job ran; it never ran.
-    Undisposed,
 }
 
 /// One job's result: the episode (its next game's, when a game ended and a plan was given) and
@@ -148,32 +124,15 @@ struct Envelope<'scope, E: Episode> {
     reply: SyncSender<Reply<E>>,
 }
 
-/// A handle to shared simulation workers; they leave once every handle is dropped, or once the
-/// pool turned terminal and what was submitted to it is answered.
+/// A handle to shared simulation workers; they leave once every handle is dropped.
 pub struct Workers<'scope, E: Episode> {
     jobs: SyncSender<Envelope<'scope, E>>,
-    state: Arc<State>,
 }
-
-/// What the handles and the workers of one pool share.
-#[derive(Default)]
-struct State {
-    /// Set once the workers kept a panic payload they could not drop: see the module docs.
-    terminal: AtomicBool,
-    /// Submissions between their check of `terminal` and the end of their send.
-    sending: AtomicUsize,
-}
-
-/// How long an idle worker waits for a job before it looks whether the pool turned terminal.
-/// Leaked jobs may hold handles that keep the queue open, so a terminal pool cannot wait for
-/// every handle to go.
-const POLL: Duration = Duration::from_millis(20);
 
 impl<E: Episode> Clone for Workers<'_, E> {
     fn clone(&self) -> Self {
         Self {
             jobs: self.jobs.clone(),
-            state: Arc::clone(&self.state),
         }
     }
 }
@@ -193,10 +152,8 @@ impl<'scope, E: Episode + 'scope> Workers<'scope, E> {
         }
         let (jobs, receiver) = sync_channel::<Envelope<'scope, E>>(config.queue);
         let receiver = Arc::new(Mutex::new(receiver));
-        let state = Arc::new(State::default());
         for index in 0..config.threads {
             let receiver = Arc::clone(&receiver);
-            let state = Arc::clone(&state);
             let cpus = config.cpus.clone();
             std::thread::Builder::new()
                 .name(format!("{}-{index}", config.name))
@@ -207,11 +164,11 @@ impl<'scope, E: Episode + 'scope> Workers<'scope, E> {
                     {
                         tracing::warn!(worker = index, %error, "failed to pin worker thread");
                     }
-                    work(&receiver, shared, &state);
+                    work(&receiver, shared);
                 })
                 .map_err(|_| GymError::Config("a worker thread could not be spawned"))?;
         }
-        Ok(Self { jobs, state })
+        Ok(Self { jobs })
     }
 
     pub(crate) fn submit(
@@ -220,49 +177,31 @@ impl<'scope, E: Episode + 'scope> Workers<'scope, E> {
         job: Job<'scope, E>,
         reply: &SyncSender<Reply<E>>,
     ) -> Result<(), GymError> {
-        // Counted before the check: a terminal pool's workers stay until no submission that
-        // passed the check is still sending, so every job sent is answered.
-        self.state.sending.fetch_add(1, Ordering::SeqCst);
-        let sent = if self.state.terminal.load(Ordering::SeqCst) {
-            // Refused on the submitting thread, which keeps (and drops) what it submitted.
-            Err(GymError::Undisposed)
-        } else {
-            let envelope = Envelope {
-                position,
-                job,
-                reply: reply.clone(),
-            };
-            // Waits while the queue is full: the backpressure every driver shares.
-            self.jobs.send(envelope).map_err(|_| GymError::Stopped)
+        let envelope = Envelope {
+            position,
+            job,
+            reply: reply.clone(),
         };
-        self.state.sending.fetch_sub(1, Ordering::SeqCst);
-        sent
+        // Waits while the queue is full: the backpressure every driver shares.
+        self.jobs.send(envelope).map_err(|_| GymError::Stopped)
     }
 }
 
-fn work<E: Episode>(
-    receiver: &Mutex<Receiver<Envelope<'_, E>>>,
-    shared: &E::Shared,
-    state: &State,
-) {
+fn work<E: Episode>(receiver: &Mutex<Receiver<Envelope<'_, E>>>, shared: &E::Shared) {
     loop {
         let envelope = match receiver.lock() {
-            Ok(receiver) => receiver.recv_timeout(POLL),
+            Ok(receiver) => receiver.recv(),
             Err(_) => return,
         };
         match envelope {
-            Ok(envelope) => serve(envelope, shared, &state.terminal),
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return,
-        }
-        if state.terminal.load(Ordering::SeqCst) {
-            return close(receiver, state);
+            Ok(envelope) => serve(envelope, shared),
+            Err(_) => return,
         }
     }
 }
 
-/// Runs one job, or answers it unrun once the pool is terminal.
-fn serve<E: Episode>(envelope: Envelope<'_, E>, shared: &E::Shared, terminal: &AtomicBool) {
+/// Runs one job without letting caller panics escape the worker thread.
+fn serve<E: Episode>(envelope: Envelope<'_, E>, shared: &E::Shared) {
     let Envelope {
         position,
         job,
@@ -272,65 +211,18 @@ fn serve<E: Episode>(envelope: Envelope<'_, E>, shared: &E::Shared, terminal: &A
         position,
         reply: Some(reply),
     };
-    if terminal.load(Ordering::SeqCst) {
-        // The caller's destructors proved unsafe to run: answered, never run, never dropped.
-        answer.send(Err(Failure::Undisposed));
-        std::mem::forget(job);
-        return;
-    }
-    // Nothing the caller's code raises escapes the worker: not a panic of the job, not a panic
-    // of dropping what a job left, not one of dropping the panic's payload.
     if let Err(payload) = catch_unwind(AssertUnwindSafe(|| answer.send(run(job, shared)))) {
-        dispose(payload, terminal);
+        drop_payload(payload);
     }
     // An answer the job never sent goes now, as a panic.
     drop(answer);
 }
 
-/// A terminal pool's last duty: answer every job still queued or still being sent, then leave
-/// without waiting for the handles that leaked jobs may hold. A submission that starts after
-/// this sees the pool terminal and is refused on its own thread.
-fn close<E: Episode>(receiver: &Mutex<Receiver<Envelope<'_, E>>>, state: &State) {
-    let Ok(receiver) = receiver.lock() else {
-        return;
-    };
-    loop {
-        match receiver.recv_timeout(POLL) {
-            Ok(envelope) => serve_terminal(envelope),
-            Err(RecvTimeoutError::Disconnected) => return,
-            Err(RecvTimeoutError::Timeout) => {
-                if state.sending.load(Ordering::SeqCst) == 0 {
-                    // Whatever the last sender sent before it finished is queued by now.
-                    while let Ok(envelope) = receiver.try_recv() {
-                        serve_terminal(envelope);
-                    }
-                    return;
-                }
-            }
-        }
-    }
-}
-
-fn serve_terminal<E: Episode>(envelope: Envelope<'_, E>) {
-    #[expect(
-        clippy::let_underscore_must_use,
-        reason = "driver may already have dropped its reply channel during terminal shutdown"
-    )]
-    let _ = envelope
-        .reply
-        .send((envelope.position, Err(Failure::Undisposed)));
-    std::mem::forget(envelope.job);
-}
-
-/// Drops a caught panic's payload, before its driver hears of the panic. Should its destructor
-/// panic, the payload that panic raised is dropped as well; should that one's destructor panic
-/// too, the third payload is kept (leaked) and the pool turns terminal (see the module docs).
-fn dispose(payload: Box<dyn Any + Send>, terminal: &AtomicBool) {
+fn drop_payload(payload: Box<dyn Any + Send>) {
     if let Err(second) = catch_unwind(AssertUnwindSafe(|| drop(payload)))
         && let Err(third) = catch_unwind(AssertUnwindSafe(|| drop(second)))
     {
         std::mem::forget(third);
-        terminal.store(true, Ordering::SeqCst);
     }
 }
 
@@ -486,7 +378,6 @@ impl<E: Episode> Round<E> {
         match failure {
             Some((_, Failure::Error(error))) => Err(error),
             Some((position, Failure::Panicked)) => Err(GymError::Panicked { position }.into()),
-            Some((_, Failure::Undisposed)) => Err(GymError::Undisposed.into()),
             None => Ok(()),
         }
     }

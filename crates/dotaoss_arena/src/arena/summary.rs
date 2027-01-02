@@ -1,4 +1,4 @@
-use dotaoss_gym::{Privileged, Seated, TeamStats};
+use dotaoss_gym::{Match, Privileged};
 use dotaoss_proto::{MatchInfo, Team};
 use serde::Serialize;
 use serde_json::{Number, Value, json};
@@ -9,6 +9,14 @@ use super::{
     options::Options,
 };
 use dotaoss_lua::{FuelExhaustionsByClass, statistics::Histogram};
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct ArenaTeamStats {
+    pub issued: u64,
+    pub released: u64,
+    pub rejected: u64,
+    pub towers: u32,
+}
 
 #[derive(Default, Serialize)]
 struct TeamSummary {
@@ -92,10 +100,10 @@ impl Measurements {
 
     pub fn finish(
         mut self,
-        game: &Seated<Privileged>,
+        game: &Match<Privileged>,
         info: &MatchInfo,
         options: &Options,
-        totals: [TeamStats; 2],
+        totals: [ArenaTeamStats; 2],
     ) -> Summary {
         for (team, facts) in self.teams.iter_mut().zip(totals) {
             team.orders = facts.issued;
@@ -103,8 +111,8 @@ impl Measurements {
             team.orders_rejected = facts.rejected;
             team.towers = facts.towers;
         }
-        let truth = game.truth();
-        let stats = truth.stats();
+        let critic = game.critic();
+        let stats = critic.stats();
         for (index, side) in TEAMS.into_iter().enumerate() {
             let team = &mut self.teams[index];
             for (pick, seat) in info
@@ -121,7 +129,7 @@ impl Measurements {
         }
         let tick = game.tick();
         let ticks_per_minute = u128::from(info.tick_rate) * 60;
-        let victor = truth.victor();
+        let victor = critic.victor();
         let status = self.terminal_status(victor, &info.rules);
         let mut deterministic = json!({
             "status": status,
@@ -129,7 +137,7 @@ impl Measurements {
             "game_minutes": ratio(u128::from(tick.saturating_sub(info.rules.pregame_ticks.count())), ticks_per_minute),
             "simulation_minutes": ratio(u128::from(tick), ticks_per_minute),
             "winner": victor.map(team_name),
-            "world_fingerprint": format!("{:016x}", truth.hash()),
+            "world_fingerprint": format!("{:016x}", critic.hash()),
             "map": info.map.0,
             "seed": options.seed,
             "radiant_hash_keys": options.hash[0],

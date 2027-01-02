@@ -7,12 +7,11 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use dotaoss_client_sdk::{ClientSession, IssuedOrder};
+use dotaoss_bot_sdk::{Commands, attack};
+use dotaoss_client_sdk::ClientSession;
 use dotaoss_core::{DOTA_ID, map_of, rules_for};
-use dotaoss_gym::{
-    EpisodeConfig, GameId, MAX_SEATS, MatchSpec, SeatEpisode, SeatOrders, derive_seed,
-};
-use dotaoss_proto::{HeroId, Order, Pick, RulePreset, SlotId, Team, Vec2};
+use dotaoss_gym::{Access, GameId, Match, MatchSpec, derive_seed};
+use dotaoss_proto::{AttackTarget, HeroId, Pick, RulePreset, SlotId, Team, Vec2};
 
 pub const MATCH_DOMAIN: u64 = u64::from_le_bytes(*b"testgame");
 const BOT_DOMAIN: u64 = u64::from_le_bytes(*b"test_bot");
@@ -44,69 +43,48 @@ pub fn duel(seed: u64, seconds: u32) -> MatchSpec {
     MatchSpec::solo_mid(picks(), seed, after_horn(seconds))
 }
 
-/// Duels cut `seconds` after the horn, seeded by game id; decisions every three ticks.
-pub fn config(seconds: u32) -> EpisodeConfig<()> {
-    EpisodeConfig {
-        decision_ticks: 3,
-        spec: Box::new(move |game: GameId, _: &()| {
-            duel(
-                game.seed(RUN_SEED, MATCH_DOMAIN)
-                    .expect("a slot below MAX_SLOTS"),
-                seconds,
-            )
-        }),
-    }
-}
-
-/// A bot that reads only its own seat's client: on a seeded tenth of decisions it attack-moves
+/// A bot that reads only each seat's [`SeatView`]: on a seeded tenth of decisions it attack-moves
 /// to a seeded spot between the fountains. Its draws depend on the game, seat and tick alone.
-pub fn random_orders<P, A: dotaoss_gym::Access>(
-    env: &SeatEpisode<P, A>,
-    game: GameId,
-) -> SeatOrders {
+pub fn random_orders<A: Access>(game: &Match<A>, id: GameId) -> Commands {
     let [radiant, dire] = map_of(DOTA_ID).fountains;
-    let mut orders: SeatOrders = [const { None }; MAX_SEATS];
-    for (seat, order) in orders.iter_mut().enumerate().take(env.seat_count()) {
-        let session = env.seat(seat);
-        let Some(view) = session.current() else {
-            continue;
-        };
-        if session.own_hero().is_none() {
+    let mut cmds = game.commands();
+    for (seat_idx, seat) in game.seats().enumerate() {
+        if seat.hero().is_none() {
             continue;
         }
-        let stream = game.key().expect("a key") * 16 + seat as u64;
+        let stream = id.key().expect("a key") * 16 + seat_idx as u64;
         let draw = derive_seed(
             derive_seed(RUN_SEED, stream, BOT_DOMAIN),
-            u64::from(view.tick.index()),
+            u64::from(seat.tick().index()),
             0,
         );
         if draw.is_multiple_of(10) {
             let along = (draw >> 8) % 1001;
-            *order = Some(IssuedOrder::hero(Order::Attack {
-                target: dotaoss_proto::AttackTarget::Pos(between(radiant, dire, along as i32)),
-            }));
+            cmds.push(
+                seat.slot(),
+                attack(AttackTarget::Pos(between(radiant, dire, along as i32))),
+            )
+            .expect("stage order");
         }
     }
-    orders
+    cmds
 }
 
 /// Every seat attack-moves to the middle of the map, again every ten seconds (a hero that fell
 /// walks back): enough to farm and fight.
-pub fn to_the_middle<P, A: dotaoss_gym::Access>(env: &SeatEpisode<P, A>) -> SeatOrders {
+pub fn to_the_middle<A: Access>(game: &Match<A>) -> Commands {
     let [radiant, dire] = map_of(DOTA_ID).fountains;
-    let mut orders: SeatOrders = [const { None }; MAX_SEATS];
-    for (seat, order) in orders.iter_mut().enumerate().take(env.seat_count()) {
-        let session = env.seat(seat);
-        let due = session
-            .current()
-            .is_some_and(|view| view.tick.index() % 300 < 3);
-        if due && session.own_hero().is_some() {
-            *order = Some(IssuedOrder::hero(Order::Attack {
-                target: dotaoss_proto::AttackTarget::Pos(between(radiant, dire, 500)),
-            }));
+    let mut cmds = game.commands();
+    for seat in game.seats() {
+        if seat.tick().index() % 300 < 3 && seat.hero().is_some() {
+            cmds.push(
+                seat.slot(),
+                attack(AttackTarget::Pos(between(radiant, dire, 500))),
+            )
+            .expect("stage order");
         }
     }
-    orders
+    cmds
 }
 
 pub fn between(from: Vec2, to: Vec2, along: i32) -> Vec2 {

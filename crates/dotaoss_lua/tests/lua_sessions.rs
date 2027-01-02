@@ -4,7 +4,7 @@
 
 use dotaoss_bot_sdk::BotSession;
 use dotaoss_client_sdk::{AckPolicy, IssuedOrder, MatchStatic, SessionOptions};
-use dotaoss_gym::{Game, MatchSpec, Player, Seated};
+use dotaoss_gym::{Game, GymError, LocalMessage, Match, MatchSpec, Player, Start};
 use dotaoss_lua::{BotSeat, Limits, LuaTeam, ScriptKind, TeamTurn};
 use dotaoss_proto::{
     HeroId, ItemSlot, LEN_PREFIX, MapId, Order, Pick, ServerMsg, SlotId, Target, Team,
@@ -121,7 +121,7 @@ fn local_lua_hosts_match_wire_teams_and_release_old_views() {
         })
         .collect();
     let spec = MatchSpec::new(MapId(0), picks, 7, 60);
-    let mut game = Seated::<Player>::new(&spec).unwrap();
+    let mut game = Match::<Player>::start(&spec, Start::Fresh).unwrap();
     let (mut reference, opening) = Game::<Player>::new(&spec).unwrap();
     let mut wire = sessions(opening);
     let mut local_lua =
@@ -149,13 +149,22 @@ fn local_lua_hosts_match_wire_teams_and_release_old_views() {
         });
         let mut orders = [&[][..]; 10];
         orders[1] = order.as_slice();
-        game.step().unwrap();
-        for (wire, stream) in wire
-            .iter_mut()
-            .zip(reference.step_batches(&orders).unwrap())
-        {
-            fold(wire, stream.into_iter().map(over_wire));
-        }
+        game.advance(1).unwrap();
+        reference
+            .advance::<GymError>(&orders, &[], 1, |streams| {
+                for (wire, stream) in wire.iter_mut().zip(streams.iter()) {
+                    fold(
+                        wire,
+                        stream
+                            .iter()
+                            .cloned()
+                            .map(LocalMessage::into_wire)
+                            .map(over_wire),
+                    );
+                }
+                Ok(())
+            })
+            .unwrap();
         for side in 0..2 {
             let range = side * 5..(side + 1) * 5;
             let first = game

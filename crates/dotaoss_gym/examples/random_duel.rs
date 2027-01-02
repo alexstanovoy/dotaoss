@@ -5,20 +5,16 @@
 //! cargo run --release -p dotaoss_gym --example random_duel -- --slots 32 --workers 8 --decisions 3000
 //! ```
 //!
-//! Every slot plays Pudge against Shadow Fiend, game after game; a game is cut after five game
-//! minutes. Every decision each seat's bot reads what its own client knows (its session) and
-//! attack-moves to a random spot between the fountains, or keeps its order. Finished games are
-//! printed with their scoreboard, then the throughput.
+//! Every place plays Pudge against Shadow Fiend, game after game; a game is cut after five game
+//! minutes. Every decision each seat reads its own [`SeatView`](dotaoss_bot_sdk::SeatView) and
+//! attack-moves to a random spot between the fountains, or keeps its current order.
 
 use std::time::Instant;
 
-use dotaoss_client_sdk::IssuedOrder;
+use dotaoss_bot_sdk::attack;
 use dotaoss_core::{DOTA_ID, map_of, rules_for};
-use dotaoss_gym::{
-    EpisodeConfig, GameId, Lockstep, MAX_SEATS, MatchSpec, SeatEpisode, SeatOrders, SplitMix64,
-    WorkerConfig, Workers,
-};
-use dotaoss_proto::{HeroId, Order, Pick, RulePreset, SlotId, Team, Vec2};
+use dotaoss_gym::{End, Envs, GameId, MatchSpec, Player, SplitMix64, WorkerConfig};
+use dotaoss_proto::{AttackTarget, HeroId, Pick, RulePreset, SlotId, Team, Vec2};
 
 /// Any distinct constant: the seed domain of matches.
 const MATCH_DOMAIN: u64 = u64::from_le_bytes(*b"example!");
@@ -26,18 +22,28 @@ const POLICY_DOMAIN: u64 = u64::from_le_bytes(*b"policy!!");
 
 fn main() {
     let (slots, workers, decisions, seed) = arguments();
-    let config = EpisodeConfig {
-        // Ten decisions a second.
-        decision_ticks: 3,
-        spec: Box::new(move |game: GameId, _: &()| {
-            let pick = |slot, team, hero| Pick {
-                slot: SlotId::new(slot).expect("slot"),
-                team,
-                hero,
-            };
+    let [radiant, dire] = map_of(DOTA_ID).fountains;
+    let mut envs = Envs::<Player>::with_decision_ticks(
+        WorkerConfig {
+            threads: workers,
+            queue: slots,
+            cpus: None,
+            name: "sim".to_owned(),
+        },
+        slots,
+        3,
+        move |game: GameId| {
             let picks = vec![
-                pick(0, Team::Radiant, HeroId::PUDGE),
-                pick(1, Team::Dire, HeroId::SHADOW_FIEND),
+                Pick {
+                    slot: SlotId::of::<0>(),
+                    team: Team::Radiant,
+                    hero: HeroId::PUDGE,
+                },
+                Pick {
+                    slot: SlotId::of::<1>(),
+                    team: Team::Dire,
+                    hero: HeroId::SHADOW_FIEND,
+                },
             ];
             let five_minutes = rules_for(DOTA_ID, RulePreset::SoloMid)
                 .pregame_ticks
@@ -47,90 +53,73 @@ fn main() {
                 .seed(seed, MATCH_DOMAIN)
                 .expect("a slot below MAX_SLOTS");
             MatchSpec::solo_mid(picks, match_seed, five_minutes)
-        }),
-    };
-    let [radiant, dire] = map_of(DOTA_ID).fountains;
+        },
+    )
+    .expect("envs");
     let mut bots: Vec<SplitMix64> = (0..slots)
         .map(|slot| SplitMix64::new(dotaoss_gym::derive_seed(seed, slot as u64, POLICY_DOMAIN)))
         .collect();
-    std::thread::scope(|scope| {
-        let pool = Workers::spawn(
-            scope,
-            WorkerConfig {
-                threads: workers,
-                queue: slots,
-                cpus: None,
-                name: "sim".to_owned(),
-            },
-            &config,
-        )
-        .expect("workers");
-        let mut env: Lockstep<SeatEpisode<()>> =
-            Lockstep::start(pool, (0..slots).collect(), &()).expect("the first games");
-        let started = Instant::now();
-        let mut ticks = 0u64;
-        for _ in 0..decisions {
-            let actions: Vec<SeatOrders> = env
-                .episodes()
-                .iter()
-                .zip(&mut bots)
-                .map(|(episode, bot)| {
-                    let mut orders: SeatOrders = [const { None }; MAX_SEATS];
-                    for (seat, order) in orders.iter_mut().enumerate().take(episode.seat_count()) {
-                        // Only what this seat's own client knows decides its order.
-                        let knows_its_hero = episode.seat(seat).own_hero().is_some();
-                        if knows_its_hero && bot.below(10).expect("a draw") == 0 {
-                            let along = bot.below(1001).expect("a draw") as i32;
-                            *order = Some(IssuedOrder::hero(Order::Attack {
-                                target: dotaoss_proto::AttackTarget::Pos(between(
-                                    radiant, dire, along,
-                                )),
-                            }));
-                        }
+    let started = Instant::now();
+    let mut ticks = 0u64;
+    for _ in 0..decisions {
+        let orders: Vec<_> = envs
+            .games()
+            .iter()
+            .zip(&mut bots)
+            .map(|(game, bot)| {
+                let mut cmds = game.commands();
+                for seat in game.seats() {
+                    if seat.hero().is_some() && bot.below(10).expect("a draw") == 0 {
+                        let along = bot.below(1001).expect("a draw") as i32;
+                        cmds.push(
+                            seat.slot(),
+                            attack(AttackTarget::Pos(between(radiant, dire, along))),
+                        )
+                        .expect("stage order");
                     }
-                    orders
+                }
+                cmds
+            })
+            .collect();
+        ticks += 3 * slots as u64;
+        for (game, report) in envs.step(&orders).expect("a step") {
+            let scores: Vec<String> = report
+                .stats
+                .slots
+                .iter()
+                .map(|seat| {
+                    format!(
+                        "{}/{}/{} lh {} dn {} gold {}",
+                        seat.kills,
+                        seat.deaths,
+                        seat.assists,
+                        seat.last_hits,
+                        seat.denies,
+                        seat.net_worth
+                    )
                 })
                 .collect();
-            ticks += 3 * slots as u64;
-            env.step(actions, &(), |_, finished| {
-                // The final statistics come with MatchOver; a game cut at its limit has none.
-                let scores: Vec<String> = finished
-                    .result
-                    .iter()
-                    .flat_map(|stats| &stats.slots)
-                    .map(|seat| {
-                        format!(
-                            "{}/{}/{} lh {} dn {} gold {}",
-                            seat.kills,
-                            seat.deaths,
-                            seat.assists,
-                            seat.last_hits,
-                            seat.denies,
-                            seat.net_worth
-                        )
-                    })
-                    .collect();
-                println!(
-                    "slot {} game {} ended at tick {} ({}): {}",
-                    finished.game.slot,
-                    finished.game.game,
-                    finished.tick,
-                    match finished.end.winner {
-                        Some(winner) => format!("{winner:?} won"),
-                        None => "cut at the limit".to_owned(),
-                    },
-                    scores.join(" | ")
-                );
-            })
-            .expect("a step");
+            let outcome = match report.end {
+                End::Won(winner) => format!("{winner:?} won"),
+                End::Draw => "draw".to_owned(),
+                End::Cut => "cut at the limit".to_owned(),
+                End::Stopped => "stopped".to_owned(),
+            };
+            println!(
+                "slot {} game {} ended at tick {} ({outcome}): {}",
+                game.slot,
+                game.game,
+                report.ticks,
+                scores.join(" | ")
+            );
         }
-        let millis = started.elapsed().as_millis().max(1);
-        println!(
-            "{slots} slots, {workers} workers: {} decisions/s, {} ticks/s",
-            (decisions * slots) as u128 * 1000 / millis,
-            u128::from(ticks) * 1000 / millis
-        );
-    });
+    }
+    let millis = started.elapsed().as_millis().max(1);
+    println!(
+        "{slots} slots, {workers} workers: {} decisions/s, {} ticks/s",
+        (decisions * slots) as u128 * 1000 / millis,
+        u128::from(ticks) * 1000 / millis
+    );
 }
 
 /// The spot `along` thousandths of the way from `from` to `to`.

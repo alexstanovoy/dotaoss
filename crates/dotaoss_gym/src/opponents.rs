@@ -78,8 +78,10 @@ impl<K: Copy + Eq> Mixture<K> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Score {
     Loss,
-    /// A draw, or a game cut at its time limit.
+    /// A true draw.
     Draw,
+    /// A game cut at its tick limit without a winner.
+    Cut,
     Win,
 }
 
@@ -89,13 +91,15 @@ pub struct Record {
     pub games: u64,
     pub wins: u64,
     pub draws: u64,
+    pub cuts: u64,
 }
 
 impl Record {
     /// The record's score in millionths of a game: a win is one game, a draw `draw_score`.
+    /// Cut games count toward `games` without scoring as wins or draws.
     pub fn score_units(self, draw_score: u64) -> u64 {
         assert!(draw_score <= SCORE_UNIT);
-        assert!(self.wins + self.draws <= self.games);
+        assert!(self.wins + self.draws + self.cuts <= self.games);
         self.wins * SCORE_UNIT + self.draws * draw_score
     }
 
@@ -103,6 +107,121 @@ impl Record {
         self.games += other.games;
         self.wins += other.wins;
         self.draws += other.draws;
+        self.cuts += other.cuts;
+    }
+}
+
+/// Cumulative outcomes against one opponent, keeping cuts distinct from draws and losses.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TallyRecord {
+    pub games: u64,
+    pub wins: u64,
+    pub draws: u64,
+    pub losses: u64,
+    pub cuts: u64,
+    pub stopped: u64,
+}
+
+impl TallyRecord {
+    pub fn add(&mut self, other: Self) {
+        self.games += other.games;
+        self.wins += other.wins;
+        self.draws += other.draws;
+        self.losses += other.losses;
+        self.cuts += other.cuts;
+        self.stopped += other.stopped;
+    }
+
+    /// Records one [`Score`] into this cumulative tally.
+    pub fn record_score(&mut self, score: Score) {
+        self.games += 1;
+        match score {
+            Score::Win => self.wins += 1,
+            Score::Draw => self.draws += 1,
+            Score::Loss => self.losses += 1,
+            Score::Cut => self.cuts += 1,
+        }
+    }
+
+    /// Records one match ending for `side`.
+    #[cfg(feature = "world")]
+    pub fn record_end(&mut self, side: dotaoss_proto::Team, end: crate::End) {
+        self.games += 1;
+        match end {
+            crate::End::Won(winner) if winner == side => self.wins += 1,
+            crate::End::Won(_) => self.losses += 1,
+            crate::End::Draw => self.draws += 1,
+            crate::End::Cut => self.cuts += 1,
+            crate::End::Stopped => self.stopped += 1,
+        }
+    }
+}
+
+/// Cumulative match outcomes by opponent, preserving insertion order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tally<K> {
+    entries: Vec<(K, TallyRecord)>,
+}
+
+impl<K> Default for Tally<K> {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+        }
+    }
+}
+
+impl<K: Copy + Eq> Tally<K> {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            entries: Vec::new(),
+        }
+    }
+
+    fn slot_mut(&mut self, opponent: K) -> &mut TallyRecord {
+        if let Some(index) = self.entries.iter().position(|(k, _)| *k == opponent) {
+            return &mut self.entries[index].1;
+        }
+        self.entries.push((opponent, TallyRecord::default()));
+        let last = self.entries.len() - 1;
+        &mut self.entries[last].1
+    }
+
+    /// Records a [`Score`] against `opponent`.
+    pub fn record_score(&mut self, opponent: K, score: Score) {
+        self.slot_mut(opponent).record_score(score);
+    }
+
+    /// Records a match ending for `side` against `opponent`.
+    #[cfg(feature = "world")]
+    pub fn record(&mut self, opponent: K, side: dotaoss_proto::Team, end: crate::End) {
+        self.slot_mut(opponent).record_end(side, end);
+    }
+
+    /// Returns the cumulative record against `opponent`.
+    #[must_use]
+    pub fn get(&self, opponent: K) -> TallyRecord {
+        self.entries
+            .iter()
+            .find(|(k, _)| *k == opponent)
+            .map_or_else(TallyRecord::default, |(_, rec)| *rec)
+    }
+
+    /// Returns all per-opponent records in first-seen order.
+    #[must_use]
+    pub fn entries(&self) -> &[(K, TallyRecord)] {
+        &self.entries
+    }
+
+    /// Sums outcomes across all opponents.
+    #[must_use]
+    pub fn total(&self) -> TallyRecord {
+        let mut sum = TallyRecord::default();
+        for (_, rec) in &self.entries {
+            sum.add(*rec);
+        }
+        sum
     }
 }
 
@@ -162,6 +281,7 @@ impl<K: Copy + Eq> Outcomes<K> {
                     games: scores.len() as u64,
                     wins: count(Score::Win) as u64,
                     draws: count(Score::Draw) as u64,
+                    cuts: count(Score::Cut) as u64,
                 }
             })
     }
@@ -294,6 +414,7 @@ mod tests {
             games,
             wins,
             draws: 0,
+            cuts: 0,
         };
         // No games: p = 1/2, weight * 1/4.
         assert_eq!(prioritized_weight(1_000, record(0, 0), 0, 10), 250);
@@ -308,6 +429,7 @@ mod tests {
             games: 100,
             wins: 0,
             draws: 100,
+            cuts: 0,
         };
         assert_eq!(prioritized_weight(1_000, draws, SCORE_UNIT, 10), 100);
     }
@@ -323,7 +445,8 @@ mod tests {
             Record {
                 games: 3,
                 wins: 1,
-                draws: 1
+                draws: 1,
+                cuts: 0,
             }
         );
         outcomes.record('b', Score::Win).expect("recorded");
@@ -336,5 +459,36 @@ mod tests {
             .map(|(kind, scores)| (kind, scores.clone()))
             .collect();
         assert_eq!(Outcomes::restore(3, 2, saved), Ok(outcomes));
+    }
+
+    #[test]
+    fn tally_separates_wins_draws_losses_and_cuts_by_opponent() {
+        let mut tally = Tally::new();
+        tally.record_score("stock", Score::Win);
+        tally.record_score("stock", Score::Cut);
+        tally.record_score("stock", Score::Draw);
+        tally.record_score("lua", Score::Loss);
+        assert_eq!(
+            tally.get("stock"),
+            TallyRecord {
+                games: 3,
+                wins: 1,
+                draws: 1,
+                losses: 0,
+                cuts: 1,
+                stopped: 0,
+            }
+        );
+        assert_eq!(
+            tally.total(),
+            TallyRecord {
+                games: 4,
+                wins: 1,
+                draws: 1,
+                losses: 1,
+                cuts: 1,
+                stopped: 0,
+            }
+        );
     }
 }

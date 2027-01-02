@@ -1,7 +1,7 @@
 //! The drivers' contracts under misuse and failure, on episodes that simulate nothing.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
 
 use dotaoss_gym::{Episode, GameId, GymError, Lockstep, Tournament, WorkerConfig, Workers};
@@ -256,7 +256,7 @@ struct Thrower(GameId);
 impl Episode for Thrower {
     type Shared = ();
     type Plan = ();
-    type Action = std::sync::Arc<Vec<u8>>;
+    type Action = Arc<Vec<u8>>;
     type Finished = ();
     type Error = Error;
 
@@ -264,7 +264,7 @@ impl Episode for Thrower {
         Ok(Self(id))
     }
 
-    fn step(&mut self, _: &(), payload: std::sync::Arc<Vec<u8>>) -> Result<Option<()>, Error> {
+    fn step(&mut self, _: &(), payload: Arc<Vec<u8>>) -> Result<Option<()>, Error> {
         std::panic::panic_any(payload)
     }
 
@@ -278,8 +278,8 @@ fn an_ordinary_panic_payload_is_freed_before_the_driver_hears_of_it() {
     std::thread::scope(|scope| {
         let workers = Workers::spawn(scope, one_worker(), &()).expect("workers");
         for _ in 0..16 {
-            let payload = std::sync::Arc::new(vec![7u8; 1 << 20]);
-            let witness = std::sync::Arc::downgrade(&payload);
+            let payload = Arc::new(vec![7u8; 1 << 20]);
+            let witness = Arc::downgrade(&payload);
             let mut env: Lockstep<Thrower> =
                 Lockstep::start(workers.clone(), vec![0], &()).expect("started");
             assert_eq!(
@@ -298,15 +298,6 @@ struct Twice(Option<Arc<Vec<u8>>>);
 impl Drop for Twice {
     fn drop(&mut self) {
         std::panic::panic_any(self.0.take());
-    }
-}
-
-/// A panic payload whose destructor panics with a [`Twice`]: its second payload panics too.
-struct Thrice(Option<Arc<Vec<u8>>>);
-
-impl Drop for Thrice {
-    fn drop(&mut self) {
-        std::panic::panic_any(Twice(self.0.take()));
     }
 }
 
@@ -335,7 +326,6 @@ impl Episode for Relay {
     }
 }
 
-/// Data a payload carries, and witnesses of whether it still lives.
 type Tracked = (Vec<Arc<Vec<u8>>>, Vec<std::sync::Weak<Vec<u8>>>);
 
 fn megabytes(count: usize) -> Tracked {
@@ -363,158 +353,11 @@ fn a_destructors_ordinary_second_payload_is_dropped_too() {
             env.step(data, &(), |_, _| {}),
             Err(Error(GymError::Panicked { position: 0 }))
         );
-        // Nothing was kept, so the pool still takes jobs.
+        // The pool still takes healthy jobs after a double-panicking payload.
         assert!(Lockstep::<Relay>::start(workers, vec![0], &()).is_ok());
     });
     assert_eq!(ran.load(Ordering::Relaxed), 16);
     assert_eq!(live(&witnesses), 0);
-}
-
-/// Times an [`Armed`] action's destructor ran with its data still in it.
-static ARMED_DROPS: AtomicUsize = AtomicUsize::new(0);
-
-/// An action whose destructor, while it still holds its data, panics three levels deep (with a
-/// [`Thrice`]): a step that runs takes the data out first.
-struct Armed(Option<Arc<Vec<u8>>>);
-
-impl Drop for Armed {
-    fn drop(&mut self) {
-        if let Some(data) = self.0.take() {
-            ARMED_DROPS.fetch_add(1, Ordering::Relaxed);
-            std::panic::panic_any(Thrice(Some(data)));
-        }
-    }
-}
-
-/// What a [`Fuse`] game reads: the steps that ran, the round's size, and how many plans the
-/// driver cloned since it was armed (one per submitted step).
-#[derive(Default)]
-struct Gate {
-    ran: AtomicUsize,
-    round: AtomicUsize,
-    armed: AtomicBool,
-    cloned: AtomicUsize,
-}
-
-/// A plan whose clones, once its gate is armed, count the driver's submissions.
-struct Ticket(Arc<Gate>);
-
-impl Clone for Ticket {
-    fn clone(&self) -> Self {
-        if self.0.armed.load(Ordering::SeqCst) {
-            self.0.cloned.fetch_add(1, Ordering::SeqCst);
-        }
-        Self(Arc::clone(&self.0))
-    }
-}
-
-/// A game whose step waits until the driver submitted every step of the round, then panics
-/// three levels deep with its action's data.
-struct Fuse(GameId);
-
-impl Episode for Fuse {
-    type Shared = Gate;
-    type Plan = Ticket;
-    type Action = Armed;
-    type Finished = ();
-    type Error = Error;
-
-    fn start(_: &Gate, id: GameId, _: Ticket) -> Result<Self, Error> {
-        Ok(Self(id))
-    }
-
-    fn step(&mut self, gate: &Gate, mut action: Armed) -> Result<Option<()>, Error> {
-        gate.ran.fetch_add(1, Ordering::SeqCst);
-        // Bounded by the test's watchdog: the driver submits the whole round promptly.
-        while gate.cloned.load(Ordering::SeqCst) < gate.round.load(Ordering::SeqCst) {
-            std::thread::yield_now();
-        }
-        let data = action.0.take();
-        std::panic::panic_any(Thrice(data))
-    }
-
-    fn game(&self) -> GameId {
-        self.0
-    }
-}
-
-/// Plays one step of `jobs` [`Fuse`] slots on `threads` workers; every step waits until all
-/// `jobs` are submitted. The last action holds no data and a harmless destructor, since it may
-/// be submitted after the pool turned terminal and be refused on this thread. Returns the steps
-/// that ran and the data still alive once the pool is gone.
-fn fuse(threads: usize, jobs: usize) -> (usize, usize) {
-    let gate = Arc::new(Gate::default());
-    let (data, witnesses) = megabytes(jobs - 1);
-    std::thread::scope(|scope| {
-        let config = WorkerConfig {
-            threads,
-            queue: jobs,
-            ..one_worker()
-        };
-        let workers = Workers::spawn(scope, config, &*gate).expect("workers");
-        let ticket = Ticket(Arc::clone(&gate));
-        let mut env: Lockstep<Fuse> =
-            Lockstep::start(workers.clone(), (0..jobs).collect(), &ticket).expect("started");
-        gate.round.store(jobs, Ordering::SeqCst);
-        gate.armed.store(true, Ordering::SeqCst);
-        let actions = data
-            .into_iter()
-            .map(|data| Armed(Some(data)))
-            .chain([Armed(None)]);
-        // Every job is answered: the first failing position's error comes back. With several
-        // workers the first position's job may be answered unrun, if another worker's panic made
-        // the pool terminal before that job's worker looked.
-        let stepped = env.step(actions, &ticket, |_, _| {});
-        assert!(matches!(
-            stepped,
-            Err(Error(GymError::Panicked { .. } | GymError::Undisposed))
-        ));
-        if threads == 1 {
-            assert_eq!(stepped, Err(Error(GymError::Panicked { position: 0 })));
-        }
-        assert_eq!(
-            Lockstep::<Fuse>::start(workers, vec![0], &ticket).err(),
-            Some(Error(GymError::Undisposed))
-        );
-    });
-    (gate.ran.load(Ordering::SeqCst), live(&witnesses))
-}
-
-#[test]
-fn the_first_undroppable_payload_stops_the_pool_and_leaks_the_queued_jobs_whole() {
-    or_hangs(|| {
-        let (ran, alive) = fuse(1, 32);
-        assert_eq!(ran, 1, "nothing runs once the pool turned terminal");
-        assert_eq!(
-            ARMED_DROPS.load(Ordering::SeqCst),
-            0,
-            "no rejected job was dropped"
-        );
-        // The documented bound, met exactly: one kept payload for the one worker that ran a
-        // job, plus the 30 jobs with data queued when the pool turned terminal, leaked whole.
-        assert_eq!(alive, 1 + 30);
-        assert_eq!(
-            GymError::Undisposed.to_string(),
-            "the workers met a panic payload they could not drop, and run no more jobs"
-        );
-    });
-}
-
-#[test]
-fn several_workers_run_at_most_one_job_each_before_the_pool_turns_terminal() {
-    or_hangs(|| {
-        let threads = 4;
-        let (ran, alive) = fuse(threads, 64);
-        // At most one job per worker ran: those a worker took before the pool turned terminal.
-        assert!((1..=threads).contains(&ran), "{ran} jobs ran");
-        assert_eq!(
-            ARMED_DROPS.load(Ordering::SeqCst),
-            0,
-            "no rejected job was dropped"
-        );
-        // Every job with data either ran and kept its payload, or was leaked whole.
-        assert_eq!(alive, 63);
-    });
 }
 
 /// Panics whenever a panic is turned into it: caller code running on the driver's thread.
@@ -566,7 +409,6 @@ fn unwinds(step: impl FnOnce()) -> bool {
 fn a_driver_whose_callers_code_unwinds_mid_step_is_spent() {
     std::thread::scope(|scope| {
         let workers = Workers::spawn(scope, one_worker(), &()).expect("workers");
-        // The conversion of the worker's panic report unwinds on the driver's thread.
         let mut env: Lockstep<TouchySteps> =
             Lockstep::start(workers.clone(), vec![0, 1], &100).expect("started");
         assert!(unwinds(|| drop(env.step(
@@ -587,7 +429,6 @@ fn a_driver_whose_callers_code_unwinds_mid_step_is_spent() {
             tournament.step([Act::Count; 2], |_, _| Ok(())),
             Err(Touchy(GymError::Poisoned))
         );
-        // A completion callback unwinds.
         let mut env: Lockstep<TouchySteps> =
             Lockstep::start(workers.clone(), vec![0, 1], &1).expect("started");
         assert!(unwinds(|| {
@@ -616,51 +457,31 @@ fn a_driver_whose_callers_code_unwinds_mid_step_is_spent() {
 }
 
 /// A plan that holds a handle to the pool its games run on.
+#[derive(Clone)]
 struct Owning<'scope> {
     pool: Workers<'scope, Captive<'scope>>,
-    gate: &'scope Gate,
 }
 
-impl Clone for Owning<'_> {
-    fn clone(&self) -> Self {
-        if self.gate.armed.load(Ordering::SeqCst) {
-            self.gate.cloned.fetch_add(1, Ordering::SeqCst);
-        }
-        Self {
-            pool: self.pool.clone(),
-            gate: self.gate,
-        }
-    }
-}
-
-/// A game that holds a handle to its own pool; with `true` its step waits for the whole round to
-/// be submitted, then panics three levels deep.
 struct Captive<'scope> {
     id: GameId,
     _pool: Workers<'scope, Captive<'scope>>,
 }
 
 impl<'scope> Episode for Captive<'scope> {
-    type Shared = Gate;
+    type Shared = ();
     type Plan = Owning<'scope>;
-    type Action = bool;
+    type Action = ();
     type Finished = ();
     type Error = Error;
 
-    fn start(_: &Gate, id: GameId, plan: Owning<'scope>) -> Result<Self, Error> {
+    fn start(_: &(), id: GameId, plan: Owning<'scope>) -> Result<Self, Error> {
         Ok(Self {
             id,
             _pool: plan.pool,
         })
     }
 
-    fn step(&mut self, gate: &Gate, fail: bool) -> Result<Option<()>, Error> {
-        if fail {
-            while gate.cloned.load(Ordering::SeqCst) < gate.round.load(Ordering::SeqCst) {
-                std::thread::yield_now();
-            }
-            std::panic::panic_any(Thrice(None));
-        }
+    fn step(&mut self, _: &(), (): ()) -> Result<Option<()>, Error> {
         Ok(None)
     }
 
@@ -669,42 +490,23 @@ impl<'scope> Episode for Captive<'scope> {
     }
 }
 
-/// Plays one round of three games that hold handles to their own pool, the first failing when
-/// `fail`, then drops every handle the caller owns: the pool must shut down all the same.
-fn shut_down_with_captive_handles(fail: bool) {
-    or_hangs(move || {
-        let gate = Gate::default();
+#[test]
+fn a_healthy_pool_shuts_down_once_its_games_and_handles_are_dropped() {
+    or_hangs(|| {
         std::thread::scope(|scope| {
             let config = WorkerConfig {
                 queue: 3,
                 ..one_worker()
             };
-            let workers = Workers::spawn(scope, config, &gate).expect("workers");
+            let workers = Workers::spawn(scope, config, &()).expect("workers");
             let plan = Owning {
                 pool: workers.clone(),
-                gate: &gate,
             };
             let mut env: Lockstep<Captive> =
                 Lockstep::start(workers, vec![0, 1, 2], &plan).expect("started");
-            gate.round.store(3, Ordering::SeqCst);
-            gate.armed.store(true, Ordering::SeqCst);
-            let stepped = env.step([fail, false, false], &plan, |_, _| {});
-            match fail {
-                true => assert_eq!(stepped, Err(Error(GymError::Panicked { position: 0 }))),
-                false => assert_eq!(stepped, Ok(())),
-            }
+            assert_eq!(env.step([(), (), ()], &plan, |_, _| {}), Ok(()));
             drop(env);
             drop(plan);
         });
     });
-}
-
-#[test]
-fn a_terminal_pool_shuts_down_although_leaked_jobs_hold_handles_to_it() {
-    shut_down_with_captive_handles(true);
-}
-
-#[test]
-fn a_healthy_pool_shuts_down_once_its_games_and_handles_are_dropped() {
-    shut_down_with_captive_handles(false);
 }

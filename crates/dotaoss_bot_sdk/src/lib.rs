@@ -63,6 +63,7 @@ pub mod view;
 
 pub use ability_read::*;
 pub use direction_stability::{DIRECTION_HISTORY_CAPACITY, DirectionHistory};
+pub use draft::BotSeat;
 pub use lair::{LairState, LairStatus, lair_status};
 pub use lasthit::{HitRange, carried_of, hit_count_share, magic_taken, next_hit_raised};
 #[cfg(feature = "play")]
@@ -257,7 +258,7 @@ impl BotRng {
 }
 
 /// Orders, match actions, and tactical lines staged until every controller finishes its turn.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Commands {
     seats: Vec<SlotId>,
     orders: Vec<(SlotId, IssuedOrder)>,
@@ -266,6 +267,17 @@ pub struct Commands {
 }
 
 impl Commands {
+    /// An empty command batch carrying no seats and no orders.
+    #[must_use]
+    pub const fn empty() -> Self {
+        Self {
+            seats: Vec::new(),
+            orders: Vec::new(),
+            actions: Vec::new(),
+            lines: Vec::new(),
+        }
+    }
+
     pub fn for_seats(seats: &[SlotId]) -> Result<Self, CommandError> {
         if seats.is_empty()
             || seats.len() > MAX_SEATS / 2
@@ -284,6 +296,34 @@ impl Commands {
             actions: Vec::new(),
             lines: Vec::new(),
         })
+    }
+
+    /// Creates a command batch covering up to all seats of a match (both sides), in sorted
+    /// distinct slot order.
+    pub fn for_match(seats: &[SlotId]) -> Result<Self, CommandError> {
+        if seats.is_empty()
+            || seats.len() > MAX_SEATS
+            || seats
+                .iter()
+                .any(|seat| usize::from(seat.index()) >= MAX_SEATS)
+            || seats
+                .windows(2)
+                .any(|pair| pair[0].index() >= pair[1].index())
+        {
+            return Err(CommandError::InvalidSeatSet);
+        }
+        Ok(Self {
+            seats: seats.to_vec(),
+            orders: Vec::new(),
+            actions: Vec::new(),
+            lines: Vec::new(),
+        })
+    }
+
+    /// Whether no orders, match actions, or chat lines have been staged.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.orders.is_empty() && self.actions.is_empty() && self.lines.is_empty()
     }
 
     pub fn seats(&self) -> &[SlotId] {

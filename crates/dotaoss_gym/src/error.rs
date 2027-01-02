@@ -77,9 +77,6 @@ pub enum GymError {
     Poisoned,
     /// The workers stopped before answering.
     Stopped,
-    /// The workers met a panic payload they could not drop and turned terminal: they run no
-    /// more jobs (see [`workers`](crate::workers)).
-    Undisposed,
     /// A counter (game ordinal, random draws) would overflow.
     CounterOverflow,
 }
@@ -115,7 +112,7 @@ impl fmt::Display for GymError {
             Self::LineBatch { seat, len } => write!(
                 formatter,
                 "seat {seat} gave {len} lines for one tick; at most {} are accepted",
-                dotaoss_proto::limits::MAX_ORDERS_PER_TICK
+                crate::MAX_LINES_PER_TICK
             ),
             Self::MatchOver => formatter.write_str("the match cannot step after MatchOver"),
             Self::TickLimit { tick, limit } => write!(
@@ -146,9 +143,6 @@ impl fmt::Display for GymError {
                 formatter.write_str("the driver lost an episode to an earlier failure")
             }
             Self::Stopped => formatter.write_str("the gym workers stopped"),
-            Self::Undisposed => formatter.write_str(
-                "the workers met a panic payload they could not drop, and run no more jobs",
-            ),
             Self::CounterOverflow => formatter.write_str("a gym counter would overflow"),
         }
     }

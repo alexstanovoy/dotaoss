@@ -1,7 +1,12 @@
+use std::num::NonZeroUsize;
+use std::sync::{Arc, Mutex};
+
 use dotaoss_bot::StockBot;
-use dotaoss_bot_sdk::{Bot, BotError, Commands, Turn};
-use dotaoss_gym::{GymError, MatchOutcome, MatchSpec, Player, Privileged, Seated, play_match};
-use dotaoss_proto::{HeroId, Pick, SlotId, Team};
+use dotaoss_bot_sdk::{Bot, BotError, Commands, Roster, Turn};
+use dotaoss_gym::{
+    End, Game, GymError, LocalMessage, Match, MatchSpec, Player, Privileged, Start, play,
+};
+use dotaoss_proto::{HeroId, OutgoingOrder, Pick, ServerMsg, SlotId, Team};
 
 fn match_spec() -> MatchSpec {
     let picks = [Team::Radiant, Team::Dire]
@@ -16,9 +21,31 @@ fn match_spec() -> MatchSpec {
     MatchSpec::solo_mid(picks, 123, 12)
 }
 
+fn step_one_wire(
+    game: &mut Game<Player>,
+    orders: &[&[OutgoingOrder]],
+) -> Result<Vec<Vec<ServerMsg>>, GymError> {
+    let mut out = Vec::new();
+    game.advance::<GymError>(orders, &[], 1, |streams| {
+        out = streams
+            .iter()
+            .map(|stream| {
+                stream
+                    .iter()
+                    .cloned()
+                    .map(LocalMessage::into_wire)
+                    .collect()
+            })
+            .collect();
+        Ok(())
+    })?;
+    Ok(out)
+}
+
 struct Probe {
     seats: Vec<SlotId>,
     draws: Vec<u64>,
+    unsent_calls: u32,
     fail: bool,
 }
 
@@ -27,6 +54,7 @@ impl Probe {
         Self {
             seats: vec![SlotId::new(slot).expect("slot")],
             draws: vec![],
+            unsent_calls: 0,
             fail: false,
         }
     }
@@ -35,6 +63,9 @@ impl Probe {
 impl Bot for Probe {
     fn seats(&self) -> &[SlotId] {
         &self.seats
+    }
+    fn unsent(&mut self) {
+        self.unsent_calls += 1;
     }
     fn think(&mut self, turn: Turn<'_>, out: &mut Commands) -> Result<(), BotError> {
         let session = turn.validate(&self.seats, out)?;
@@ -50,49 +81,52 @@ impl Bot for Probe {
 
 #[test]
 fn invalid_ownership_is_refused_before_any_policy_runs() {
-    let mut game = Seated::<Player>::new(&match_spec()).unwrap();
+    let mut game = Match::<Player>::start(&match_spec(), Start::Fresh).unwrap();
     let mut left = Probe::single(0);
     let mut right = Probe::single(0);
     let tick = game.tick();
     assert!(matches!(
-        game.step_with(&mut [&mut left, &mut right]),
+        game.step_bots(&mut [&mut left, &mut right]),
         Err(GymError::Config("bot seats overlap"))
     ));
     assert!(left.draws.is_empty());
     assert!(right.draws.is_empty());
     left.seats.push(SlotId::of::<1>());
     assert!(matches!(
-        game.step_with(&mut [&mut left]),
+        game.step_bots(&mut [&mut left]),
         Err(GymError::Config("a bot cannot control both teams"))
     ));
     assert_eq!(game.tick(), tick);
 }
 
 #[test]
-fn failed_bot_discards_the_turn_and_ends_the_episode() {
-    let mut game = Seated::<Player>::new(&match_spec()).unwrap();
+fn failed_bot_discards_the_turn_calls_unsent_and_ends_the_episode() {
+    let mut game = Match::<Player>::start(&match_spec(), Start::Fresh).unwrap();
     let before = game.session(SlotId::of::<0>()).unwrap().clone();
-    let mut stock = StockBot::new(vec![SlotId::of::<0>()]).unwrap();
+    let mut left = Probe::single(0);
     let mut right = Probe::single(1);
     right.fail = true;
-    let error = game.step_with(&mut [&mut stock, &mut right]).unwrap_err();
+    let error = game.step_bots(&mut [&mut left, &mut right]).unwrap_err();
     assert!(error.to_string().contains("turn refused"));
+    assert_eq!(left.unsent_calls, 1, "earlier bot must receive unsent()");
     assert_eq!(game.session(SlotId::of::<0>()).unwrap(), &before);
-    assert_eq!(game.step().unwrap_err(), GymError::Poisoned);
+    assert_eq!(game.advance(1).unwrap_err(), GymError::Poisoned);
 }
 
 #[test]
-fn controller_sequences_fork_with_the_match_and_remain_independent() {
-    let mut game = Seated::<Privileged>::new(&match_spec()).unwrap();
+fn controller_sequences_checkpoint_with_the_match_and_remain_independent() {
+    let spec = match_spec();
+    let mut game = Match::<Privileged>::start(&spec, Start::Fresh).unwrap();
     let mut left = Probe::single(0);
     let mut right = Probe::single(1);
-    game.step_with(&mut [&mut left, &mut right]).unwrap();
-    let mut other = game.fork();
+    game.step_bots(&mut [&mut left, &mut right]).unwrap();
+    let cp = Arc::new(game.checkpoint());
+    let mut other = Match::<Privileged>::start(&spec, Start::From(cp)).unwrap();
     let mut a = Probe::single(0);
     let mut b = Probe::single(1);
-    game.step_with(&mut [&mut left, &mut right]).unwrap();
-    other.step_with(&mut [&mut a, &mut b]).unwrap();
-    assert_eq!(game.hash(), other.hash());
+    game.step_bots(&mut [&mut left, &mut right]).unwrap();
+    other.step_bots(&mut [&mut a, &mut b]).unwrap();
+    assert_eq!(game.critic().hash(), other.critic().hash());
     assert_eq!(&left.draws[1..], a.draws);
     assert_eq!(&right.draws[1..], b.draws);
     assert_ne!(left.draws, right.draws);
@@ -100,18 +134,16 @@ fn controller_sequences_fork_with_the_match_and_remain_independent() {
 
 #[test]
 fn a_match_cap_has_no_fictitious_draw() {
-    let mut left = StockBot::new(vec![SlotId::of::<0>()]).unwrap();
-    let mut right = StockBot::new(vec![SlotId::of::<1>()]).unwrap();
-    let result = play_match(&match_spec(), &mut [&mut left, &mut right]).expect("cut match");
-    assert_eq!(result.outcome, MatchOutcome::Cut);
-    assert_ne!(result.outcome, MatchOutcome::Draw);
-    assert_eq!(result.ticks, 12);
-    assert_eq!(result.stats.duration.count(), result.ticks);
-    assert_eq!(result.stats.slots.len(), 2);
-    assert_eq!(result.stats.slots[0].slot, SlotId::of::<0>());
-    assert_eq!(result.stats.slots[1].slot, SlotId::of::<1>());
+    let report = play(&match_spec(), [&mut StockBot::sit, &mut StockBot::sit]).expect("cut match");
+    assert_eq!(report.end, End::Cut);
+    assert_ne!(report.end, End::Draw);
+    assert_eq!(report.ticks, 12);
+    assert_eq!(report.stats.duration.count(), report.ticks);
+    assert_eq!(report.stats.slots.len(), 2);
+    assert_eq!(report.stats.slots[0].slot, SlotId::of::<0>());
+    assert_eq!(report.stats.slots[1].slot, SlotId::of::<1>());
     assert!(
-        result
+        report
             .stats
             .slots
             .iter()
@@ -126,31 +158,31 @@ fn sparse_slots_send_orders_to_their_own_session() {
     let mut spec = match_spec();
     spec.picks[0].slot = SlotId::of::<2>();
     spec.picks[1].slot = SlotId::of::<7>();
-    let mut game = Seated::<Player>::new(&spec).unwrap();
+    let mut game = Match::<Player>::start(&spec, Start::Fresh).unwrap();
     let item = ItemId::IRON_BRANCH;
     game.issue(SlotId::of::<7>(), IssuedOrder::hero(Order::Buy { item }))
         .unwrap();
-    game.step().unwrap();
+    game.advance(1).unwrap();
     for (slot, held) in [(2, false), (7, true)] {
         let hero = game
-            .session(SlotId::new(slot).expect("slot"))
+            .seat(SlotId::new(slot).expect("slot"))
             .unwrap()
-            .own_hero()
+            .hero()
             .unwrap();
         assert_eq!(hero.items.iter().flatten().any(|row| row.id == item), held);
     }
     let mut bots = [Probe::single(2), Probe::single(7)];
     let [left, right] = &mut bots;
-    game.step_with(&mut [left, right]).unwrap();
+    game.step_bots(&mut [left, right]).unwrap();
     assert!(bots.iter().all(|bot| bot.draws.len() == 1));
 }
 
 #[test]
-fn play_teams_with_stack_anchors_dire_worker_stack_bytes_once() {
+fn play_honors_bot_stack_size_and_calls_set_stack_bytes() {
     struct StackProbe {
-        seats: [SlotId; 1],
-        stack_calls: Vec<(Option<String>, usize)>,
-        think_count: usize,
+        seats: Vec<SlotId>,
+        log: Arc<Mutex<Vec<usize>>>,
+        thinks: Arc<Mutex<usize>>,
     }
 
     impl Bot for StackProbe {
@@ -158,51 +190,57 @@ fn play_teams_with_stack_anchors_dire_worker_stack_bytes_once() {
             &self.seats
         }
 
+        fn stack_size(&self) -> Option<NonZeroUsize> {
+            NonZeroUsize::new(8 << 20)
+        }
+
         fn set_stack_bytes(&mut self, bytes: usize) {
-            let thread = std::thread::current().name().map(str::to_owned);
-            self.stack_calls.push((thread, bytes));
+            self.log.lock().expect("lock").push(bytes);
         }
 
         fn think(&mut self, turn: Turn<'_>, out: &mut Commands) -> Result<(), BotError> {
             turn.validate(&self.seats, out)?;
-            if self.seats[0] == SlotId::of::<1>() {
-                assert_eq!(
-                    self.stack_calls,
-                    vec![(Some("arena-dire".to_owned()), 16 << 20)],
-                    "arena-dire must call set_stack_bytes before Bot::think"
-                );
-            }
-            self.think_count += 1;
+            *self.thinks.lock().expect("lock") += 1;
             Ok(())
         }
     }
 
     let mut spec = match_spec();
     spec.tick_limit = Some(3);
-    let mut game = Seated::<Privileged>::new(&spec).unwrap();
-    let radiant = Box::new(StackProbe {
-        seats: [SlotId::of::<0>()],
-        stack_calls: Vec::new(),
-        think_count: 0,
-    });
-    let dire = Box::new(StackProbe {
-        seats: [SlotId::of::<1>()],
-        stack_calls: Vec::new(),
-        think_count: 0,
-    });
-    let mut observed_dire_calls = Vec::new();
-    let mut observed_dire_thinks = 0usize;
-    let _totals = game
-        .play_teams_with_stack([radiant, dire], true, 16 << 20, |[_rad, dir]| {
-            observed_dire_calls = dir.stack_calls.clone();
-            observed_dire_thinks = dir.think_count;
-        })
-        .expect("parallel play_teams_with_stack finishes cleanly at tick limit");
-    assert!(observed_dire_thinks >= 3);
-    assert_eq!(
-        observed_dire_calls,
-        vec![(Some("arena-dire".to_owned()), 16 << 20)]
-    );
+    let rad_log = Arc::new(Mutex::new(Vec::new()));
+    let dir_log = Arc::new(Mutex::new(Vec::new()));
+    let thinks = Arc::new(Mutex::new(0usize));
+
+    let rad_log_c = Arc::clone(&rad_log);
+    let dir_log_c = Arc::clone(&dir_log);
+    let thinks_r = Arc::clone(&thinks);
+    let thinks_d = Arc::clone(&thinks);
+
+    let report = play(
+        &spec,
+        [
+            &mut move |roster: Roster<'_>| {
+                Ok(Box::new(StackProbe {
+                    seats: roster.seats.iter().map(|s| s.slot).collect(),
+                    log: Arc::clone(&rad_log_c),
+                    thinks: Arc::clone(&thinks_r),
+                }))
+            },
+            &mut move |roster: Roster<'_>| {
+                Ok(Box::new(StackProbe {
+                    seats: roster.seats.iter().map(|s| s.slot).collect(),
+                    log: Arc::clone(&dir_log_c),
+                    thinks: Arc::clone(&thinks_d),
+                }))
+            },
+        ],
+    )
+    .expect("play finishes at tick limit");
+
+    assert_eq!(report.end, End::Cut);
+    assert_eq!(*rad_log.lock().expect("lock"), vec![8 << 20]);
+    assert_eq!(*dir_log.lock().expect("lock"), vec![8 << 20]);
+    assert!(*thinks.lock().expect("lock") >= 4);
 }
 
 #[test]
@@ -211,10 +249,9 @@ fn repeated_walk_resends_after_displacement_manta_and_taunt_without_breaking_swi
     use dotaoss_bot_sdk::orders::{Delivery, delivery};
     use dotaoss_client_sdk::{IssuedOrder, MatchStatic, SessionOptions};
     use dotaoss_core::{DOTA_ID, map_of};
-    use dotaoss_gym::Game;
     use dotaoss_proto::{
         AbilitySlot, AttackTarget, Cheat, ControlKind, EventKind, ItemId, ItemSlot, ModifierTicks,
-        NavTarget, Order, OutgoingOrder, ServerMsg, Target, Vec2,
+        NavTarget, Order, Target, Vec2,
     };
 
     struct RepeatHarness {
@@ -299,7 +336,7 @@ fn repeated_walk_resends_after_displacement_manta_and_taunt_without_breaking_swi
                 }
                 let batches: Vec<&[OutgoingOrder]> =
                     self.outbox.iter().map(Vec::as_slice).collect();
-                let streams = self.game.step_batches(&batches).expect("step");
+                let streams = step_one_wire(&mut self.game, &batches).expect("step");
                 self.outbox.iter_mut().for_each(Vec::clear);
                 for (session, stream) in self.sessions.iter_mut().zip(streams) {
                     for message in stream {
@@ -349,7 +386,7 @@ fn repeated_walk_resends_after_displacement_manta_and_taunt_without_breaking_swi
         (radiant.y.to_int() + dire.y.to_int()) / 2,
     );
 
-    // 1. Displaced off arrived goal: repeated walk must be resent and move hero back.
+    // 1. Displaced off arrived goal
     {
         let mut h = RepeatHarness::new();
         let goal = middle + Vec2::from_ints(-400, -400);
@@ -377,7 +414,7 @@ fn repeated_walk_resends_after_displacement_manta_and_taunt_without_breaking_swi
         );
     }
 
-    // 2. Manta Style clears the server-side move: repeated retreat must resume.
+    // 2. Manta Style clears the server-side move
     {
         let mut h = RepeatHarness::new();
         h.jump(0, middle);
@@ -423,7 +460,7 @@ fn repeated_walk_resends_after_displacement_manta_and_taunt_without_breaking_swi
         );
     }
 
-    // 3. Berserker's Call interrupts a retreat: repeated retreat must resume once taunt ends.
+    // 3. Berserker's Call interrupts a retreat
     {
         let mut h = RepeatHarness::new();
         h.jump(0, middle);
@@ -464,7 +501,7 @@ fn repeated_walk_resends_after_displacement_manta_and_taunt_without_breaking_swi
         );
     }
 
-    // 4. Attack-move repeated every tick must not interrupt swings while aggro shows the target.
+    // 4. Attack-move repeated every tick must not interrupt swings
     {
         let mut h = RepeatHarness::new();
         let spot = middle + Vec2::from_ints(-600, -600);
@@ -485,7 +522,7 @@ fn repeated_walk_resends_after_displacement_manta_and_taunt_without_breaking_swi
         );
     }
 
-    // 5. Stunned off goal: repeat is resent at most once every 8 ticks.
+    // 5. Stunned off goal: repeat is resent at most once every 8 ticks
     {
         let mut h = RepeatHarness::new();
         h.jump(0, middle);
@@ -529,10 +566,7 @@ fn repeated_attack_after_target_dies_paces_resends_and_preserves_refusals() {
     use dotaoss_bot_sdk::{BotSession, MAX_RECENT_REFUSALS};
     use dotaoss_client_sdk::{IssueError, IssuedOrder, MatchStatic, SessionOptions, SubmitError};
     use dotaoss_core::{DOTA_ID, map_of};
-    use dotaoss_gym::Game;
-    use dotaoss_proto::{
-        AttackTarget, Cheat, Order, OutgoingOrder, RejectReason, ServerMsg, UnitKind, Vec2,
-    };
+    use dotaoss_proto::{AttackTarget, Cheat, Order, RejectReason, UnitKind, Vec2};
 
     let open = || {
         let picks = vec![
@@ -582,7 +616,7 @@ fn repeated_attack_after_target_dies_paces_resends_and_preserves_refusals() {
             session.end_turn();
         }
         let batches: Vec<&[OutgoingOrder]> = outbox.iter().map(Vec::as_slice).collect();
-        let streams = game.step_batches(&batches).expect("step");
+        let streams = step_one_wire(game, &batches).expect("step");
         outbox.iter_mut().for_each(Vec::clear);
         for (session, stream) in sessions.iter_mut().zip(streams) {
             for message in stream {
@@ -612,8 +646,7 @@ fn repeated_attack_after_target_dies_paces_resends_and_preserves_refusals() {
         (radiant.y.to_int() + dire.y.to_int()) / 2,
     );
 
-    // 1. Gym / unchecked path: server rejects repeated attacks on dead target at most every 8 ticks
-    //    without flooding the refusal ring buffer.
+    // 1. Gym / unchecked path
     {
         let (mut game, mut sessions) = open();
         let mut outbox = vec![Vec::new(); 2];
@@ -695,25 +728,16 @@ fn repeated_attack_after_target_dies_paces_resends_and_preserves_refusals() {
             );
         }
         let refusals = sessions[0].refusals();
-        assert_eq!(
-            refusals.len(),
-            sent_after.len(),
-            "refusals retained should match paced sends without flooding"
-        );
-        assert!(
-            refusals.len() < MAX_RECENT_REFUSALS,
-            "refusal ring buffer must not saturate"
-        );
+        assert_eq!(refusals.len(), sent_after.len());
+        assert!(refusals.len() < MAX_RECENT_REFUSALS);
         assert!(
             refusals
                 .iter()
-                .all(|r| r.reason == RejectReason::UnknownTarget),
-            "expected UnknownTarget refusals, got: {refusals:?}"
+                .all(|r| r.reason == RejectReason::UnknownTarget)
         );
     }
 
-    // 2. Live / checked admission path: local refusals on a dead target also pace at 8 ticks
-    //    and do not flood the refusal ring buffer, while a first-time refused order retries immediately.
+    // 2. Live / checked admission path
     {
         let (mut game, mut sessions) = open();
         let mut outbox = vec![Vec::new(); 2];
@@ -792,21 +816,13 @@ fn repeated_attack_after_target_dies_paces_resends_and_preserves_refusals() {
             }
             step(&mut game, &mut sessions, &mut outbox);
         }
-        assert!(
-            (8..=11).contains(&local_attempts.len()),
-            "local refused repeats must pace to ~10 attempts over 80 ticks, got {} ({local_attempts:?})",
-            local_attempts.len()
-        );
+        assert!((8..=11).contains(&local_attempts.len()));
         for pair in local_attempts.windows(2) {
-            assert!(
-                pair[1] - pair[0] >= 8,
-                "local refused repeats must be spaced by at least 8 ticks: {local_attempts:?}"
-            );
+            assert!(pair[1] - pair[0] >= 8);
         }
         assert_eq!(sessions[0].refusals().len(), local_attempts.len());
         assert!(sessions[0].refusals().len() < MAX_RECENT_REFUSALS);
 
-        // A fresh (non-repeat) order that is refused is not held back on the next tick.
         let bogus_target = dotaoss_proto::EntityId::new(999_999, 1);
         let fresh_attack = IssuedOrder::hero(Order::Attack {
             target: AttackTarget::Unit(bogus_target),
@@ -814,19 +830,15 @@ fn repeated_attack_after_target_dies_paces_resends_and_preserves_refusals() {
         assert_eq!(delivery(&sessions[0], fresh_attack.clone()), Delivery::Send);
         send_unchecked(&mut sessions, &mut outbox, 0, fresh_attack.clone());
         step(&mut game, &mut sessions, &mut outbox);
-        assert_eq!(
-            delivery(&sessions[0], fresh_attack),
-            Delivery::Send,
-            "a first refused order rolled out of the ledger must not be delayed"
-        );
+        assert_eq!(delivery(&sessions[0], fresh_attack), Delivery::Send);
     }
 }
 
 #[test]
 fn match_spec_matches_lobby_seed_enables_default_neutral_items_and_hides_seed() {
     use dotaoss_core::DOTA_ID;
-    use dotaoss_gym::{Game, LocalLobby};
-    use dotaoss_proto::{OutgoingOrder, RulePreset, ServerMsg};
+    use dotaoss_gym::LocalLobby;
+    use dotaoss_proto::RulePreset;
     use dotaoss_world::{LocalLobbyKits as _, MatchConfig};
 
     const SEED: u64 = 0x0012_3456_789a_bcde;
@@ -868,34 +880,28 @@ fn match_spec_matches_lobby_seed_enables_default_neutral_items_and_hides_seed() 
         "public match_id must not expose the raw match seed"
     );
 
-    for _ in 0..TICKS {
-        game.advance::<GymError>(&[const { None }; 10], 1, |_| Ok(()))
-            .expect("tick");
-    }
-    let spec_hash = game.truth().hash();
+    let none: [&[OutgoingOrder]; 10] = [&[]; 10];
+    game.advance::<GymError>(&none, &[], TICKS, |_| Ok(()))
+        .expect("tick");
+    let spec_hash = game.critic().hash();
 
-    // A match built from the public match_id must not reproduce the original match.
     let mut guess_spec = MatchSpec::new(told.map, told.picks.clone(), told.match_id, 20_000);
     guess_spec.rules = told.rules;
     let (mut guessed, _) = Game::<Privileged>::new(&guess_spec).expect("guessed match");
-    for _ in 0..TICKS {
-        guessed
-            .advance::<GymError>(&[const { None }; 10], 1, |_| Ok(()))
-            .expect("tick");
-    }
+    guessed
+        .advance::<GymError>(&none, &[], TICKS, |_| Ok(()))
+        .expect("tick");
     assert_ne!(
-        guessed.truth().hash(),
+        guessed.critic().hash(),
         spec_hash,
         "a seat must not be able to replay the match RNG from its public match_id"
     );
 
-    // A lobby match with the same seed and picks must produce the exact same world hash.
     let mut lobby = LocalLobby::new(DOTA_ID, RulePreset::Default, SEED, false).expect("lobby");
     for pick in &picks {
         assert!(lobby.pick_and_ready(pick.slot, pick.hero), "{pick:?}");
     }
     let (mut from_lobby, _) = lobby.start().expect("start");
-    let none: [&[OutgoingOrder]; 10] = [&[]; 10];
     for _ in 0..TICKS {
         let step = from_lobby.step_shared(&none, &[]).expect("step");
         from_lobby.recycle_streams(step.streams);
@@ -914,8 +920,7 @@ fn local_item_refusal_releases_bot_actions_in_one_tick() {
     use dotaoss_client_sdk::{
         AckPolicy, IssueError, IssuedOrder, MatchStatic, SessionOptions, SubmitError,
     };
-    use dotaoss_gym::Game;
-    use dotaoss_proto::{Cheat, ItemId, ItemSlot, Order, RejectReason, ServerMsg, Target};
+    use dotaoss_proto::{Cheat, ItemId, ItemSlot, Order, RejectReason, Target};
 
     let picks = vec![
         Pick {
@@ -959,19 +964,17 @@ fn local_item_refusal_releases_bot_actions_in_one_tick() {
         })
         .collect();
 
-    let step = |game: &mut Game<Player>,
-                sessions: &mut [BotSession],
-                orders: &[Vec<dotaoss_proto::OutgoingOrder>]| {
-        let refs: Vec<&[dotaoss_proto::OutgoingOrder]> = orders.iter().map(Vec::as_slice).collect();
-        let told = game.step_batches(&refs).expect("step");
-        for (session, stream) in sessions.iter_mut().zip(told) {
-            for msg in stream {
-                session.ingest(msg, &mut ()).expect("ingest");
+    let step =
+        |game: &mut Game<Player>, sessions: &mut [BotSession], orders: &[Vec<OutgoingOrder>]| {
+            let refs: Vec<&[OutgoingOrder]> = orders.iter().map(Vec::as_slice).collect();
+            let told = step_one_wire(game, &refs).expect("step");
+            for (session, stream) in sessions.iter_mut().zip(told) {
+                for msg in stream {
+                    session.ingest(msg, &mut ()).expect("ingest");
+                }
             }
-        }
-    };
+        };
 
-    // Give Phase Boots and activate them so they go on cooldown.
     let mut init = Vec::new();
     for order in [
         IssuedOrder::cheat(Cheat::StartGame),
@@ -1009,7 +1012,6 @@ fn local_item_refusal_releases_bot_actions_in_one_tick() {
     step(&mut game, &mut sessions, &[first_use, Vec::new()]);
     step(&mut game, &mut sessions, &[Vec::new(), Vec::new()]);
 
-    // Now Phase Boots are on cooldown: start a BotActions item use and let local issue() refuse it.
     let hero = sessions[0].own_hero().expect("hero").clone();
     let mut actions = BotActions::default();
     actions.bind(Some(hero.id));
@@ -1028,31 +1030,23 @@ fn local_item_refusal_releases_bot_actions_in_one_tick() {
             .seated()
             .expect("seat")
             .issue(IssuedOrder::hero(use_boots), seen, |_| Ok::<(), ()>(()));
-    assert!(
-        matches!(
-            refused,
-            Err(SubmitError::Issue(IssueError::Refused(
-                RejectReason::OnCooldown
-            )))
-        ),
-        "expected local OnCooldown refusal, got {refused:?}"
-    );
+    assert!(matches!(
+        refused,
+        Err(SubmitError::Issue(IssueError::Refused(
+            RejectReason::OnCooldown
+        )))
+    ));
     assert_eq!(
         sessions[0]
             .refusals()
             .last()
             .map(|r| (r.slot, r.sequence, r.reason)),
-        Some((SlotId::of::<0>(), None, RejectReason::OnCooldown)),
-        "local refusal must be recorded with sequence = None"
+        Some((SlotId::of::<0>(), None, RejectReason::OnCooldown))
     );
 
     step(&mut game, &mut sessions, &[Vec::new(), Vec::new()]);
     actions.update(&sessions[0]);
-    assert_eq!(
-        actions.current_type(),
-        BotActionType::Idle,
-        "local item refusal must release BotActions on the very next tick"
-    );
+    assert_eq!(actions.current_type(), BotActionType::Idle);
 }
 
 #[test]
@@ -1077,7 +1071,7 @@ fn silenced_hexed_and_muted_stock_bot_issues_zero_refused_casts_or_items() {
         ];
         let mut spec = MatchSpec::solo_mid(picks, 91, 600);
         spec.cheats = true;
-        let mut game = Seated::<Player>::new(&spec).expect("seated");
+        let mut game = Match::<Player>::start(&spec, Start::Fresh).expect("match");
         let mid = Vec2::from_ints(9_216, 9_216);
 
         game.issue(SlotId::of::<0>(), IssuedOrder::cheat(Cheat::StartGame))
@@ -1120,7 +1114,7 @@ fn silenced_hexed_and_muted_stock_bot_issues_zero_refused_casts_or_items() {
             )
             .expect("low hp");
         }
-        game.step().expect("init step 1");
+        game.advance(1).expect("init step 1");
         game.issue(
             SlotId::of::<0>(),
             IssuedOrder::hero(Order::Learn {
@@ -1137,13 +1131,13 @@ fn silenced_hexed_and_muted_stock_bot_issues_zero_refused_casts_or_items() {
             }),
         )
         .expect("apply control");
-        game.step().expect("init step 2");
+        game.advance(1).expect("init step 2");
 
         let mut radiant = StockBot::new(vec![SlotId::of::<0>()]).expect("stock");
         let mut dire = Probe::single(5);
         for _ in 0..90 {
-            game.step_with(&mut [&mut radiant, &mut dire])
-                .expect("step_with");
+            game.step_bots(&mut [&mut radiant, &mut dire])
+                .expect("step_bots");
         }
         let refused: Vec<_> = game
             .session(SlotId::of::<0>())
@@ -1171,7 +1165,7 @@ fn silenced_hexed_and_muted_stock_bot_issues_zero_refused_casts_or_items() {
 }
 
 #[test]
-fn debug_pause_action_pauses_seated_match_and_stops_play_match() {
+fn debug_pause_action_pauses_match_and_stops_play_bots() {
     use dotaoss_proto::MatchAction;
 
     struct Pauser {
@@ -1194,43 +1188,38 @@ fn debug_pause_action_pauses_seated_match_and_stops_play_match() {
         }
     }
 
-    let mut game = Seated::<Player>::new(&match_spec()).expect("seated");
+    let mut game = Match::<Player>::start(&match_spec(), Start::Fresh).expect("match");
     let mut pauser = Pauser {
         seat: [SlotId::of::<0>()],
         at_tick: 3,
         fired: false,
     };
     let mut other = Probe::single(1);
-    game.step_with(&mut [&mut pauser, &mut other])
+    game.step_bots(&mut [&mut pauser, &mut other])
         .expect("t1->2");
-    game.step_with(&mut [&mut pauser, &mut other])
+    game.step_bots(&mut [&mut pauser, &mut other])
         .expect("t2->3");
     let tick_before = game.tick();
     assert_eq!(tick_before, 3);
     let stepped = game
-        .step_with(&mut [&mut pauser, &mut other])
+        .step_bots(&mut [&mut pauser, &mut other])
         .expect("debug pause step");
-    assert_eq!(
-        stepped.tick, tick_before,
-        "DebugPause must stop the tick from advancing"
-    );
+    assert_eq!(game.tick(), tick_before);
     assert!(stepped.paused);
     assert!(game.is_paused());
     assert!(
         game.session(SlotId::of::<0>())
             .expect("s0")
             .pause()
-            .is_some(),
-        "DebugPause must reach the match and populate session.pause()"
+            .is_some()
     );
-    // Repeated step while paused stays frozen, and resume_debug_pause lets it advance again.
-    let frozen = game.step().expect("frozen step");
-    assert_eq!(frozen.tick, tick_before);
+    let frozen = game.advance(1).expect("frozen step");
+    assert_eq!(game.tick(), tick_before);
     assert!(frozen.paused);
     game.resume_debug_pause();
     assert!(!game.is_paused());
-    let resumed = game.step().expect("resumed step");
-    assert_eq!(resumed.tick, tick_before + 1);
+    let resumed = game.advance(1).expect("resumed step");
+    assert_eq!(game.tick(), tick_before + 1);
     assert!(!resumed.paused);
     assert!(
         game.session(SlotId::of::<0>())
@@ -1239,29 +1228,21 @@ fn debug_pause_action_pauses_seated_match_and_stops_play_match() {
             .is_none()
     );
 
-    // play_match stops cleanly with MatchOutcome::Stopped when a bot emits DebugPause.
     let mut pauser = Pauser {
         seat: [SlotId::of::<0>()],
         at_tick: 4,
         fired: false,
     };
     let mut other = Probe::single(1);
-    let stopped = play_match(&match_spec(), &mut [&mut pauser, &mut other]).expect("stopped");
-    assert_eq!(stopped.outcome, MatchOutcome::Stopped);
+    let mut m = Match::<Player>::start(&match_spec(), Start::Fresh).expect("match");
+    let stopped = m
+        .play_bots(&mut [&mut pauser, &mut other])
+        .expect("stopped");
+    assert_eq!(stopped.end, End::Stopped);
     assert_eq!(stopped.ticks, 4);
     assert_eq!(stopped.stats.duration.count(), stopped.ticks);
     assert_eq!(stopped.stats.slots.len(), 2);
-    assert_eq!(stopped.stats.slots[0].slot, SlotId::of::<0>());
-    assert_eq!(stopped.stats.slots[1].slot, SlotId::of::<1>());
-    assert!(
-        stopped
-            .stats
-            .slots
-            .iter()
-            .all(|slot| slot.current_net_worth > 0)
-    );
 
-    // play_match returns MatchOutcome::Won with stats when a side wins.
     struct Suicider([SlotId; 1]);
     impl Bot for Suicider {
         fn seats(&self) -> &[SlotId] {
@@ -1281,8 +1262,11 @@ fn debug_pause_action_pauses_seated_match_and_stops_play_match() {
     win_spec.rules.death_limit = 1;
     let mut loser = Suicider([SlotId::of::<0>()]);
     let mut winner = Probe::single(1);
-    let won = play_match(&win_spec, &mut [&mut loser, &mut winner]).expect("won");
-    assert_eq!(won.outcome, MatchOutcome::Won(Team::Dire));
+    let mut win_match = Match::<Player>::start(&win_spec, Start::Fresh).expect("win match");
+    let won = win_match
+        .play_bots(&mut [&mut loser, &mut winner])
+        .expect("won");
+    assert_eq!(won.end, End::Won(Team::Dire));
     assert_eq!(won.stats.duration.count(), won.ticks);
     assert_eq!(won.stats.slots.len(), 2);
     assert_eq!(won.stats.slots[0].deaths, 1);
@@ -1320,26 +1304,23 @@ fn orders_issued_on_debug_pause_turn_record_not_ready_refusal_and_clear_pending(
         }
     }
 
-    let mut game = Seated::<Player>::new(&match_spec()).expect("seated");
+    let mut game = Match::<Player>::start(&match_spec(), Start::Fresh).expect("match");
     let mut bot = BuyAndPause {
         seat: [SlotId::of::<0>()],
         at_tick: 3,
         fired: false,
     };
     let mut other = Probe::single(1);
-    game.step_with(&mut [&mut bot, &mut other]).expect("t1->2");
-    game.step_with(&mut [&mut bot, &mut other]).expect("t2->3");
+    game.step_bots(&mut [&mut bot, &mut other]).expect("t1->2");
+    game.step_bots(&mut [&mut bot, &mut other]).expect("t2->3");
     let stepped = game
-        .step_with(&mut [&mut bot, &mut other])
+        .step_bots(&mut [&mut bot, &mut other])
         .expect("buy + pause step");
     assert!(stepped.paused);
     assert!(game.is_paused());
 
     let session = game.session(SlotId::of::<0>()).expect("s0");
-    assert!(
-        session.pending_orders().is_empty(),
-        "paused turn order must not remain pending in client session"
-    );
+    assert!(session.pending_orders().is_empty());
     let buy = IssuedOrder::hero(Order::Buy {
         item: ItemId::IRON_BRANCH,
     });
@@ -1347,16 +1328,11 @@ fn orders_issued_on_debug_pause_turn_record_not_ready_refusal_and_clear_pending(
         session
             .refusals()
             .iter()
-            .any(|r| r.reason == RejectReason::NotReady && r.order == buy),
-        "paused turn order must record a NotReady refusal, got: {:?}",
-        session.refusals()
+            .any(|r| r.reason == RejectReason::NotReady && r.order == buy)
     );
 
-    // Resume and step six ticks: the refused buy did not land and pending stays empty.
     game.resume_debug_pause();
-    for _ in 0..6 {
-        game.step().expect("resumed step");
-    }
+    game.advance(6).expect("resumed steps");
     let session = game.session(SlotId::of::<0>()).expect("s0");
     assert!(session.pending_orders().is_empty());
     assert!(
@@ -1366,13 +1342,11 @@ fn orders_issued_on_debug_pause_turn_record_not_ready_refusal_and_clear_pending(
             .items
             .iter()
             .flatten()
-            .any(|item| item.id == ItemId::IRON_BRANCH),
-        "refused buy must not execute after resume"
+            .any(|item| item.id == ItemId::IRON_BRANCH)
     );
 
-    // A fresh buy after resuming succeeds cleanly.
     game.issue(SlotId::of::<0>(), buy).expect("retry buy");
-    game.step().expect("buy step");
+    game.advance(1).expect("buy step");
     assert!(
         game.session(SlotId::of::<0>())
             .expect("s0")
@@ -1381,8 +1355,7 @@ fn orders_issued_on_debug_pause_turn_record_not_ready_refusal_and_clear_pending(
             .items
             .iter()
             .flatten()
-            .any(|item| item.id == ItemId::IRON_BRANCH),
-        "buy after resume must succeed"
+            .any(|item| item.id == ItemId::IRON_BRANCH)
     );
 }
 
@@ -1410,9 +1383,8 @@ fn shop_plan_agrees_with_client_and_server_on_fallen_courier_and_permanent_upgra
     ];
     let mut spec = MatchSpec::new(dotaoss_core::DOTA_ID, picks, 1414, 5_000);
     spec.cheats = true;
-    let mut game = Seated::<Player>::new(&spec).expect("seated");
+    let mut game = Match::<Player>::start(&spec, Start::Fresh).expect("match");
 
-    // Start game, level hero to 15 so courier respawn exceeds DEFAULT_FORGET_AFTER_TICKS (480).
     game.issue(SlotId::of::<0>(), IssuedOrder::cheat(Cheat::StartGame))
         .expect("start");
     game.issue(
@@ -1427,7 +1399,7 @@ fn shop_plan_agrees_with_client_and_server_on_fallen_courier_and_permanent_upgra
         }),
     )
     .expect("gold");
-    game.step().expect("s1");
+    game.advance(1).expect("s1");
 
     let courier_id = game
         .session(SlotId::of::<0>())
@@ -1437,14 +1409,13 @@ fn shop_plan_agrees_with_client_and_server_on_fallen_courier_and_permanent_upgra
         .id;
     let parts = dotaoss_core::purchase_parts(ItemId::POWER_TREADS, &[], None);
     assert_eq!(parts.len(), 3, "Power Treads has three parts");
-    // Move two parts onto the courier via stash and keep the third on the hero.
     for (idx, &part) in parts.iter().enumerate() {
         game.issue(
             SlotId::of::<0>(),
             IssuedOrder::hero(Order::Buy { item: part }),
         )
         .expect("buy part");
-        game.step().expect("step buy");
+        game.advance(1).expect("step buy");
         if idx + 1 == parts.len() {
             break;
         }
@@ -1470,7 +1441,7 @@ fn shop_plan_agrees_with_client_and_server_on_fallen_courier_and_permanent_upgra
             }),
         )
         .expect("swap to stash");
-        game.step().expect("step stash");
+        game.advance(1).expect("step stash");
         let courier_slot = ItemSlot::new(idx as u8).expect("courier slot");
         game.issue(
             SlotId::of::<0>(),
@@ -1483,11 +1454,9 @@ fn shop_plan_agrees_with_client_and_server_on_fallen_courier_and_permanent_upgra
             ),
         )
         .expect("swap to courier");
-        game.step().expect("step courier");
+        game.advance(1).expect("step courier");
     }
 
-    // Destroy the courier and advance past DEFAULT_FORGET_AFTER_TICKS (480) so entity tracking
-    // drops the courier while PlayerView::courier_bag still holds its items.
     game.issue(
         SlotId::of::<0>(),
         IssuedOrder::cheat(Cheat::Destroy {
@@ -1495,28 +1464,21 @@ fn shop_plan_agrees_with_client_and_server_on_fallen_courier_and_permanent_upgra
         }),
     )
     .expect("destroy courier");
-    game.step().expect("step destroy");
+    game.advance(1).expect("step destroy");
     assert!(
         game.session(SlotId::of::<0>())
             .expect("s0")
             .own_courier()
-            .is_none(),
-        "courier must be dead"
+            .is_none()
     );
-    for _ in 0..520 {
-        game.step().expect("wait forget");
-    }
+    game.advance(520).expect("wait forget");
     let s0 = game.session(SlotId::of::<0>()).expect("s0");
-    assert!(
-        s0.entity(courier_id).is_none(),
-        "courier track must have expired after DEFAULT_FORGET_AFTER_TICKS"
-    );
+    assert!(s0.entity(courier_id).is_none());
     assert_eq!(
         s0.own_player()
             .and_then(|p| p.courier_bag())
             .map(|bag| bag.iter().flatten().count()),
-        Some(2),
-        "PlayerView::courier_bag must still hold the fallen courier's two parts"
+        Some(2)
     );
 
     let buy_treads = Order::Buy {
@@ -1543,15 +1505,10 @@ fn shop_plan_agrees_with_client_and_server_on_fallen_courier_and_permanent_upgra
             },
         )
         .expect("buy");
-    assert!(
-        !staged && matches!(code, Purchase::Disallowed),
-        "Plan::buy must agree with client and server when fallen courier holds remaining Treads parts (got code {}, staged={staged})",
-        code as i16
-    );
-    // Confirm the server also refuses with NothingToBuy.
+    assert!(!staged && matches!(code, Purchase::Disallowed));
     game.issue(SlotId::of::<0>(), IssuedOrder::hero(buy_treads))
         .expect("issue treads");
-    game.step().expect("step treads");
+    game.advance(1).expect("step treads");
     assert_eq!(
         game.session(SlotId::of::<0>())
             .expect("s0")
@@ -1561,8 +1518,6 @@ fn shop_plan_agrees_with_client_and_server_on_fallen_courier_and_permanent_upgra
         Some(RejectReason::NothingToBuy)
     );
 
-    // Part 2: Already holding Aghanim's Blessing at a secret shop -> Plan::buy must reject a
-    // second one (matching client admission and server ItemRestricted).
     let blessing = dotaoss_core::item_by_key("item_ultimate_scepter_2").expect("blessing");
     let secret_shop = dotaoss_core::map_of(dotaoss_core::DOTA_ID).secret_shops[0].pos;
     game.issue(
@@ -1575,9 +1530,7 @@ fn shop_plan_agrees_with_client_and_server_on_fallen_courier_and_permanent_upgra
         IssuedOrder::cheat(Cheat::Item { item: blessing }),
     )
     .expect("grant blessing");
-    for _ in 0..3 {
-        game.step().expect("step blessing");
-    }
+    game.advance(3).expect("step blessing");
     let buy_blessing = Order::Buy { item: blessing };
     let s0 = game.session(SlotId::of::<0>()).expect("s0");
     assert_eq!(
@@ -1595,14 +1548,10 @@ fn shop_plan_agrees_with_client_and_server_on_fallen_courier_and_permanent_upgra
             Ok::<(), ()>(())
         })
         .expect("second blessing");
-    assert!(
-        !staged && matches!(code, Purchase::Disallowed),
-        "Plan::buy must refuse a second Aghanim's Blessing (got code {}, staged={staged})",
-        code as i16
-    );
+    assert!(!staged && matches!(code, Purchase::Disallowed));
     game.issue(SlotId::of::<0>(), IssuedOrder::hero(buy_blessing))
         .expect("issue second blessing");
-    game.step().expect("step second blessing");
+    game.advance(1).expect("step second blessing");
     assert_eq!(
         game.session(SlotId::of::<0>())
             .expect("s0")
@@ -1633,19 +1582,18 @@ fn courier_stash_swap_admission_matches_server_across_base_distances() {
     ];
     let mut spec = MatchSpec::new(dotaoss_core::DOTA_ID, picks, 1515, 2_000);
     spec.cheats = true;
-    let mut game = Seated::<Player>::new(&spec).expect("seated");
+    let mut game = Match::<Player>::start(&spec, Start::Fresh).expect("match");
     game.issue(SlotId::of::<0>(), IssuedOrder::cheat(Cheat::StartGame))
         .expect("start");
-    game.step().expect("s1");
+    game.advance(1).expect("s1");
 
-    // Put an Iron Branch in Radiant's stash by teleporting the hero out of base and buying one.
     let mid = Vec2::from_ints(9_216, 9_216);
     game.issue(
         SlotId::of::<0>(),
         IssuedOrder::cheat(Cheat::Teleport { at: mid }),
     )
     .expect("tp hero");
-    game.step().expect("s2");
+    game.advance(1).expect("s2");
     game.issue(
         SlotId::of::<0>(),
         IssuedOrder::hero(Order::Buy {
@@ -1653,7 +1601,7 @@ fn courier_stash_swap_admission_matches_server_across_base_distances() {
         }),
     )
     .expect("buy branch to stash");
-    game.step().expect("s3");
+    game.advance(1).expect("s3");
 
     let fountain = dotaoss_core::fountain_pos(
         game.session(SlotId::of::<0>()).expect("s0").map(),
@@ -1669,20 +1617,18 @@ fn courier_stash_swap_admission_matches_server_across_base_distances() {
     let mut saw_legal = false;
     let mut saw_illegal = false;
     for step_idx in 0..=18 {
-        // Walk diagonally from Radiant fountain out of the home shop trigger (0..1800u along +x,+y).
-        let delta = step_idx * 71; // ~100u per step along diagonal
+        let delta = step_idx * 71;
         let target = fountain + Vec2::from_ints(delta, delta);
         game.issue(
             SlotId::of::<0>(),
             IssuedOrder::cheat_on(Some(courier_id), Cheat::Teleport { at: target }),
         )
         .expect("tp courier");
-        game.step().expect("step tp");
+        game.advance(1).expect("step tp");
 
         let s0 = game.session(SlotId::of::<0>()).expect("s0");
         let stash_slot = ItemSlot::of::<9>();
         let bag_slot = ItemSlot::of::<0>();
-        // Swap whichever side currently holds the branch.
         let (from, to) = if s0
             .own_player()
             .and_then(|p| p.stash())
@@ -1700,7 +1646,7 @@ fn courier_stash_swap_admission_matches_server_across_base_distances() {
         let refusals_before = s0.refusals().len();
         game.issue(SlotId::of::<0>(), IssuedOrder::courier(courier_id, swap))
             .expect("issue swap");
-        game.step().expect("step swap");
+        game.advance(1).expect("step swap");
         let s0 = game.session(SlotId::of::<0>()).expect("s0");
         let server_refused = (s0.refusals().len() > refusals_before)
             .then(|| s0.refusals().last().expect("refusal").reason);

@@ -136,6 +136,21 @@ impl MatchSpec {
         Self::with_preset(map, preset, picks, seed, tick_limit)
     }
 
+    /// Returns a copy of this match spec with Radiant and Dire swapped across all picks under
+    /// the same seed. Applying `mirrored` twice restores the original picks.
+    #[must_use]
+    pub fn mirrored(&self) -> Self {
+        let mut mirrored = self.clone();
+        for pick in &mut mirrored.picks {
+            pick.team = match pick.team {
+                dotaoss_proto::Team::Radiant => dotaoss_proto::Team::Dire,
+                dotaoss_proto::Team::Dire => dotaoss_proto::Team::Radiant,
+                other => other,
+            };
+        }
+        mirrored
+    }
+
     /// The largest delay any seat's order can take, in ticks.
     pub(crate) fn longest_delay(&self) -> u32 {
         self.order_delays
@@ -143,5 +158,35 @@ impl MatchSpec {
             .map(|delay| delay.base.saturating_add(delay.jitter))
             .max()
             .unwrap_or(0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dotaoss_proto::{HeroId, SlotId, Team};
+
+    #[test]
+    fn mirrored_swaps_sides_under_same_seed_and_is_an_involution() {
+        let picks = vec![
+            Pick {
+                slot: SlotId::of::<0>(),
+                team: Team::Radiant,
+                hero: HeroId::PUDGE,
+            },
+            Pick {
+                slot: SlotId::of::<5>(),
+                team: Team::Dire,
+                hero: HeroId::SHADOW_FIEND,
+            },
+        ];
+        let spec = MatchSpec::solo_mid(picks, 42, 600);
+        let swapped = spec.mirrored();
+        assert_eq!(swapped.seed, spec.seed);
+        assert_eq!(swapped.picks[0].team, Team::Dire);
+        assert_eq!(swapped.picks[0].hero, HeroId::PUDGE);
+        assert_eq!(swapped.picks[1].team, Team::Radiant);
+        assert_eq!(swapped.picks[1].hero, HeroId::SHADOW_FIEND);
+        assert_eq!(swapped.mirrored().picks, spec.picks);
     }
 }

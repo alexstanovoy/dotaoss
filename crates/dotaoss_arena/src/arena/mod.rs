@@ -4,12 +4,14 @@ use dotaoss_world::LocalLobbyKits as _;
 use std::{
     ffi::OsString,
     io::{self, Write},
+    sync::mpsc::sync_channel,
     thread,
     time::Instant,
 };
 
-use dotaoss_gym::{LocalLobby, Privileged, Seated};
-use dotaoss_proto::Team;
+use dotaoss_bot_sdk::{Bot, BotError, BotRng, BotSession, Commands, Turn};
+use dotaoss_gym::{LocalLobby, Match, Privileged, seat_seed};
+use dotaoss_proto::{EventKind, SlotId, Team, Tick, UnitKind};
 use serde_json::json;
 
 use dotaoss_lua::{
@@ -23,9 +25,8 @@ mod summary;
 #[cfg(test)]
 mod tests;
 
-use dotaoss_bot_sdk::{Bot, BotError, Commands, Turn};
 use options::Options;
-use summary::{Measurements, Summary};
+use summary::{ArenaTeamStats, Measurements, Summary};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const TEAMS: [Team; 2] = [Team::Radiant, Team::Dire];
@@ -107,8 +108,7 @@ fn play(options: &Options, modules: [ModuleBank; 2]) -> Result<Summary> {
     let packs = draft::select(&mut lobby, options, modules)?;
     let cm_summary = draft::CmDraftSummary::from_lobby(&lobby);
     let draft_stats = [packs[0].draft_stats(), packs[1].draft_stats()];
-    let (mut game, info) =
-        Seated::<Privileged>::from_lobby(lobby, options.seed, options.max_ticks)?;
+    let (mut game, info) = Match::<Privileged>::from_lobby(lobby, options.seed, options.max_ticks)?;
     let [left, right] = packs;
     let teams = [
         Measured::new(left.gameplay(options)?),
@@ -116,10 +116,204 @@ fn play(options: &Options, modules: [ModuleBank; 2]) -> Result<Summary> {
     ];
     let mut metrics = Measurements::new(draft_stats, cm_summary);
     let stack_size = dotaoss_lua::required_stack_size(&options.limits);
-    let totals = game.play_teams_with_stack(teams, options.parallel, stack_size, |teams| {
-        metrics.record(teams);
-    })?;
+    let totals = play_arena_teams(
+        &mut game,
+        teams,
+        options.seed,
+        options.max_ticks,
+        options.parallel,
+        stack_size,
+        |teams| metrics.record(teams),
+    )?;
     Ok(metrics.finish(&game, &info, options, totals))
+}
+
+struct DireJob {
+    bot: Box<Measured>,
+    rng: BotRng,
+    commands: Commands,
+    sessions: Vec<BotSession>,
+}
+
+fn think_team(
+    bot: &mut Measured,
+    rng: &mut BotRng,
+    commands: &mut Commands,
+    sessions: &[&BotSession],
+    tick: u32,
+) -> std::result::Result<(), BotError> {
+    commands.clear();
+    bot.think(
+        Turn {
+            tick: Tick::new(tick),
+            sessions,
+            rng,
+        },
+        commands,
+    )
+}
+
+fn play_arena_teams(
+    game: &mut Match<Privileged>,
+    [mut radiant, dire]: [Box<Measured>; 2],
+    seed: u64,
+    max_ticks: u32,
+    parallel: bool,
+    stack_size: usize,
+    mut observe: impl FnMut([&Measured; 2]),
+) -> Result<[ArenaTeamStats; 2]> {
+    let rad_slots: Vec<SlotId> = radiant.seats().to_vec();
+    let dir_slots: Vec<SlotId> = dire.seats().to_vec();
+    let mut rad_rng = BotRng::new(seat_seed(seed, usize::from(rad_slots[0].index())));
+    let mut dir_rng = BotRng::new(seat_seed(seed, usize::from(dir_slots[0].index())));
+    let mut rad_cmds = Commands::for_seats(&rad_slots)?;
+    let mut dir_cmds = Commands::for_seats(&dir_slots)?;
+    let split = rad_slots.len();
+
+    thread::scope(|scope| {
+        let (dispatch, jobs) = sync_channel::<DireJob>(1);
+        let (results, receive) = sync_channel(1);
+        if parallel {
+            thread::Builder::new()
+                .name("arena-dire".into())
+                .stack_size(stack_size)
+                .spawn_scoped(scope, move || {
+                    let mut anchored = false;
+                    for mut job in jobs {
+                        if !anchored {
+                            job.bot.set_stack_bytes(stack_size);
+                            anchored = true;
+                        }
+                        let tick = job.sessions[0].current().expect("seated turn").tick.index();
+                        let refs: Vec<&BotSession> = job.sessions.iter().collect();
+                        let result = think_team(
+                            job.bot.as_mut(),
+                            &mut job.rng,
+                            &mut job.commands,
+                            &refs,
+                            tick,
+                        );
+                        if results.send((job, result)).is_err() {
+                            break;
+                        }
+                    }
+                })?;
+        }
+
+        let mut totals = [ArenaTeamStats::default(); 2];
+        let mut dire = Some(dire);
+
+        loop {
+            let tick = game.tick();
+            if game.is_over() {
+                break;
+            }
+            let at_limit = tick >= max_ticks;
+            let rad_sessions: Vec<&BotSession> = rad_slots
+                .iter()
+                .map(|&slot| game.session(slot))
+                .collect::<std::result::Result<_, _>>()?;
+            if parallel {
+                let dir_sessions: Vec<BotSession> = dir_slots
+                    .iter()
+                    .map(|&slot| game.session(slot).cloned())
+                    .collect::<std::result::Result<_, _>>()?;
+                let job = DireJob {
+                    bot: dire.take().expect("one pending dire bot"),
+                    rng: dir_rng.clone(),
+                    commands: Commands::for_seats(&dir_slots)?,
+                    sessions: dir_sessions,
+                };
+                dispatch.send(job).map_err(|_| "arena worker stopped")?;
+                let left = think_team(
+                    radiant.as_mut(),
+                    &mut rad_rng,
+                    &mut rad_cmds,
+                    &rad_sessions,
+                    tick,
+                );
+                let (job, right) = receive.recv().map_err(|_| "arena worker stopped")?;
+                dir_rng = job.rng;
+                dir_cmds = job.commands;
+                dire = Some(job.bot);
+                left?;
+                right?;
+            } else {
+                let dir_sessions: Vec<&BotSession> = dir_slots
+                    .iter()
+                    .map(|&slot| game.session(slot))
+                    .collect::<std::result::Result<_, _>>()?;
+                think_team(
+                    radiant.as_mut(),
+                    &mut rad_rng,
+                    &mut rad_cmds,
+                    &rad_sessions,
+                    tick,
+                )?;
+                think_team(
+                    dire.as_deref_mut().expect("dire bot"),
+                    &mut dir_rng,
+                    &mut dir_cmds,
+                    &dir_sessions,
+                    tick,
+                )?;
+            }
+
+            observe([&radiant, dire.as_deref().expect("joined dire bot")]);
+
+            if at_limit {
+                break;
+            }
+
+            totals[0].issued += count_deliverable(game, &rad_cmds)?;
+            totals[1].issued += count_deliverable(game, &dir_cmds)?;
+            game.give(&rad_cmds)?;
+            game.give(&dir_cmds)?;
+            if game.is_paused() {
+                let _ = game.advance(1)?;
+                break;
+            }
+            let progress = game.advance_with_facts(1, |released, events, rejected| {
+                for command in released {
+                    totals[usize::from(dir_slots.contains(&command.slot))].released += 1;
+                }
+                for (seat, &count) in rejected.iter().enumerate() {
+                    totals[usize::from(seat >= split)].rejected += count as u64;
+                }
+                for event in events {
+                    if let dotaoss_world::Event::Fact {
+                        kind:
+                            EventKind::StructureDestroyed {
+                                team,
+                                kind: UnitKind::Tower,
+                                ..
+                            },
+                        ..
+                    } = event
+                        && let Some(loser) = dotaoss_core::side_index(*team)
+                    {
+                        totals[1 - loser].towers += 1;
+                    }
+                }
+            })?;
+            if progress.winner().is_some() || progress.paused {
+                break;
+            }
+        }
+        Ok(totals)
+    })
+}
+
+fn count_deliverable(game: &Match<Privileged>, commands: &Commands) -> Result<u64> {
+    use dotaoss_bot_sdk::orders::{Delivery, delivery};
+    let mut count = 0u64;
+    for (slot, order) in commands.iter() {
+        let session = game.session(slot)?;
+        if delivery(session, order.clone()) == Delivery::Send {
+            count += 1;
+        }
+    }
+    Ok(count)
 }
 
 const MAX_AOT_DEOPTS: usize = 64;
@@ -182,7 +376,7 @@ fn record_deopt_notes(deopts: &mut Vec<String>, truncated: &mut bool, notes: Vec
 }
 
 impl Bot for Measured {
-    fn seats(&self) -> &[dotaoss_proto::SlotId] {
+    fn seats(&self) -> &[SlotId] {
         self.lua.seats()
     }
     fn set_stack_bytes(&mut self, bytes: usize) {

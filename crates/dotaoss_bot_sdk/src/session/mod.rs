@@ -612,6 +612,11 @@ impl BotSession {
         self.item_uses.typed_refusals()
     }
 
+    /// Monotonic count of typed bot-order refusals ever recorded on this seat.
+    pub const fn order_refusals_total(&self) -> u64 {
+        self.item_uses.typed_refusals_total()
+    }
+
     /// Refusal of each body's latest unqueued item request, correlated by its sequence.
     pub fn item_use_refusals(&self) -> [Option<ItemUseRefusal>; 2] {
         self.item_uses.refusals()

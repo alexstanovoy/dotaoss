@@ -1,72 +1,74 @@
-//! A policy that sees only what its client sees, beside a training signal that sees everything.
+//! A policy that sees only its [`SeatView`], beside a critic that sees [`CriticView`].
 //!
 //! ```text
 //! cargo run --release -p dotaoss_gym --example privileged_read
 //! ```
 //!
-//! A critic may learn from the whole truth (the enemy's health behind the fog, say) while the
-//! policy it trains must act on what a real client would know. In the gym the two are different
-//! types: the policy below reads `SeatEpisode::seat`, a client session; the signal reads
-//! `SeatEpisode::truth`, which only a `SeatEpisode<_, Privileged>` has. Swap `Privileged` for
-//! `Player` and the signal no longer compiles, while the policy still does.
+//! A critic may learn from [`CriticView`] (the enemy's health behind the fog, say) while the
+//! policy it trains acts only on [`SeatView`]. Swap `Privileged` for `Player` and `game.critic()`
+//! no longer compiles, while `policy(seat)` still does.
 
-use dotaoss_client_sdk::{ClientSession, IssuedOrder};
+use dotaoss_bot_sdk::{BotOrder, SeatView, attack};
 use dotaoss_core::{DOTA_ID, map_of, rules_for};
-use dotaoss_gym::{
-    Episode, EpisodeConfig, GameId, MAX_SEATS, MatchSpec, Privileged, SeatEpisode, SeatOrders,
-};
-use dotaoss_proto::{HeroId, Order, Pick, RulePreset, SlotId, Team, Vec2};
+use dotaoss_gym::{CriticView, GameId, Match, MatchSpec, Privileged, Start};
+use dotaoss_proto::{AttackTarget, HeroId, Pick, RulePreset, SlotId, Team, Vec2};
 
 fn main() {
-    let config = EpisodeConfig {
-        decision_ticks: 3,
-        spec: Box::new(|game: GameId, _: &()| {
-            let pick = |slot, team, hero| Pick {
-                slot: SlotId::new(slot).expect("slot"),
-                team,
-                hero,
-            };
-            let picks = vec![
-                pick(0, Team::Radiant, HeroId::SHADOW_FIEND),
-                pick(1, Team::Dire, HeroId::PUDGE),
-            ];
-            let two_minutes = rules_for(DOTA_ID, RulePreset::SoloMid)
-                .pregame_ticks
-                .count()
-                + 2 * 60 * 30;
-            let seed = game
-                .seed(7, u64::from_le_bytes(*b"privread"))
-                .expect("a slot");
-            MatchSpec::solo_mid(picks, seed, two_minutes)
-        }),
-    };
-    let mut env = SeatEpisode::<(), Privileged>::start(&config, GameId { slot: 0, game: 0 }, ())
-        .expect("a game");
+    let picks = vec![
+        Pick {
+            slot: SlotId::of::<0>(),
+            team: Team::Radiant,
+            hero: HeroId::SHADOW_FIEND,
+        },
+        Pick {
+            slot: SlotId::of::<1>(),
+            team: Team::Dire,
+            hero: HeroId::PUDGE,
+        },
+    ];
+    let two_minutes = rules_for(DOTA_ID, RulePreset::SoloMid)
+        .pregame_ticks
+        .count()
+        + 2 * 60 * 30;
+    let seed = GameId { slot: 0, game: 0 }
+        .seed(7, u64::from_le_bytes(*b"privread"))
+        .expect("a slot");
+    let spec = MatchSpec::solo_mid(picks, seed, two_minutes);
+    let mut game = Match::<Privileged>::start(&spec, Start::Fresh).expect("a game");
+
     let (mut decisions, mut hidden, mut hidden_health) = (0u64, 0u64, 0i64);
     loop {
-        let mut orders: SeatOrders = [const { None }; MAX_SEATS];
-        for (seat, order) in orders.iter_mut().enumerate().take(env.seat_count()) {
-            *order = policy(env.seat(seat));
+        let mut cmds = game.commands();
+        for seat in game.seats() {
+            if let Some(order) = policy(seat) {
+                cmds.push(seat.slot(), order).expect("stage order");
+            }
         }
-        // The training signal: seat 0's view of the enemy hero's health, from the truth.
-        let truth = env.truth().full_view();
-        let enemy_health = truth
-            .player(SlotId::of::<1>())
-            .and_then(|player| player.unit)
-            .and_then(|unit| truth.unit(unit))
-            .map_or(0, |hero| hero.hp);
-        let seen_by_policy = enemy_seen(env.seat(0));
+        // The critic signal: seat 0's enemy hero's health from CriticView::omniscient.
+        let enemy_health = critic_enemy_hp(game.critic(), SlotId::of::<1>());
+        let seen_by_policy = game
+            .seat(SlotId::of::<0>())
+            .expect("seat 0")
+            .units()
+            .enemies()
+            .heroes()
+            .into_iter()
+            .next()
+            .is_some();
         decisions += 1;
         if !seen_by_policy {
             hidden += 1;
             hidden_health += i64::from(enemy_health);
         }
-        if let Some(finished) = env.step(&config, orders).expect("a step") {
+        game.give(&cmds).expect("give orders");
+        let progress = game.advance(3).expect("a step");
+        if progress.done() {
+            let report = game.report();
             println!(
-                "game over at tick {}: {decisions} decisions, the enemy hero hidden from seat 0's \
-                 client in {hidden} of them; the signal knew its health all along (mean {} hp \
-                 while hidden)",
-                finished.tick,
+                "game over at tick {}: {decisions} decisions, the enemy hero hidden from seat 0 \
+                 in {hidden} of them; the critic knew its health all along (mean {} hp while \
+                 hidden)",
+                report.ticks,
                 hidden_health / i64::try_from(hidden.max(1)).expect("a count")
             );
             return;
@@ -74,26 +76,22 @@ fn main() {
     }
 }
 
-/// The policy: only what this seat's own client knows. Walk to the middle every ten seconds.
-fn policy(session: &ClientSession) -> Option<IssuedOrder> {
-    let tick = session.current()?.tick.index();
-    session.own_hero()?;
+/// The actor policy: reads only `SeatView`. Walk to the middle every ten seconds.
+fn policy(seat: SeatView<'_>) -> Option<BotOrder> {
+    seat.hero()?;
     let [radiant, dire] = map_of(DOTA_ID).fountains;
     let middle = Vec2::from_ints(
         (radiant.x.to_int() + dire.x.to_int()) / 2,
         (radiant.y.to_int() + dire.y.to_int()) / 2,
     );
-    (tick % 300 < 3).then_some(IssuedOrder::hero(Order::Attack {
-        target: dotaoss_proto::AttackTarget::Pos(middle),
-    }))
+    (seat.tick().index() % 300 < 3).then_some(attack(AttackTarget::Pos(middle)))
 }
 
-/// Whether seat 0's client sees the enemy hero now.
-fn enemy_seen(session: &ClientSession) -> bool {
-    session.current().is_some_and(|view| {
-        view.player(SlotId::of::<1>())
-            .and_then(|player| player.unit)
-            .and_then(|unit| view.unit(unit))
-            .is_some()
-    })
+/// The critic signal: reads `CriticView::omniscient` (cannot be passed to `policy`).
+fn critic_enemy_hp(critic: CriticView<'_>, slot: SlotId) -> i32 {
+    let omni = critic.omniscient();
+    omni.player(slot)
+        .and_then(|player| player.unit)
+        .and_then(|unit| omni.unit(unit))
+        .map_or(0, |hero| hero.hp)
 }

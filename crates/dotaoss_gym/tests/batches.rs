@@ -1,18 +1,19 @@
-//! Several orders from one seat in one turn: what a client may send between two ticks.
+//! Several orders and lines from one seat in one turn: server bounds, ordering, and shared views.
 
 #![expect(clippy::unwrap_used, reason = "integration test helpers")]
 
 mod support;
 
-use dotaoss_bot_sdk::BotSession;
+use dotaoss_bot_sdk::{BotSession, Commands};
 use dotaoss_client_sdk::{AckPolicy, IssuedOrder, MatchStatic, SessionOptions};
 use dotaoss_gym::{
-    Episode, EpisodeConfig, Game, GameId, GymError, MAX_ORDERS_PER_TICK, MAX_SEATS, Privileged,
-    SeatBatches, SeatEpisode,
+    Access, End, Game, GymError, LocalMessage, MAX_LINES_PER_TICK, MAX_ORDERS_PER_TICK, Match,
+    MatchSpec, Player, Privileged, Start,
 };
 use dotaoss_proto::{
-    AbilitySlot, ItemId, Order, OutgoingOrder, RejectReason, ServerMsg, SlotId, Target, TickMode,
-    Vec2,
+    AbilitySlot, Audience, Body, Cheat, HeroId, ItemId, ItemSlot, LEN_PREFIX, Line, MapId,
+    NavTarget, Order, OutgoingOrder, Pick, Ping, PingAt, PingKind, RejectReason, ServerMsg, SlotId,
+    Target, Team, TickMode, Vec2, decode_payload, encode_frame_to_vec,
 };
 use dotaoss_world::LocalMatchKits as _;
 use dotaoss_world::local::LocalMatch;
@@ -20,7 +21,6 @@ use dotaoss_world::{MatchConfig, OrderDelay};
 
 use support::{duel, picks};
 
-/// A seat's session, built from its opening stream as a connected client builds it.
 fn session(seat: usize, opening: &[ServerMsg]) -> BotSession {
     let ServerMsg::MatchStart { info } = &opening[0] else {
         panic!("an opening begins with MatchStart");
@@ -38,11 +38,10 @@ fn session(seat: usize, opening: &[ServerMsg]) -> BotSession {
     session
 }
 
-/// One turn of seat 0: stop, learn its first ability, buy two cheap items, attack-move.
 fn turn() -> [Order; 5] {
     [
         Order::Move {
-            target: dotaoss_proto::NavTarget::None,
+            target: NavTarget::None,
         },
         Order::Learn {
             slot: AbilitySlot::of::<0>(),
@@ -59,8 +58,6 @@ fn turn() -> [Order; 5] {
     ]
 }
 
-/// The match the gym builds from `duel(seed, …)`, set up by hand the way a server's network loop
-/// takes a connection's orders: each in arrival order, through the same order line.
 fn reference(seed: u64) -> (LocalMatch, Vec<Vec<ServerMsg>>) {
     let secrets = dotaoss_world::MatchSecrets::seeded(seed);
     let spec = duel(seed, 60);
@@ -100,6 +97,28 @@ fn issue_unchecked(session: &mut BotSession, order: IssuedOrder) -> OutgoingOrde
     sent.expect("enqueued")
 }
 
+fn step_one<A: Access>(
+    game: &mut Game<A>,
+    orders: &[&[OutgoingOrder]],
+    lines: &[&[Line]],
+) -> Result<Vec<Vec<ServerMsg>>, GymError> {
+    let mut out = Vec::new();
+    game.advance::<GymError>(orders, lines, 1, |streams| {
+        out = streams
+            .iter()
+            .map(|stream| {
+                stream
+                    .iter()
+                    .cloned()
+                    .map(LocalMessage::into_wire)
+                    .collect()
+            })
+            .collect();
+        Ok(())
+    })?;
+    Ok(out)
+}
+
 #[test]
 fn a_seats_batch_is_what_the_server_makes_of_the_same_orders_in_one_turn() {
     let (mut game, opening) = Game::<Privileged>::new(&duel(23, 60)).expect("a game");
@@ -108,17 +127,12 @@ fn a_seats_batch_is_what_the_server_makes_of_the_same_orders_in_one_turn() {
         .into_iter()
         .map(|order| issue_unchecked(&mut client, IssuedOrder::hero(order)))
         .collect();
-    let streams = game.step_batches(&[&batch, &[]]).expect("a tick");
+    let streams = step_one(&mut game, &[&batch, &[]], &[]).expect("a tick");
 
     let (mut local, _) = reference(23);
     let told = local.step(&[&batch, &[]]).expect("a tick");
     assert_eq!(streams, told, "every seat is told the same");
-    assert_eq!(
-        format!("{:?}", game.truth().full_view()),
-        format!("{:?}", local.full_view()),
-        "the world is the same"
-    );
-    // And the turn did what a client meant: every order of it took effect.
+    assert_eq!(game.critic().hash(), local.hash(), "the world is the same");
     for message in streams[0].clone() {
         client.ingest(message, &mut ()).expect("folds");
     }
@@ -145,17 +159,17 @@ fn a_batch_over_the_servers_bound_is_refused_whole_before_anything_is_given() {
         issue_unchecked(
             client,
             IssuedOrder::hero(Order::Move {
-                target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(8_000, 8_000)),
+                target: NavTarget::Pos(Vec2::from_ints(8_000, 8_000)),
             }),
         )
     };
     let too_many: Vec<OutgoingOrder> = (0..=MAX_ORDERS_PER_TICK)
         .map(|_| walk(&mut client))
         .collect();
-    let before = format!("{:?}", game.truth().full_view());
+    let before = game.critic().hash();
     let tick = game.tick();
     assert_eq!(
-        game.step_batches(&[&too_many, &[]]),
+        step_one(&mut game, &[&too_many, &[]], &[]),
         Err(GymError::OrderBatch {
             seat: 0,
             len: MAX_ORDERS_PER_TICK + 1
@@ -166,15 +180,9 @@ fn a_batch_over_the_servers_bound_is_refused_whole_before_anything_is_given() {
         "seat 0 gave 65 orders for one tick; at most 64 take effect"
     );
     assert_eq!(game.tick(), tick, "no tick passed");
-    assert_eq!(
-        format!("{:?}", game.truth().full_view()),
-        before,
-        "nothing was given"
-    );
-    // The bound itself is accepted.
-    let streams = game
-        .step_batches(&[&too_many[..MAX_ORDERS_PER_TICK], &[]])
-        .expect("a full batch");
+    assert_eq!(game.critic().hash(), before, "nothing was given");
+    let streams =
+        step_one(&mut game, &[&too_many[..MAX_ORDERS_PER_TICK], &[]], &[]).expect("a full batch");
     assert!(
         !streams[0]
             .iter()
@@ -196,7 +204,6 @@ fn in_a_mixed_batch_only_the_refused_order_is_answered_and_the_others_take_effec
         Order::Buy {
             item: ItemId::TANGO,
         },
-        // A Demon Edge costs far more than a hero starts with.
         Order::Buy {
             item: ItemId::DEMON_EDGE,
         },
@@ -208,7 +215,7 @@ fn in_a_mixed_batch_only_the_refused_order_is_answered_and_the_others_take_effec
         .into_iter()
         .map(|order| issue_unchecked(&mut client, IssuedOrder::hero(order)))
         .collect();
-    let streams = game.step_batches(&[&batch, &[]]).expect("a tick");
+    let streams = step_one(&mut game, &[&batch, &[]], &[]).expect("a tick");
     let rejected: Vec<(u32, RejectReason)> = streams[0]
         .iter()
         .filter_map(|message| match message {
@@ -227,7 +234,6 @@ fn in_a_mixed_batch_only_the_refused_order_is_answered_and_the_others_take_effec
             .flatten()
             .any(|item| item.id == ItemId::TANGO)
     );
-    // item_tango costs 90.
     assert_eq!(
         client.own_player().and_then(|player| player.gold()),
         Some(gold - 90)
@@ -241,19 +247,10 @@ fn in_a_mixed_batch_only_the_refused_order_is_answered_and_the_others_take_effec
 }
 
 #[test]
-fn a_seat_episode_issues_several_orders_per_seat_per_turn() {
-    let config = EpisodeConfig {
-        decision_ticks: 3,
-        spec: Box::new(|_, _: &()| duel(9, 60)),
-    };
-    let mut env = SeatEpisode::<(), dotaoss_gym::Player, SeatBatches<4>>::start(
-        &config,
-        GameId { slot: 0, game: 0 },
-        (),
-    )
-    .expect("a game");
-    let mut action = SeatBatches::<4>::new();
-    for seat in 0..2 {
+fn a_match_issues_several_orders_per_seat_per_turn_via_commands() {
+    let mut m = Match::<Player>::start(&duel(9, 60), Start::Fresh).expect("a match");
+    let mut cmds = m.commands();
+    for slot in [SlotId::of::<0>(), SlotId::of::<1>()] {
         for order in [
             Order::Learn {
                 slot: AbilitySlot::of::<0>(),
@@ -265,12 +262,13 @@ fn a_seat_episode_issues_several_orders_per_seat_per_turn() {
                 item: ItemId::CLARITY,
             },
         ] {
-            action.push(seat, IssuedOrder::hero(order)).expect("room");
+            cmds.push(slot, IssuedOrder::hero(order)).expect("room");
         }
     }
-    assert!(env.step(&config, action).expect("a step").is_none());
-    for seat in 0..2 {
-        let hero = env.seat(seat).own_hero().expect("a hero");
+    m.give(&cmds).expect("give");
+    assert!(!m.advance(3).expect("advance").done());
+    for slot in [SlotId::of::<0>(), SlotId::of::<1>()] {
+        let hero = m.seat(slot).expect("seat").hero().expect("a hero");
         let held: Vec<ItemId> = hero.items.iter().flatten().map(|item| item.id).collect();
         assert!(
             held.contains(&ItemId::TANGO) && held.contains(&ItemId::CLARITY),
@@ -282,42 +280,15 @@ fn a_seat_episode_issues_several_orders_per_seat_per_turn() {
                 .is_some_and(|ability| ability.level == Some(1))
         );
     }
-    // A full batch refuses one more.
-    let mut full = SeatBatches::<1>::new();
-    full.push(
-        0,
-        IssuedOrder::hero(Order::Learn {
-            slot: AbilitySlot::of::<0>(),
-        }),
-    )
-    .expect("room");
-    assert_eq!(
-        full.push(
-            0,
-            IssuedOrder::hero(Order::Learn {
-                slot: AbilitySlot::of::<0>(),
-            })
-        ),
-        Err(GymError::OrderBatch { seat: 0, len: 2 })
-    );
-    assert!(
-        full.push(
-            MAX_SEATS,
-            IssuedOrder::seat(dotaoss_proto::SeatOrder::Glyph)
-        )
-        .is_err()
-    );
 }
 
-/// Buying a Tango then selling the first bag slot leaves no Tango; in the other order the sale
-/// finds the slot empty and is refused, and the Tango stays.
 fn buy_then_sell() -> [Order; 2] {
     [
         Order::Buy {
             item: ItemId::TANGO,
         },
         Order::Sell {
-            slot: dotaoss_proto::ItemSlot::of::<0>(),
+            slot: ItemSlot::of::<0>(),
         },
     ]
 }
@@ -351,7 +322,7 @@ fn a_game_applies_a_seats_batch_in_the_order_given() {
             .cloned()
             .map(|order| issue_unchecked(&mut client, IssuedOrder::hero(order)))
             .collect();
-        let streams = game.step_batches(&[&batch, &[]]).expect("a tick");
+        let streams = step_one(&mut game, &[&batch, &[]], &[]).expect("a tick");
         for message in streams[0].clone() {
             client.ingest(message, &mut ()).expect("folds");
         }
@@ -360,30 +331,22 @@ fn a_game_applies_a_seats_batch_in_the_order_given() {
 }
 
 #[test]
-fn a_seat_episode_gives_a_seats_orders_in_the_order_pushed() {
-    let config = EpisodeConfig {
-        decision_ticks: 1,
-        spec: Box::new(|_, _: &()| duel(13, 60)),
-    };
-    let mut env = SeatEpisode::<(), dotaoss_gym::Player, SeatBatches<2>>::start(
-        &config,
-        GameId { slot: 0, game: 0 },
-        (),
-    )
-    .expect("a game");
-    let mut action = SeatBatches::<2>::new();
+fn a_match_gives_a_seats_orders_in_the_order_pushed() {
+    let mut m = Match::<Player>::start(&duel(13, 60), Start::Fresh).expect("a match");
+    let mut cmds = m.commands();
     for order in buy_then_sell() {
-        action.push(0, IssuedOrder::hero(order)).expect("room");
+        cmds.push(SlotId::of::<0>(), IssuedOrder::hero(order))
+            .expect("room");
     }
-    assert!(env.step(&config, action).expect("a step").is_none());
+    m.give(&cmds).expect("give");
+    assert!(!m.advance(1).expect("advance").done());
     assert!(
-        !holds_tango(env.seat(0)),
+        !holds_tango(m.session(SlotId::of::<0>()).expect("s0")),
         "the second order sold what the first bought"
     );
 }
 
-fn five_v_five() -> dotaoss_gym::MatchSpec {
-    use dotaoss_proto::{HeroId, Pick, Team};
+fn five_v_five() -> MatchSpec {
     let picks = [
         HeroId::PUDGE,
         HeroId::AXE,
@@ -404,13 +367,20 @@ fn five_v_five() -> dotaoss_gym::MatchSpec {
         hero,
     })
     .collect();
-    dotaoss_gym::MatchSpec::new(dotaoss_proto::MapId(0), picks, 83, 120)
+    MatchSpec::new(MapId(0), picks, 83, 120)
 }
 
-fn assert_shared_seats(env: &SeatEpisode<()>, wire: &[BotSession]) {
+fn assert_shared_seats(m: &Match<Player>, wire: &[BotSession]) {
     use std::collections::BTreeSet;
-    let local_allocations: BTreeSet<_> = (0..10)
-        .map(|seat| std::ptr::from_ref(env.seat(seat).current().unwrap()))
+    let local_allocations: BTreeSet<_> = (0u8..10)
+        .map(|slot| {
+            std::ptr::from_ref(
+                m.session(SlotId::new(slot).unwrap())
+                    .unwrap()
+                    .current()
+                    .unwrap(),
+            )
+        })
         .collect();
     let wire_allocations: BTreeSet<_> = wire
         .iter()
@@ -418,13 +388,13 @@ fn assert_shared_seats(env: &SeatEpisode<()>, wire: &[BotSession]) {
         .collect();
     assert_eq!((local_allocations.len(), wire_allocations.len()), (2, 10));
     for (seat, independent) in wire.iter().enumerate() {
-        let local = env.seat(seat);
+        let local = m.session(SlotId::new(seat as u8).unwrap()).unwrap();
         assert_eq!(local, independent);
         let view = local.current().unwrap();
-        assert!(std::ptr::eq(
-            view,
-            env.seat(seat / 5 * 5).current().unwrap()
-        ));
+        let leader = m
+            .session(SlotId::new((seat / 5 * 5) as u8).unwrap())
+            .unwrap();
+        assert!(std::ptr::eq(view, leader.current().unwrap()));
         assert!(
             view.players
                 .iter()
@@ -436,9 +406,6 @@ fn assert_shared_seats(env: &SeatEpisode<()>, wire: &[BotSession]) {
 
 #[test]
 fn a_line_batch_over_the_per_tick_bound_is_refused_before_anything_is_given() {
-    use dotaoss_gym::MAX_LINES_PER_TICK;
-    use dotaoss_proto::{Audience, Body, Line, Ping, PingAt, PingKind};
-
     let (mut game, _) = Game::<Privileged>::new(&duel(19, 60)).expect("a game");
     let ping = Line {
         to: Audience::Team,
@@ -450,7 +417,7 @@ fn a_line_batch_over_the_per_tick_bound_is_refused_before_anything_is_given() {
     let too_many = vec![ping; MAX_LINES_PER_TICK + 1];
     let tick = game.tick();
     assert_eq!(
-        game.step_with_lines(&[&[], &[]], &[&too_many, &[]]),
+        step_one(&mut game, &[&[], &[]], &[&too_many, &[]]),
         Err(GymError::LineBatch {
             seat: 0,
             len: MAX_LINES_PER_TICK + 1,
@@ -466,81 +433,64 @@ fn a_line_batch_over_the_per_tick_bound_is_refused_before_anything_is_given() {
         "oversized line batch must not advance tick"
     );
     assert_eq!(
-        game.step_with_lines(&[&[], &[]], &[&[]]),
+        step_one(&mut game, &[&[], &[]], &[&[]]),
         Err(GymError::LineCount {
             expected: 2,
             got: 1
         })
     );
-    let one_over: Vec<_> = (0..=dotaoss_gym::MAX_LINES_PER_TICK)
-        .map(|_| dotaoss_proto::Line {
-            to: dotaoss_proto::Audience::Team,
-            body: dotaoss_proto::Body::Ping(dotaoss_proto::Ping {
-                kind: dotaoss_proto::PingKind::Regular,
-                at: dotaoss_proto::PingAt::Spot(Vec2::from_ints(1_000, 1_000)),
+    let one_over: Vec<_> = (0..=MAX_LINES_PER_TICK)
+        .map(|_| Line {
+            to: Audience::Team,
+            body: Body::Ping(Ping {
+                kind: PingKind::Regular,
+                at: PingAt::Spot(Vec2::from_ints(1_000, 1_000)),
             }),
         })
         .collect();
     assert_eq!(
-        game.step_with_lines(&[&[], &[]], &[&[], &one_over]),
+        step_one(&mut game, &[&[], &[]], &[&[], &one_over]),
         Err(GymError::LineBatch {
             seat: 1,
-            len: dotaoss_gym::MAX_LINES_PER_TICK + 1
+            len: MAX_LINES_PER_TICK + 1
         })
     );
     assert_eq!(game.tick(), tick, "seat 1 oversized line batch rejected");
-    game.step_with_lines(
+    step_one(
+        &mut game,
         &[&[], &[]],
-        &[&one_over[..dotaoss_gym::MAX_LINES_PER_TICK], &[]],
+        &[&one_over[..MAX_LINES_PER_TICK], &[]],
     )
     .expect("exact MAX_LINES_PER_TICK cap accepted");
     assert_eq!(game.tick(), tick + 1);
 }
 
-struct ActWithPing(SeatBatches<2>, dotaoss_proto::Line);
-
-impl dotaoss_gym::SeatActions for ActWithPing {
-    const PER_SEAT: usize = 2;
-    fn seat(&self, seat: usize) -> &[Option<IssuedOrder>] {
-        self.0.seat(seat)
-    }
-    fn lines(&self, seat: usize) -> &[dotaoss_proto::Line] {
-        if seat == 0 {
-            core::slice::from_ref(&self.1)
-        } else {
-            &[]
-        }
-    }
-}
-
 #[test]
-fn the_ten_seat_seat_episode_matches_wire_and_uses_two_view_allocations() {
-    use dotaoss_proto::{ItemSlot, LEN_PREFIX, decode_payload, encode_frame_to_vec};
-
-    let shared = EpisodeConfig {
-        decision_ticks: 1,
-        spec: Box::new(|_, _: &()| five_v_five()),
-    };
-    let mut env = SeatEpisode::<()>::start(&shared, GameId { slot: 0, game: 0 }, ()).unwrap();
-    let (mut game, opening) = Game::<dotaoss_gym::Player>::new(&five_v_five()).unwrap();
+fn the_ten_seat_match_matches_wire_and_uses_two_view_allocations() {
+    let mut m = Match::<Player>::start(&five_v_five(), Start::Fresh).unwrap();
+    let (mut game, opening) = Game::<Player>::new(&five_v_five()).unwrap();
     let mut wire: Vec<_> = opening
         .iter()
         .enumerate()
         .map(|(seat, stream)| session(seat, stream))
         .collect();
-    assert_shared_seats(&env, &wire);
+    assert_shared_seats(&m, &wire);
     for tick in 0..8 {
-        let mut action = [const { None }; MAX_SEATS];
-        let mut outgoing = [const { None }; 10];
+        let mut cmds = m.commands();
+        let mut outgoing_storage: Vec<OutgoingOrder> = Vec::new();
         if tick == 0 {
             let order = IssuedOrder::hero(Order::Use {
                 slot: ItemSlot::of::<0>(),
                 target: Target::None,
             });
-            action[1] = Some(order.clone());
-            outgoing[1] = Some(issue_unchecked(&mut wire[1], order));
+            cmds.push(SlotId::of::<1>(), order.clone()).unwrap();
+            outgoing_storage.push(issue_unchecked(&mut wire[1], order));
         }
-        let streams = game.step(&outgoing).unwrap();
+        let mut batches: [&[OutgoingOrder]; 10] = [&[]; 10];
+        if tick == 0 {
+            batches[1] = &outgoing_storage;
+        }
+        let streams = step_one(&mut game, &batches, &[]).unwrap();
         if tick == 0 {
             for (seat, stream) in streams.iter().enumerate() {
                 assert_eq!(
@@ -559,30 +509,23 @@ fn the_ten_seat_seat_episode_matches_wire_and_uses_two_view_allocations() {
                     .unwrap();
             }
         }
-        assert!(env.step(&shared, action).unwrap().is_none());
-        assert_shared_seats(&env, &wire);
-        assert_eq!(env.seat(0).item_use_refusals(), [const { None }; 2]);
-        assert!(env.seat(1).item_use_refusals()[0].is_some());
+        m.give(&cmds).unwrap();
+        assert!(!m.advance(1).unwrap().done());
+        assert_shared_seats(&m, &wire);
+        assert_eq!(
+            m.session(SlotId::of::<0>()).unwrap().item_use_refusals(),
+            [const { None }; 2]
+        );
+        assert!(m.session(SlotId::of::<1>()).unwrap().item_use_refusals()[0].is_some());
     }
 }
 
 #[test]
-fn seat_episode_shared_step_matches_legacy_game_sessions_and_events() {
-    use dotaoss_proto::{Audience, Body, Line, Ping, PingAt, PingKind};
-
+fn match_shared_step_matches_wire_game_sessions_events_and_lines() {
     let seed = 41;
-    let config = EpisodeConfig {
-        decision_ticks: 2,
-        spec: Box::new(move |_, _: &()| duel(seed, 60)),
-    };
-    let mut env = SeatEpisode::<(), dotaoss_gym::Player, ActWithPing>::start(
-        &config,
-        GameId { slot: 0, game: 0 },
-        (),
-    )
-    .expect("seat_episode");
-    let (mut legacy, opening) = Game::<Privileged>::new(&duel(seed, 60)).expect("legacy game");
-    let mut legacy_sessions = [session(0, &opening[0]), session(1, &opening[1])];
+    let mut m = Match::<Player>::start(&duel(seed, 60), Start::Fresh).expect("match");
+    let (mut wire_game, opening) = Game::<Privileged>::new(&duel(seed, 60)).expect("wire game");
+    let mut wire_sessions = [session(0, &opening[0]), session(1, &opening[1])];
 
     let ord0 = [
         IssuedOrder::hero(Order::Learn {
@@ -593,7 +536,7 @@ fn seat_episode_shared_step_matches_legacy_game_sessions_and_events() {
         }),
     ];
     let ord1 = IssuedOrder::hero(Order::Move {
-        target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(7_500, 7_500)),
+        target: NavTarget::Pos(Vec2::from_ints(7_500, 7_500)),
     });
     let ping = Line {
         to: Audience::Team,
@@ -602,146 +545,122 @@ fn seat_episode_shared_step_matches_legacy_game_sessions_and_events() {
             at: PingAt::Spot(Vec2::from_ints(5_000, 5_000)),
         }),
     };
-    let mut act = SeatBatches::<2>::new();
-    ord0.iter().cloned().for_each(|o| act.push(0, o).unwrap());
-    act.push(1, ord1.clone()).unwrap();
-    assert!(
-        env.step(&config, ActWithPing(act, ping.clone()))
-            .expect("env step")
-            .is_none()
-    );
+    let mut cmds = m.commands();
+    for o in &ord0 {
+        cmds.push(SlotId::of::<0>(), o.clone()).unwrap();
+    }
+    cmds.push(SlotId::of::<1>(), ord1.clone()).unwrap();
+    cmds.say(SlotId::of::<0>(), ping.clone()).unwrap();
+    m.give(&cmds).expect("give");
+    assert!(!m.advance(2).expect("advance").done());
 
-    let o0 = ord0.map(|o| issue_unchecked(&mut legacy_sessions[0], o));
-    let o1 = [issue_unchecked(&mut legacy_sessions[1], ord1)];
-    legacy
-        .advance_with_lines(
+    let o0 = ord0.map(|o| issue_unchecked(&mut wire_sessions[0], o));
+    let o1 = [issue_unchecked(&mut wire_sessions[1], ord1)];
+    wire_game
+        .advance::<GymError>(
             &[&o0, &o1],
             &[std::slice::from_ref(&ping), &[]],
             2,
             |streams| {
-                for (sess, stream) in legacy_sessions.iter_mut().zip(streams) {
-                    stream.into_iter().for_each(|m| {
-                        sess.ingest(m, &mut ()).unwrap();
-                    });
+                for (sess, stream) in wire_sessions.iter_mut().zip(streams.iter()) {
+                    for msg in stream {
+                        sess.ingest(msg.clone().into_wire(), &mut ()).unwrap();
+                    }
                 }
-                Ok::<(), GymError>(())
+                Ok(())
             },
         )
-        .expect("legacy advance");
+        .expect("wire advance");
 
-    for (seat, legacy) in legacy_sessions.iter().enumerate() {
-        assert_eq!(env.seat(seat).current(), legacy.current());
-        assert!(env.seat(seat).recent_events().eq(legacy.recent_events()));
+    for (slot_idx, legacy) in wire_sessions.iter().enumerate() {
+        let local = m.session(SlotId::new(slot_idx as u8).unwrap()).unwrap();
+        assert_eq!(local.current(), legacy.current());
+        assert!(local.recent_events().eq(legacy.recent_events()));
     }
 }
 
 #[test]
-fn seat_episode_shared_step_matches_legacy_rejections_and_match_over() {
-    use dotaoss_proto::{Cheat, ItemSlot, Team};
-
+fn match_shared_step_matches_wire_rejections_and_match_over() {
     let mut spec = duel(41, 60);
     spec.cheats = true;
     spec.death_limit_override = Some(1);
-    let (mut legacy, opening) = Game::<Privileged>::new(&spec).expect("legacy game");
+    let (mut wire_game, opening) = Game::<Privileged>::new(&spec).expect("wire game");
     let mut sessions = [session(0, &opening[0]), session(1, &opening[1])];
-    let config = EpisodeConfig {
-        decision_ticks: 1,
-        spec: Box::new(move |_, _: &()| spec.clone()),
-    };
-    let mut env = SeatEpisode::<(), dotaoss_gym::Player, SeatBatches<2>>::start(
-        &config,
-        GameId { slot: 0, game: 0 },
-        (),
-    )
-    .expect("shared game");
+    let mut m = Match::<Player>::start(&spec, Start::Fresh).expect("shared match");
 
     let empty_slot = IssuedOrder::hero(Order::Use {
         slot: ItemSlot::of::<0>(),
         target: Target::None,
     });
     let suicide = IssuedOrder::cheat(Cheat::Suicide);
-    let mut actions = SeatBatches::<2>::new();
-    for (seat, order) in [(1, empty_slot.clone()), (0, suicide.clone())] {
-        actions.push(seat, order).expect("one order per seat");
-    }
+    let mut cmds = Commands::for_match(&[SlotId::of::<0>(), SlotId::of::<1>()]).unwrap();
+    cmds.push(SlotId::of::<1>(), empty_slot.clone()).unwrap();
+    cmds.push(SlotId::of::<0>(), suicide.clone()).unwrap();
+
     let radiant = issue_unchecked(&mut sessions[0], suicide);
     let dire = issue_unchecked(&mut sessions[1], empty_slot);
     let dire_seq = dire.seq;
-    let streams = legacy
-        .step_batches(&[&[radiant], &[dire]])
-        .expect("legacy tick");
+    let streams = step_one(&mut wire_game, &[&[radiant], &[dire]], &[]).expect("wire tick");
     for (session, stream) in sessions.iter_mut().zip(streams) {
         for message in stream {
-            session.ingest(message, &mut ()).expect("legacy fold");
+            session.ingest(message, &mut ()).expect("wire fold");
         }
         assert_eq!(
             session.ended(),
             Some(dotaoss_client_sdk::SessionEnd::Completed)
         );
     }
-    let legacy_refusal = sessions[1].item_use_refusals();
+    let wire_refusal = sessions[1].item_use_refusals();
     assert_eq!(
-        legacy_refusal[0]
+        wire_refusal[0]
             .as_ref()
             .map(|refusal| (refusal.sequence, refusal.reason)),
         Some((dire_seq, RejectReason::EmptySlot))
     );
 
-    let finished = env
-        .step(&config, actions)
-        .expect("shared tick")
-        .expect("match over");
-    let (winner, stats) = legacy.result().expect("legacy match over");
+    m.give(&cmds).expect("give");
+    let prog = m.advance(1).expect("shared tick");
+    assert!(prog.done());
+    let report = m.report();
+    let (winner, stats) = wire_game.result().expect("wire match over");
     assert_eq!(winner, Team::Dire);
-    assert_eq!(finished.end.winner, Some(winner));
-    assert_eq!(finished.result.as_ref(), Some(stats));
-    assert_eq!(finished.tick, legacy.tick());
-    assert_eq!(env.seat(1).item_use_refusals(), legacy_refusal);
-    for (seat, legacy) in sessions.iter().enumerate() {
-        assert_eq!(env.seat(seat).ended(), legacy.ended());
-        assert_eq!(env.seat(seat).current(), legacy.current());
-        assert_eq!(env.seat(seat).recent_events(), legacy.recent_events());
+    assert_eq!(report.end, End::Won(winner));
+    assert_eq!(&report.stats, stats);
+    assert_eq!(report.ticks, wire_game.tick());
+    assert_eq!(
+        m.session(SlotId::of::<1>()).unwrap().item_use_refusals(),
+        wire_refusal
+    );
+    for (slot_idx, legacy) in sessions.iter().enumerate() {
+        let local = m.session(SlotId::new(slot_idx as u8).unwrap()).unwrap();
+        assert_eq!(local.ended(), legacy.ended());
+        assert_eq!(local.current(), legacy.current());
+        assert_eq!(local.recent_events(), legacy.recent_events());
     }
 }
 
 #[test]
-fn seat_episode_shares_world_view_arc_across_same_team_seats() {
-    use dotaoss_proto::{HeroId, Pick, Team};
+fn match_shares_world_view_arc_across_same_team_seats() {
     use std::sync::Arc;
 
-    let config = EpisodeConfig {
-        decision_ticks: 1,
-        spec: Box::new(|_, _: &()| {
-            let mut spec = duel(29, 60);
-            spec.picks = (0..4u8)
-                .map(|slot| Pick {
-                    slot: SlotId::new(slot).expect("slot"),
-                    team: if slot.is_multiple_of(2) {
-                        Team::Radiant
-                    } else {
-                        Team::Dire
-                    },
-                    hero: HeroId::SHADOW_FIEND,
-                })
-                .collect();
-            spec
-        }),
-    };
-    let mut env = SeatEpisode::<(), dotaoss_gym::Player, SeatBatches<1>>::start(
-        &config,
-        GameId { slot: 0, game: 0 },
-        (),
-    )
-    .expect("2v2 game");
-    assert!(
-        env.step(&config, SeatBatches::<1>::new())
-            .expect("step")
-            .is_none()
-    );
-    let r0 = env.seat(0).current_arc().expect("seat 0 arc");
-    let d1 = env.seat(1).current_arc().expect("seat 1 arc");
-    let r2 = env.seat(2).current_arc().expect("seat 2 arc");
-    let d3 = env.seat(3).current_arc().expect("seat 3 arc");
+    let mut spec = duel(29, 60);
+    spec.picks = (0..4u8)
+        .map(|slot| Pick {
+            slot: SlotId::new(slot).expect("slot"),
+            team: if slot.is_multiple_of(2) {
+                Team::Radiant
+            } else {
+                Team::Dire
+            },
+            hero: HeroId::SHADOW_FIEND,
+        })
+        .collect();
+    let mut m = Match::<Player>::start(&spec, Start::Fresh).expect("2v2 match");
+    assert!(!m.advance(1).expect("advance").done());
+    let r0 = m.session(SlotId::of::<0>()).unwrap().current_arc().unwrap();
+    let d1 = m.session(SlotId::of::<1>()).unwrap().current_arc().unwrap();
+    let r2 = m.session(SlotId::of::<2>()).unwrap().current_arc().unwrap();
+    let d3 = m.session(SlotId::of::<3>()).unwrap().current_arc().unwrap();
     assert!(
         Arc::ptr_eq(r0, r2),
         "allied Radiant seats share Arc<WorldView>"

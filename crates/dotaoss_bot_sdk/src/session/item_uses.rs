@@ -78,6 +78,7 @@ pub(super) struct ItemUses {
     sent: VecDeque<SentOrder>,
     recent: Vec<OrderRefusal>,
     typed: Vec<Refusal>,
+    typed_total: u64,
 }
 
 impl ItemUses {
@@ -113,6 +114,7 @@ impl ItemUses {
             if self.typed.len() >= MAX_RECENT_REFUSALS {
                 self.typed.remove(0);
             }
+            self.typed_total = self.typed_total.saturating_add(1);
             self.typed.push(Refusal {
                 seat: refusal.slot,
                 body: refusal.source,
@@ -239,6 +241,10 @@ impl ItemUses {
 
     pub fn typed_refusals(&self) -> &[Refusal] {
         &self.typed
+    }
+
+    pub const fn typed_refusals_total(&self) -> u64 {
+        self.typed_total
     }
 }
 

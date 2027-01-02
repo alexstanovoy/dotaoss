@@ -4,7 +4,7 @@
 
 use dotaoss_bot_sdk::{Bot, BotError, BotRng, Commands, Turn};
 use dotaoss_client_sdk::IssuedOrder;
-use dotaoss_gym::{MatchOutcome, MatchSpec, Player, Privileged, Seated, play_match};
+use dotaoss_gym::{End, Match, MatchSpec, Player, Start};
 use dotaoss_lua::{BotSeat, Keys, Limits, LuaTeam, ModuleBank, SCRIPT_LIMITS, ScriptKind};
 use dotaoss_proto::{
     Cheat, HeroId, ItemId, ItemSlot, MatchAction, Order, Pick, RejectReason, SlotId, Target, Team,
@@ -63,7 +63,7 @@ fn conformance_failures(radiant_bank: ModuleBank, dire_bank: ModuleBank, ticks: 
         })
         .collect();
     let spec = MatchSpec::new(dotaoss_core::DOTA_ID, picks, 1, ticks);
-    let mut game = Seated::<Privileged>::new(&spec).expect("seated");
+    let mut game = Match::<Player>::start(&spec, Start::Fresh).expect("match");
     let build = |team, bank| {
         let seats = team_seats(team, HeroId::SHADOW_FIEND);
         let mut lua = LuaTeam::new_with_isolated_initialization(
@@ -79,19 +79,21 @@ fn conformance_failures(radiant_bank: ModuleBank, dire_bank: ModuleBank, ticks: 
         .expect("lua team");
         lua.set_modules(bank).expect("modules");
         lua.load_pack().expect("load pack");
-        Box::new(lua)
+        lua
     };
-    let teams = [
-        build(Team::Radiant, radiant_bank),
-        build(Team::Dire, dire_bank),
-    ];
+    let mut radiant = build(Team::Radiant, radiant_bank);
+    let mut dire = build(Team::Dire, dire_bank);
     let mut failures = [0u64; 2];
-    game.play_teams(teams, false, |teams| {
-        for (slot, team) in failures.iter_mut().zip(teams) {
-            *slot += team.last_turn().failure_count();
+    while game.tick() < ticks && !game.is_over() {
+        let progress = game
+            .step_bots(&mut [&mut radiant, &mut dire])
+            .expect("step_bots");
+        failures[0] += radiant.last_turn().failure_count();
+        failures[1] += dire.last_turn().failure_count();
+        if progress.done() || progress.paused {
+            break;
         }
-    })
-    .expect("play_teams");
+    }
     (failures[0], failures[1])
 }
 
@@ -116,7 +118,7 @@ fn second_seat_item_refusal_releases_team_lua_bot_in_one_tick() {
     ];
     let mut spec = MatchSpec::solo_mid(picks, 88, 500);
     spec.cheats = true;
-    let mut game = Seated::<Player>::new(&spec).expect("seated");
+    let mut game = Match::<Player>::start(&spec, Start::Fresh).expect("match");
 
     game.issue(SlotId::of::<1>(), IssuedOrder::cheat(Cheat::StartGame))
         .expect("start");
@@ -127,8 +129,7 @@ fn second_seat_item_refusal_releases_team_lua_bot_in_one_tick() {
         }),
     )
     .expect("boots");
-    game.step().expect("step 1");
-    game.step().expect("step 2");
+    game.advance(2).expect("steps 1..2");
     game.issue(
         SlotId::of::<1>(),
         IssuedOrder::hero(Order::Use {
@@ -137,11 +138,8 @@ fn second_seat_item_refusal_releases_team_lua_bot_in_one_tick() {
         }),
     )
     .expect("put boots on cooldown");
-    game.step().expect("step 3");
-    game.step().expect("step 4");
+    game.advance(2).expect("steps 3..4");
 
-    // Seat 1 tries to use boots while on cooldown on its first Think, then checks whether
-    // GetCurrentActionType() returned to IDLE on subsequent ticks (reporting ticks via chat).
     let script = br#"
         local tried = false
         local reported = false
@@ -189,8 +187,8 @@ fn second_seat_item_refusal_releases_team_lua_bot_in_one_tick() {
 
     let mut released_after = None;
     for _ in 0..20 {
-        game.step_with(&mut [&mut radiant, &mut dire])
-            .expect("step_with");
+        game.step_bots(&mut [&mut radiant, &mut dire])
+            .expect("step_bots");
         assert_eq!(
             radiant.last_turn().failure_count(),
             0,
@@ -212,20 +210,22 @@ fn second_seat_item_refusal_releases_team_lua_bot_in_one_tick() {
         "second seat's refused item use must release BotActions in 1 tick, got {released_after:?}"
     );
 
-    // Non-item refused orders (e.g. buying an unaffordable item) must also appear in refusals() with order & reason.
     let expensive = IssuedOrder::hero(Order::Buy {
         item: ItemId::BLINK_DAGGER,
     });
     game.issue(SlotId::of::<0>(), expensive.clone())
         .expect("issue buy");
-    game.step().expect("step after buy");
+    game.advance(1).expect("step after buy");
     let buy_refusal = game
+        .session(SlotId::of::<0>())
+        .expect("s0")
         .refusals()
-        .into_iter()
+        .iter()
         .find(|r| r.slot == SlotId::of::<0>() && r.order == expensive)
         .expect("non-item buy refusal must be retained");
     assert_eq!(buy_refusal.reason, RejectReason::NotEnoughGold);
     assert!(buy_refusal.sequence.is_some());
+    assert_eq!(game.refusals().count("Buy", RejectReason::NotEnoughGold), 1);
 }
 
 #[test]
@@ -253,8 +253,11 @@ fn workshop_lua_debug_pause_stops_play_match() {
     lua.set_modules(bank).expect("workshop modules");
     lua.load_pack().expect("pack");
     let mut dire = IdleProbe([SlotId::of::<1>()]);
-    let lua_stopped = play_match(&solo_mid_spec(), &mut [&mut lua, &mut dire]).expect("lua stop");
-    assert_eq!(lua_stopped.outcome, MatchOutcome::Stopped);
+    let mut game = Match::<Player>::start(&solo_mid_spec(), Start::Fresh).expect("match");
+    let lua_stopped = game
+        .play_bots(&mut [&mut lua, &mut dire])
+        .expect("lua stop");
+    assert_eq!(lua_stopped.end, End::Stopped);
     assert_eq!(lua_stopped.ticks, 3);
     assert_eq!(lua_stopped.stats.duration.count(), lua_stopped.ticks);
     assert_eq!(lua_stopped.stats.slots.len(), 2);
@@ -270,7 +273,7 @@ fn workshop_lua_debug_pause_stops_play_match() {
 
 #[test]
 fn lua_team_bot_trait_continues_past_skipped_tick_and_rejects_repeated_tick() {
-    let mut game = Seated::<Player>::new(&solo_mid_spec()).expect("seated");
+    let mut game = Match::<Player>::start(&solo_mid_spec(), Start::Fresh).expect("match");
     let seats = [SlotId::of::<0>()];
     let mut lua = LuaTeam::new(
         Team::Radiant,
@@ -301,9 +304,7 @@ fn lua_team_bot_trait_continues_past_skipped_tick_and_rejects_repeated_tick() {
     )
     .expect("tick 1");
 
-    // Advance two ticks without invoking lua (simulating a skipped tick).
-    game.step().expect("step 1");
-    game.step().expect("step 2");
+    game.advance(2).expect("steps 1..2");
     commands.clear();
     let s0 = game.session(SlotId::of::<0>()).expect("s0");
     let tick3 = s0.tick().expect("tick 3");
@@ -319,7 +320,6 @@ fn lua_team_bot_trait_continues_past_skipped_tick_and_rejects_repeated_tick() {
     )
     .expect("LuaTeam Bot::think must accept a skipped tick");
 
-    // Repeating tick 3 must still be refused.
     commands.clear();
     assert!(
         Bot::think(
@@ -339,7 +339,6 @@ fn lua_team_bot_trait_continues_past_skipped_tick_and_rejects_repeated_tick() {
 #[cfg(feature = "native")]
 #[test]
 fn lua_scripts_read_hero_animation_activity() {
-    // An idle or running hero reports its animation activity (1500 idle, 1502 run); -1 means no animation data loaded.
     let reads = workshop_pack(
         b"
         local frame = 0
@@ -361,8 +360,6 @@ fn lua_scripts_read_hero_animation_activity() {
 
 #[test]
 fn town_portal_of_every_seat_channels_and_teleports_the_hero() {
-    // A lone Action_UseAbilityOnLocation of the opening Town Portal Scroll at the seat's tier-1 mid tower channels
-    // and puts the hero beside the tower, whichever seat of the team casts it.
     let script = b"
         local frame, cast, start = 0, nil, nil
         function Think()
