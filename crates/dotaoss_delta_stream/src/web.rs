@@ -5,7 +5,9 @@
 //! `catch` so JS exceptions never abort WebAssembly. Closure is detected strictly from `closed`,
 //! and a `pagehide` handler closes the session promptly on navigation or reload.
 
-use js_sys::futures::JsFuture;
+use std::cell::Cell;
+
+use js_sys::futures::{JsFuture, spawn_local};
 use js_sys::{Array, Function, Object, Promise, Reflect, Uint8Array};
 use wasm_bindgen::JsCast as _;
 use wasm_bindgen::closure::Closure;
@@ -119,9 +121,48 @@ impl Drop for PageHide {
 }
 
 /// An open browser WebTransport session paired with its automatic `pagehide` goodbye listener.
+///
+/// Dropping a `WebSession` closes the browser session (unless already closed via [`Self::close`]
+/// or [`Self::close_with`]) and removes its `pagehide` listener, preventing ghost sessions.
 pub struct WebSession {
     session: Session,
     _pagehide: Option<PageHide>,
+    ready: bool,
+    closed: Cell<bool>,
+}
+
+impl Drop for WebSession {
+    fn drop(&mut self) {
+        if self.closed.get() {
+            return;
+        }
+        if self.ready {
+            let _closed = self.session.close();
+            return;
+        }
+        // Calling `WebTransport.close()` synchronously while still connecting can race Firefox's
+        // background handshake and leave a ghost session open on the server, and rejects `closed`.
+        // Hand the session and its `pagehide` guard to a microtask that closes cleanly once
+        // `ready` settles (or swallows the error if the handshake failed).
+        let session = self.session.clone();
+        let pagehide = self._pagehide.take();
+        if let Ok(ready) = session.ready() {
+            let closed = session.closed().ok();
+            if let Some(ref promise) = closed {
+                ignore_rejection(promise);
+            }
+            spawn_local(async move {
+                let _pagehide = pagehide;
+                if JsFuture::from(ready).await.is_ok() {
+                    let _closed = session.close();
+                } else if let Some(promise) = closed {
+                    let _closed = JsFuture::from(promise).await;
+                }
+            });
+        } else {
+            let _closed = session.close();
+        }
+    }
 }
 
 impl WebSession {
@@ -146,20 +187,49 @@ impl WebSession {
     }
 
     pub fn close(&self) -> Result<(), JsValue> {
-        self.session.close()
+        let result = self.session.close();
+        if result.is_ok() {
+            self.closed.set(true);
+        }
+        result
     }
 
     pub fn close_with(&self, code: u32, reason: &str) -> Result<(), JsValue> {
-        close_with(&self.session, code, reason)
+        let result = close_with(&self.session, code, reason);
+        if result.is_ok() {
+            self.closed.set(true);
+        }
+        result
+    }
+}
+
+/// Attaches a built-in no-op rejection handler so a rejected browser promise never triggers an
+/// unhandled rejection event if the Rust future awaiting it is dropped early.
+fn ignore_rejection(promise: &Promise) {
+    if let Ok(catch_fn) = Reflect::get(promise, &"catch".into())
+        && let Ok(catch_fn) = catch_fn.dyn_into::<Function>()
+        && let Ok(noop) = Reflect::get(&js_sys::global(), &"Object".into())
+    {
+        let _handled = catch_fn.call1(promise, &noop);
     }
 }
 
 /// Opens a browser WebTransport session, raises its incoming datagram buffer to
 /// [`WAITING_DATAGRAMS`] immediately after construction, registers a `pagehide` goodbye handler,
 /// and awaits `ready`.
+///
+/// An RAII close guard is attached immediately after `new WebTransport(...)`, so early errors or
+/// dropping/cancelling the returned future while dialing closes the session instead of leaving a
+/// ghost session in the browser.
 pub async fn connect(url: &str, certificate: Option<[u8; 32]>) -> Result<WebSession, JsValue> {
     let session = Session::new(url, &options(certificate)?)?;
-    let datagrams = session.datagrams()?;
+    let mut web = WebSession {
+        session,
+        _pagehide: None,
+        ready: false,
+        closed: Cell::new(false),
+    };
+    let datagrams = web.session.datagrams()?;
     // Chromium uses `incomingMaxBufferedDatagrams`; Firefox uses `incomingHighWaterMark`.
     for name in ["incomingMaxBufferedDatagrams", "incomingHighWaterMark"] {
         let key = JsValue::from_str(name);
@@ -167,17 +237,17 @@ pub async fn connect(url: &str, certificate: Option<[u8; 32]>) -> Result<WebSess
             set(&datagrams, name, &WAITING_DATAGRAMS.into())?;
         }
     }
-    let closed_promise = session.closed()?;
-    let pagehide = close_on_pagehide(&session).ok();
-    if let Err(error) = JsFuture::from(session.ready()?).await {
+    let closed_promise = web.session.closed()?;
+    ignore_rejection(&closed_promise);
+    web._pagehide = close_on_pagehide(&web.session).ok();
+    if let Err(error) = JsFuture::from(web.session.ready()?).await {
+        web.closed.set(true);
         // Consume `closed` rejection so the browser never reports an unhandled rejection.
         let _closed = JsFuture::from(closed_promise).await;
         return Err(error);
     }
-    Ok(WebSession {
-        session,
-        _pagehide: pagehide,
-    })
+    web.ready = true;
+    Ok(web)
 }
 
 /// Registers a `pagehide` listener on `globalThis` that calls `session.close()`.

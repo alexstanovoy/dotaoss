@@ -262,6 +262,56 @@ def cdp_driver(
         sock.close()
 
 
+def find_wasm_bindgen() -> Path:
+    found = shutil.which("wasm-bindgen")
+    if found:
+        return Path(found)
+    candidate = Path.home() / ".cargo" / "bin" / "wasm-bindgen"
+    if candidate.is_file():
+        return candidate
+    raise RuntimeError("wasm-bindgen CLI not found on PATH or in ~/.cargo/bin")
+
+
+def build_web_harness() -> Path:
+    """Builds the real `wasm32` `web.rs` harness crate and runs `wasm-bindgen --target web`."""
+    wasm_bindgen = find_wasm_bindgen()
+    manifest = ROOT / "tools" / "quic_web_harness" / "Cargo.toml"
+    target_dir = ROOT / "target" / "quic-web-harness"
+    out_dir = target_dir / "pkg"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    build_cmd = [
+        "cargo",
+        "build",
+        "--manifest-path",
+        str(manifest),
+        "--target",
+        "wasm32-unknown-unknown",
+        "--release",
+        "--locked",
+        "--offline",
+        "--target-dir",
+        str(target_dir),
+    ]
+    subprocess.run(build_cmd, cwd=ROOT, check=True)
+    wasm_path = target_dir / "wasm32-unknown-unknown" / "release" / "quic_web_harness.wasm"
+    if not wasm_path.is_file():
+        raise RuntimeError(f"missing compiled wasm harness: {wasm_path}")
+    subprocess.run(
+        [
+            str(wasm_bindgen),
+            "--target",
+            "web",
+            "--no-typescript",
+            "--out-dir",
+            str(out_dir),
+            str(wasm_path),
+        ],
+        cwd=ROOT,
+        check=True,
+    )
+    return out_dir
+
+
 def build_lab_binary() -> Path:
     cmd = [
         "cargo",
@@ -619,16 +669,187 @@ def verify_faults_output(output: str, cdp_results: dict[str, str]) -> None:
         raise RuntimeError("FAULTS PHASE FAILED:\n  - " + "\n  - ".join(errors) + f"\n\n--- faults.log ---\n{output}")
 
 
-def run_once(binary: Path, chromium: Path, firefox: Path, run_idx: int) -> None:
+def run_web_phase(
+    binary: Path,
+    harness_dir: Path,
+    chromium: Path,
+    firefox: Path,
+    work: Path,
+) -> str:
+    log_path = work / "web.log"
+    env = isolated_env(work / "web_env")
+    procs: list[subprocess.Popen[bytes]] = []
+    with open(log_path, "wb") as server_log:
+        server = subprocess.Popen(
+            [str(binary), "web", "2", str(harness_dir)],
+            cwd=ROOT,
+            stdin=subprocess.DEVNULL,
+            stdout=server_log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+    procs.append(server)
+    try:
+        text = wait_for_pattern(log_path, r"^PAGE ", 20.0)
+        page_match = re.search(r"^PAGE (\S+)", text, re.MULTILINE)
+        assert page_match, f"missing PAGE line:\n{text}"
+        url = page_match.group(1)
+
+        procs.append(spawn_chromium(chromium, env, work / "cr_web", url, work / "cr_web.log"))
+        procs.append(spawn_firefox(firefox, env, work / "ff_web", [url], work / "ff_web.log"))
+        server.wait(timeout=65)
+    finally:
+        for proc in reversed(procs):
+            kill_group(proc)
+
+    output = log_path.read_text(encoding="utf-8", errors="replace")
+    verify_web_output(output)
+    return output
+
+
+def verify_web_output(output: str) -> None:
+    errors: list[str] = []
+
+    def check(cond: bool, msg: str) -> None:
+        if not cond:
+            errors.append(msg)
+
+    m_active = re.search(r"^WEB_ACTIVE (\d+)$", output, re.MULTILINE)
+    check(
+        m_active is not None and int(m_active.group(1)) == 0,
+        f"expected WEB_ACTIVE 0 (zero ghost sessions), got: {m_active.group(0) if m_active else 'missing'}",
+    )
+
+    reports: dict[str, dict] = {}
+    for line in output.splitlines():
+        if line.startswith("WEB_REPORT "):
+            payload = line[len("WEB_REPORT ") :]
+            if payload.startswith("{"):
+                rep = json.loads(payload)
+                if "tag" in rep:
+                    reports[rep["tag"]] = rep
+
+    check(set(reports) == {"Chrome", "Firefox"}, f"expected Chrome & Firefox web.rs reports, got {sorted(reports)}")
+
+    ends: dict[str, tuple[float, str]] = {}
+    for m in re.finditer(r"^WEB_END (\S+) after ([0-9.]+) s: (.+)$", output, re.MULTILINE):
+        ends[m.group(1)] = (float(m.group(2)), m.group(3))
+    begins = set(re.findall(r"^WEB_BEGIN (\S+)$", output, re.MULTILINE))
+    qpacks = dict(re.findall(r"^WEB_QPACK (\S+): (\S+)$", output, re.MULTILINE))
+
+    for tag in ("Chrome", "Firefox"):
+        rep = reports.get(tag)
+        if not rep:
+            continue
+        check("error" not in rep, f"{tag} web.rs error: {rep.get('error')}")
+        check(
+            rep.get("rejections_before_reload") == [],
+            f"{tag} unhandled rejections before reload: {rep.get('rejections_before_reload')}",
+        )
+        check(
+            rep.get("rejections_after_reload") == [],
+            f"{tag} unhandled rejections after reload: {rep.get('rejections_after_reload')}",
+        )
+
+        core = rep.get("core")
+        check(isinstance(core, dict), f"{tag} web.rs core failed: {core}")
+        if isinstance(core, dict):
+            check(core.get("echo") == "DOTAOSS preamble", f"{tag} web.rs echo mismatch: {core}")
+            check(core.get("datagrams", 0) >= 285, f"{tag} web.rs datagrams too low: {core}")
+            check(core.get("streams") == 5, f"{tag} web.rs streams != 5: {core}")
+            check(core.get("close_code") == 7, f"{tag} web.rs close_code != 7: {core}")
+            check(core.get("close_reason") == "the match is over", f"{tag} web.rs close_reason mismatch: {core}")
+            check(core.get("close_error") is None, f"{tag} web.rs unexpected close_error: {core}")
+
+        check(str(rep.get("wrong", "")).startswith("refused:"), f"{tag} web.rs wrong hash not refused: {rep.get('wrong')}")
+        check(rep.get("close_with") == "closed", f"{tag} web.rs close_with failed: {rep.get('close_with')}")
+        check(rep.get("drop_open") == "dropped", f"{tag} web.rs drop_open failed: {rep.get('drop_open')}")
+        check(rep.get("drop_dialing") == "pending=true, dropped", f"{tag} web.rs drop_dialing failed: {rep.get('drop_dialing')}")
+        check(rep.get("after_reload") == "dropped", f"{tag} web.rs after_reload failed: {rep.get('after_reload')}")
+
+        # Verify explicit close_with(9, "player left") reached server cleanly before Drop.
+        cw_end = ends.get(f"close_with-{tag}")
+        check(
+            cw_end is not None and "closed with code 9: player left" in cw_end[1],
+            f"{tag} close_with did not deliver code 9: {cw_end}",
+        )
+
+        # Verify accept_uni() on a real browser session with QPACK streams stayed pending (no None) and did not kill session.
+        check(
+            qpacks.get(f"qpack-{tag}") == "pending_dropped",
+            f"{tag} qpack accept_uni unexpected result: {qpacks.get(f'qpack-{tag}')}",
+        )
+        qp_end = ends.get(f"qpack-{tag}")
+        check(
+            qp_end is not None and 0.7 <= qp_end[0] <= 3.0,
+            f"{tag} qpack session ended at unexpected time (should survive 500ms accept_uni drop then end on client drop): {qp_end}",
+        )
+
+        # Verify dropping an open WebSession closes promptly (no ghost session!).
+        do_end = ends.get(f"drop_open-{tag}")
+        check(
+            f"drop_open-{tag}" in begins and do_end is not None and do_end[0] < 0.8,
+            f"{tag} drop_open ghost session (not closed promptly on Drop): begin={f'drop_open-{tag}' in begins} end={do_end}",
+        )
+
+        # Verify dropping a pending connect() future leaves ZERO ghost session!
+        dd_key = f"drop_dialing-{tag}"
+        if dd_key in begins:
+            dd_end = ends.get(dd_key)
+            check(
+                dd_end is not None and dd_end[0] < 0.8,
+                f"{tag} drop_dialing ghost session (stayed open after dropped connect()): end={dd_end}",
+            )
+
+        # Verify PageHide closed the held session promptly on reload.
+        h_end = ends.get(f"hold-{tag}")
+        check(
+            f"hold-{tag}" in begins and h_end is not None and h_end[0] < 3.0,
+            f"{tag} hold session not closed on pagehide reload: begin={f'hold-{tag}' in begins} end={h_end}",
+        )
+
+        # Verify post-reload connect + drop closed promptly.
+        ar_end = ends.get(f"after_reload-{tag}")
+        check(
+            f"after_reload-{tag}" in begins and ar_end is not None and ar_end[0] < 2.0,
+            f"{tag} after_reload session not closed on Drop: begin={f'after_reload-{tag}' in begins} end={ar_end}",
+        )
+
+    if errors:
+        raise RuntimeError("WEB.RS PHASE FAILED:\n  - " + "\n  - ".join(errors) + f"\n\n--- web.log ---\n{output}")
+
+
+def run_once(
+    binary: Path,
+    harness_dir: Path | None,
+    chromium: Path,
+    firefox: Path,
+    run_idx: int,
+    only: str,
+) -> None:
     tmp_parent = ROOT / "target" / "quic-browser-tmp"
     tmp_parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=f"run{run_idx}-", dir=tmp_parent) as scratch:
         work = Path(scratch)
         t0 = time.monotonic()
-        core_out = run_core_phase(binary, chromium, firefox, work)
-        t1 = time.monotonic()
-        faults_out = run_faults_phase(binary, chromium, firefox, work)
-        t2 = time.monotonic()
+        core_out = ""
+        faults_out = ""
+        web_out = ""
+        core_s = faults_s = web_s = 0.0
+        if only in ("all", "core"):
+            ts = time.monotonic()
+            core_out = run_core_phase(binary, chromium, firefox, work)
+            core_s = time.monotonic() - ts
+        if only in ("all", "faults"):
+            ts = time.monotonic()
+            faults_out = run_faults_phase(binary, chromium, firefox, work)
+            faults_s = time.monotonic() - ts
+        if only in ("all", "web"):
+            assert harness_dir is not None
+            ts = time.monotonic()
+            web_out = run_web_phase(binary, harness_dir, chromium, firefox, work)
+            web_s = time.monotonic() - ts
+        total_s = time.monotonic() - t0
         settings_lines = [line for line in core_out.splitlines() if line.startswith("SETTINGS ")]
         native_line = next((line for line in core_out.splitlines() if line.startswith("NATIVE right hash:")), "")
         brake_line = ""
@@ -639,11 +860,30 @@ def run_once(binary: Path, chromium: Path, firefox: Path, run_idx: int) -> None:
                 if rep.get("part") == "forget":
                     brake_line = f"throttle={rep.get('ten_failures')} after_reload={rep.get('after_a_reload')}"
                     break
+        web_active = next((line for line in web_out.splitlines() if line.startswith("WEB_ACTIVE ")), "")
+        web_lines: list[str] = []
+        if web_out:
+            ends = {
+                m.group(1): f"{m.group(2)}s"
+                for m in re.finditer(r"^WEB_END (\S+) after ([0-9.]+) s:", web_out, re.MULTILINE)
+            }
+            for line in web_out.splitlines():
+                if line.startswith("WEB_REPORT {"):
+                    rep = json.loads(line[len("WEB_REPORT ") :])
+                    tag = rep.get("tag", "?")
+                    core = rep.get("core", {})
+                    web_lines.append(
+                        f"WEB_RS {tag}: dg={core.get('datagrams')}/300 streams={core.get('streams')}/5 "
+                        f"drop_open={ends.get(f'drop_open-{tag}', 'none')} "
+                        f"drop_dialing={ends.get(f'drop_dialing-{tag}', 'aborted')} "
+                        f"hold={ends.get(f'hold-{tag}', 'none')} "
+                        f"after_reload={ends.get(f'after_reload-{tag}', 'none')}"
+                    )
         print(
-            f"quic_browser: run {run_idx} ok (core={t1 - t0:.1f}s, faults={t2 - t1:.1f}s, total={t2 - t0:.1f}s)",
+            f"quic_browser: run {run_idx} ok (core={core_s:.1f}s, faults={faults_s:.1f}s, web={web_s:.1f}s, total={total_s:.1f}s)",
             flush=True,
         )
-        for line in (*settings_lines, native_line):
+        for line in (*settings_lines, native_line, *web_lines, web_active):
             if line:
                 print(f"  {line}", flush=True)
         if brake_line:
@@ -653,6 +893,12 @@ def run_once(binary: Path, chromium: Path, firefox: Path, run_idx: int) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runs", type=int, default=1, help="consecutive full verification runs (default: 1)")
+    parser.add_argument(
+        "--only",
+        choices=("all", "core", "faults", "web"),
+        default="all",
+        help="run only a specific phase (default: all)",
+    )
     args = parser.parse_args(argv)
     if args.runs < 1:
         parser.error("--runs must be >= 1")
@@ -660,8 +906,9 @@ def main(argv: list[str] | None = None) -> int:
         chromium = find_chromium()
         firefox = find_firefox()
         binary = build_lab_binary()
+        harness_dir = build_web_harness() if args.only in ("all", "web") else None
         for idx in range(1, args.runs + 1):
-            run_once(binary, chromium, firefox, idx)
+            run_once(binary, harness_dir, chromium, firefox, idx, args.only)
     except Exception as error:
         print(f"quic_browser: FAILED: {error}", file=sys.stderr)
         return 1

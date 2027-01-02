@@ -311,7 +311,7 @@ def extended_steps(plan: Plan) -> list[Step]:
         Step("network-stress", "test", python("stress_tests.py", *plan.selection), plan.selection == ("--all",) or any(name.endswith(".rs") for name in plan.changed),
              "no Rust changed", units=(plan.files,), also_checked_by=("network-stress:full",)),
         Step("quic-browsers", "test", python("quic_browser.py"),
-             plan.selection == ("--all",) or "dotaoss_delta_stream" in plan.crates or plan.touches("tools/quic_browser.py"),
+             plan.selection == ("--all",) or "dotaoss_delta_stream" in plan.crates or plan.touches("tools/quic_browser.py") or plan.touches("tools/quic_web_harness"),
              "dotaoss_delta_stream and tools/quic_browser.py are unchanged"),
         Step("access-check", LINT, python("codemods/access.py", "--check")),
         Step("bench-digests", "release", fixed("cargo", "bench", "-q", "-p", "dotaoss_world", "--features", "bench", "--bench", "dummy", "--bench", "creeps_only",

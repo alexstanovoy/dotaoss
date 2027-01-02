@@ -1,0 +1,15 @@
+[package]
+name = "quic_web_harness"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+dotaoss_delta_stream = { path = "../../crates/dotaoss_delta_stream", default-features = false, features = ["web"] }
+js-sys = { version = "0.3.106", default-features = false, features = ["std"] }
+wasm-bindgen = { version = "0.2.129", default-features = false, features = ["std"] }
+
+[workspace]

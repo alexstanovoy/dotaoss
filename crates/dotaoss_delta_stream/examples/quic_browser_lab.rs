@@ -9,8 +9,9 @@
 
 use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use dotaoss_delta_stream::quic::{
@@ -262,6 +263,49 @@ parts[part]()
       ...out
     })
   }));
+</script>"#;
+
+const WEB_HARNESS_HTML: &str = r#"<!doctype html><meta charset="utf-8"><title>quic web.rs harness</title><script type="module">
+window.nap = ms => new Promise(r => setTimeout(r, ms));
+const rejections = [];
+window.addEventListener("unhandledrejection", e => {
+  rejections.push(String(e.reason && (e.reason.message || e.reason) || "unknown"));
+});
+const tag = (navigator.userAgent.match(/Firefox|Chrome/) || ["Other"])[0];
+const H = "@HASH@";
+const url = label => `https://127.0.0.1:@UDP@/dotaoss?${label}-${tag}`;
+const late = (p, ms) => Promise.race([p, window.nap(ms).then(() => { throw new Error("timeout"); })])
+  .catch(e => "ERROR: " + String(e && e.message || e));
+const report = out => fetch("/report", { method: "POST", body: JSON.stringify({ tag, ...out }) });
+try {
+  const m = await import("/quic_web_harness.js");
+  await m.default({ module_or_path: "/quic_web_harness_bg.wasm" });
+  if (!sessionStorage.web_again) {
+    const out = {};
+    out.core = await late(m.core_session(url("core"), H), 15000);
+    out.wrong = await late(m.wrong_hash(url("wrong")), 8000);
+    out.close_with = await late(m.close_with_code(url("close_with"), H, 9, "player left"), 8000);
+    out.qpack = await late(m.drop_open_after(url("qpack"), H, 900), 8000);
+    out.drop_open = await late(m.drop_open_after(url("drop_open"), H, 0), 8000);
+    await window.nap(600);
+    out.drop_dialing = m.drop_dialing(url("drop_dialing"), H);
+    await window.nap(600);
+    out.rejections_before_reload = rejections.slice();
+    sessionStorage.web_again = JSON.stringify(out);
+    await late(m.hold_until_pagehide(url("hold"), H), 8000);
+    await window.nap(400);
+    location.reload();
+    await window.nap(20000);
+  } else {
+    const out = JSON.parse(sessionStorage.web_again);
+    out.after_reload = await late(m.drop_open_after(url("after_reload"), H, 0), 8000);
+    await window.nap(1200);
+    out.rejections_after_reload = rejections.slice();
+    await report(out);
+  }
+} catch (e) {
+  await report({ tag, error: String(e && e.stack || e), rejections });
+}
 </script>"#;
 
 fn loopback_any() -> SocketAddr {
@@ -790,6 +834,222 @@ async fn run_faults(wanted: usize, limit_secs: u64) -> Result<(), Box<dyn std::e
     Ok(())
 }
 
+async fn serve_web_harness_http(
+    listener: TcpListener,
+    page: String,
+    harness_dir: PathBuf,
+    reports: mpsc::Sender<String>,
+) {
+    loop {
+        let Ok((mut stream, _)) = listener.accept().await else {
+            return;
+        };
+        let page = page.clone();
+        let harness_dir = harness_dir.clone();
+        let reports = reports.clone();
+        tokio::spawn(async move {
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 8_192];
+            loop {
+                let Ok(count) = stream.read(&mut chunk).await else {
+                    return;
+                };
+                if count == 0 {
+                    return;
+                }
+                if let Some(slice) = chunk.get(..count) {
+                    buf.extend_from_slice(slice);
+                }
+                let text = String::from_utf8_lossy(&buf).into_owned();
+                let Some(head_end) = text.find("\r\n\r\n") else {
+                    continue;
+                };
+                let content_length = text
+                    .lines()
+                    .find_map(|line| {
+                        line.to_ascii_lowercase()
+                            .strip_prefix("content-length:")
+                            .and_then(|val| val.trim().parse::<usize>().ok())
+                    })
+                    .unwrap_or(0);
+                let body_start = head_end.saturating_add(4);
+                if buf.len() < body_start.saturating_add(content_length) {
+                    continue;
+                }
+                let path = text
+                    .lines()
+                    .next()
+                    .and_then(|line| line.split_whitespace().nth(1))
+                    .unwrap_or("/");
+                let (content_type, body): (&str, Vec<u8>) = if text.starts_with("POST") {
+                    if let Some(payload) = text.get(body_start..) {
+                        let _sent = reports.send(payload.to_owned()).await;
+                    }
+                    ("text/plain", Vec::new())
+                } else if path == "/quic_web_harness.js" {
+                    let data =
+                        std::fs::read(harness_dir.join("quic_web_harness.js")).unwrap_or_default();
+                    ("text/javascript", data)
+                } else if path == "/quic_web_harness_bg.wasm" {
+                    let data = std::fs::read(harness_dir.join("quic_web_harness_bg.wasm"))
+                        .unwrap_or_default();
+                    ("application/wasm", data)
+                } else {
+                    ("text/html", page.into_bytes())
+                };
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _wrote_head = stream.write_all(header.as_bytes()).await;
+                let _wrote_body = stream.write_all(&body).await;
+                return;
+            }
+        });
+    }
+}
+
+struct ActiveSessionGuard {
+    active: Arc<AtomicUsize>,
+}
+
+impl Drop for ActiveSessionGuard {
+    fn drop(&mut self) {
+        self.active.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+async fn handle_web_harness_peer(mut peer: Peer, what: String, active: Arc<AtomicUsize>) {
+    active.fetch_add(1, Ordering::SeqCst);
+    let _guard = ActiveSessionGuard { active };
+    let started = Instant::now();
+    println!("WEB_BEGIN {what}");
+    if what.starts_with("core-") {
+        if let Some((mut tx, mut rx)) = peer.accept_bi().await {
+            let echo = tokio::spawn(async move {
+                let mut buf = [0u8; 4_096];
+                while let Ok(Some(count)) = rx.read(&mut buf).await {
+                    if let Some(slice) = buf.get(..count)
+                        && tx.write_all(slice).await.is_err()
+                    {
+                        break;
+                    }
+                }
+                let _finished = tx.finish();
+            });
+            let size = peer.max_datagram_size().min(MAX_DATAGRAM_PAYLOAD);
+            for seq in 0..DATAGRAMS {
+                let mut frame = vec![0x5a; size];
+                if let Some(prefix) = frame.get_mut(..4) {
+                    prefix.copy_from_slice(&seq.to_be_bytes());
+                }
+                let _sent = peer.send_datagram(&frame);
+                tokio::time::sleep(Duration::from_millis(3)).await;
+            }
+            for index in 0..5u32 {
+                let Ok(mut uni) = peer.open_uni().await else {
+                    break;
+                };
+                let mut body = vec![(index % 251) as u8; STREAM_BYTES];
+                if let Some(first) = body.first_mut() {
+                    *first = 1;
+                }
+                let _wrote = uni.write_all(&body).await;
+                let _finished = uni.finish();
+            }
+            let _done = tokio::time::timeout(Duration::from_secs(15), echo).await;
+            tokio::time::sleep(Duration::from_millis(1_000)).await;
+        }
+        peer.close(7, b"the match is over").await;
+        println!(
+            "WEB_END {what} after {} s: closed by server",
+            format_tenths(started.elapsed())
+        );
+        return;
+    }
+    if what.starts_with("qpack-") {
+        let outcome = tokio::time::timeout(Duration::from_millis(500), peer.accept_uni()).await;
+        let status = match outcome {
+            Err(_) => "pending_dropped",
+            Ok(None) => "none",
+            Ok(Some(_)) => "stream",
+        };
+        println!("WEB_QPACK {what}: {status}");
+    }
+    let why = peer.closed().await;
+    println!(
+        "WEB_END {what} after {} s: {why}",
+        format_tenths(started.elapsed())
+    );
+}
+
+async fn run_web(wanted: usize, harness_dir: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
+    let cert = ServerCertificate::self_signed(&["localhost", "127.0.0.1"], SELF_SIGNED_DAYS)?;
+    let hash_hex = cert.sha256_hex();
+
+    let own = TcpListener::bind(loopback_any()).await?;
+    let home = own.local_addr()?;
+    let allowed = vec![format!("http://{home}")];
+
+    let server = QuicServer::bind(
+        loopback_any(),
+        ServerConfig::new(NATIVE_ALPN, WEB_PATH, cert),
+    )?;
+    let udp = server.local_addr()?;
+    let active = Arc::new(AtomicUsize::new(0));
+
+    let server_active = Arc::clone(&active);
+    tokio::spawn(async move {
+        while let Some(incoming) = server.accept_incoming().await {
+            let allowed = allowed.clone();
+            let active = Arc::clone(&server_active);
+            tokio::spawn(async move {
+                let Ok(conn) = incoming.await else {
+                    return;
+                };
+                let Some(asked) = h3::accept(conn, DEFAULT_HANDSHAKE_TIMEOUT).await else {
+                    return;
+                };
+                let valid_path = asked.request.path == WEB_PATH.as_bytes()
+                    || asked.request.path.starts_with(b"/dotaoss?");
+                if !valid_path || !h3::origin_allowed(&asked.request.origin, &allowed) {
+                    asked.refuse().await;
+                    return;
+                }
+                let path_text = String::from_utf8_lossy(&asked.request.path);
+                let what = path_text
+                    .split_once('?')
+                    .map_or("-", |(_, query)| query)
+                    .to_owned();
+                if let Some(session) = asked.welcome().await {
+                    handle_web_harness_peer(Peer::web(session), what, active).await;
+                }
+            });
+        }
+    });
+
+    let page = WEB_HARNESS_HTML
+        .replace("@HASH@", &hash_hex)
+        .replace("@UDP@", &udp.port().to_string());
+    let (tx, mut rx) = mpsc::channel(16);
+    tokio::spawn(serve_web_harness_http(own, page, harness_dir, tx));
+
+    println!("PAGE http://{home}/");
+    for _ in 0..wanted {
+        match tokio::time::timeout(Duration::from_secs(45), rx.recv()).await {
+            Ok(Some(report)) => println!("WEB_REPORT {report}"),
+            _ => {
+                println!("WEB_REPORT none in time");
+                break;
+            }
+        }
+    }
+    // Brief grace so any in-flight browser close frames finish arriving before checking ghosts.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    println!("WEB_ACTIVE {}", active.load(Ordering::SeqCst));
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
@@ -807,6 +1067,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .unwrap_or(65);
             run_faults(wanted, limit_secs).await
         }
-        other => Err(format!("unknown mode {other:?}; expected `core` or `faults`").into()),
+        "web" => {
+            let harness_dir = args
+                .next()
+                .map(PathBuf::from)
+                .ok_or("web mode requires <harness_dir> argument")?;
+            run_web(wanted, harness_dir).await
+        }
+        other => Err(format!("unknown mode {other:?}; expected `core`, `faults`, or `web`").into()),
     }
 }
