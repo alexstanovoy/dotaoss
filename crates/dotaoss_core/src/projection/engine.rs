@@ -1252,7 +1252,11 @@ pub(super) fn project_view_inner_into(
     for p in &mut v.projectiles {
         p.seen_by = None;
         if let Some(s) = p.source
-            && !shown_unit(s)
+            && (!shown_unit(s)
+                || (state.is_none()
+                    && p.team != team
+                    && p.inflictor.is_some()
+                    && disguise_bodies.contains(&s)))
         {
             p.source = None;
         }
@@ -1786,10 +1790,31 @@ pub(super) fn project_events_inner(
                     true
                 }
             }
-            EventKind::ProjectileLaunched { .. }
-            | EventKind::ProjectileEnded { .. }
-            | EventKind::UnitSpawned { .. }
-            | EventKind::UnitRespawned { .. } => {
+            EventKind::ProjectileLaunched { .. } => {
+                let keep = crate::visibility::project_scene_event(&mut ev, ctx.team);
+                if keep
+                    && let EventKind::ProjectileLaunched { source, .. } = &mut ev
+                    && source
+                        .as_deref()
+                        .is_some_and(|&id| ctx.is_exposed_disguise_body(id))
+                {
+                    *source = None;
+                }
+                keep
+            }
+            EventKind::UnitSpawned { .. } => {
+                let keep = crate::visibility::project_scene_event(&mut ev, ctx.team);
+                if keep
+                    && let EventKind::UnitSpawned { source, .. } = &mut ev
+                    && source
+                        .as_deref()
+                        .is_some_and(|&id| ctx.is_exposed_disguise_body(id))
+                {
+                    *source = None;
+                }
+                keep
+            }
+            EventKind::ProjectileEnded { .. } | EventKind::UnitRespawned { .. } => {
                 crate::visibility::project_scene_event(&mut ev, ctx.team)
             }
             EventKind::AbilityCast {

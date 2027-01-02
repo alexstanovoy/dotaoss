@@ -969,3 +969,383 @@ fn replay_seek_cold_start_does_not_leak_fogged_hero_sheet_onto_standing_illusion
         "must verify at least 4 snapshots after replay seek (checked {snapshots_checked})"
     );
 }
+
+#[test]
+fn twin_worlds_split_scrubs_bounced_and_delayed_missiles_live_and_replay() {
+    let run_case = |label: &str,
+                    hero: HeroId,
+                    ability: AbilityId,
+                    prep_ms: u64,
+                    watch_ticks: usize,
+                    cast: &dyn Fn(&mut TestServer, SeatHandle, SeatHandle)| {
+        let near = offset(ARENA_EAST, -450, 0);
+        let (mut s, [rad, dire, _other]) = TestServer::arena([
+            Seat::rad(hero)
+                .level(25)
+                .max_abilities()
+                .items([ItemId::MANTA])
+                .no_auto_attack()
+                .held(),
+            Seat::dire(HeroId::PUDGE)
+                .at(ARENA_EAST)
+                .level(30)
+                .no_auto_attack()
+                .held(),
+            Seat::dire(HeroId::AXE)
+                .at(offset(ARENA_EAST, 250, 0))
+                .level(30)
+                .no_auto_attack()
+                .held(),
+        ])
+        .seed(31)
+        .with_fog()
+        .with_replay_parity()
+        .build();
+
+        let mark = s.checkpoint();
+        s.hero(rad).at(near);
+        s.advance(200.ms());
+        cast(&mut s, rad, dire);
+        s.advance(prep_ms.ms());
+        s.hero(rad).use_item(ItemId::MANTA);
+
+        let mut split_tick = None;
+        for _ in 0..40 {
+            s.advance(33.ms());
+            let view = s.view_of(dire).as_view();
+            if view
+                .units
+                .iter()
+                .filter(|u| u.hero == Some(hero) && u.kind == UnitKind::Hero)
+                .count()
+                >= 3
+            {
+                split_tick = Some(view.tick);
+                break;
+            }
+        }
+        let split_tick = split_tick.unwrap_or_else(|| panic!("{label}: Manta did not split"));
+
+        let inflictor = Some(Inflictor::Ability(ability));
+        let mut live_missiles_seen = 0usize;
+        let mut live_launched_seen = 0usize;
+        for _ in 0..watch_ticks {
+            let step_mark = s.checkpoint();
+            s.advance(33.ms());
+            let view = s.view_of(dire).as_view();
+            for p in &view.projectiles {
+                if p.inflictor == inflictor {
+                    live_missiles_seen += 1;
+                    assert_eq!(
+                        p.source, None,
+                        "live {label}: post-split projectile leaked source {:?}",
+                        p.source
+                    );
+                }
+            }
+            for ev in s.events_for(dire).since(step_mark).all() {
+                match &ev.kind {
+                    EventKind::ProjectileLaunched {
+                        source,
+                        inflictor: ev_inf,
+                        ..
+                    } if *ev_inf == inflictor => {
+                        live_launched_seen += 1;
+                        assert_eq!(
+                            *source, None,
+                            "live {label}: post-split ProjectileLaunched leaked source {:?}",
+                            source
+                        );
+                    }
+                    EventKind::Landed {
+                        caster,
+                        inflictor: ev_inf,
+                        ..
+                    } if Some(*ev_inf) == inflictor => {
+                        assert_eq!(
+                            *caster, None,
+                            "live {label}: post-split Landed leaked caster {:?}",
+                            caster
+                        );
+                    }
+                    EventKind::Damaged {
+                        source,
+                        inflictor: ev_inf,
+                        ..
+                    } if *ev_inf == inflictor => {
+                        assert_eq!(
+                            *source, None,
+                            "live {label}: post-split Damaged leaked source {:?}",
+                            source
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert!(
+            live_missiles_seen > 0,
+            "live {label}: expected to observe post-split spell projectiles"
+        );
+        s.assert_all_replay_parity_since(mark);
+
+        let mut replay_missiles_seen = 0usize;
+        let mut replay_launched_seen = 0usize;
+        for (view, evs) in s.project_replay_ticks_by_time(Team::Dire).into_values() {
+            if view.tick <= split_tick {
+                continue;
+            }
+            for p in &view.projectiles {
+                if p.inflictor == inflictor {
+                    replay_missiles_seen += 1;
+                    assert_eq!(
+                        p.source, None,
+                        "replay {label}: post-split projectile leaked source {:?}",
+                        p.source
+                    );
+                }
+            }
+            for ev in &evs {
+                match ev {
+                    EventKind::ProjectileLaunched {
+                        source,
+                        inflictor: ev_inf,
+                        ..
+                    } if *ev_inf == inflictor => {
+                        replay_launched_seen += 1;
+                        assert_eq!(
+                            *source, None,
+                            "replay {label}: post-split ProjectileLaunched leaked source {:?}",
+                            source
+                        );
+                    }
+                    EventKind::Landed {
+                        caster,
+                        inflictor: ev_inf,
+                        ..
+                    } if Some(*ev_inf) == inflictor => {
+                        assert_eq!(
+                            *caster, None,
+                            "replay {label}: post-split Landed leaked caster {:?}",
+                            caster
+                        );
+                    }
+                    EventKind::Damaged {
+                        source,
+                        inflictor: ev_inf,
+                        ..
+                    } if *ev_inf == inflictor => {
+                        assert_eq!(
+                            *source, None,
+                            "replay {label}: post-split Damaged leaked source {:?}",
+                            source
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert!(
+            replay_missiles_seen > 0,
+            "replay {label}: expected to observe post-split spell projectiles"
+        );
+        assert_eq!(
+            live_launched_seen, replay_launched_seen,
+            "{label}: live vs replay post-split ProjectileLaunched count must agree"
+        );
+    };
+
+    // 1. Lich Chain Frost bounce minted after Manta split.
+    run_case(
+        "lich chain frost",
+        HeroId::LICH,
+        AbilityId::CHAIN_FROST,
+        200,
+        150,
+        &|s, rad, dire| {
+            s.hero(rad).cast_on(AbilityId::CHAIN_FROST, dire);
+        },
+    );
+
+    // 2. Witch Doctor Paralyzing Cask bounce minted after Manta split.
+    run_case(
+        "witch doctor paralyzing cask",
+        HeroId::WITCH_DOCTOR,
+        AbilityId::PARALYZING_CASK,
+        200,
+        150,
+        &|s, rad, dire| {
+            s.hero(rad).cast_on(AbilityId::PARALYZING_CASK, dire);
+        },
+    );
+
+    // 3. Jakiro Dual Breath delayed second (fire) breath minted after Manta split.
+    run_case(
+        "jakiro dual breath",
+        HeroId::JAKIRO,
+        AbilityId::DUAL_BREATH,
+        60,
+        90,
+        &|s, rad, _| {
+            s.hero(rad)
+                .cast_on(AbilityId::DUAL_BREATH, ARENA_EAST)
+                .until_cast();
+        },
+    );
+}
+
+#[test]
+fn twin_worlds_split_scrubs_delayed_unit_spawns_and_dazzle_soul_caster_live_and_replay() {
+    let run_spawn_case = |label: &str,
+                          hero: HeroId,
+                          prep_ms: u64,
+                          watch_ticks: usize,
+                          cast: &dyn Fn(&mut TestServer, SeatHandle)| {
+        let near = offset(ARENA_EAST, -450, 0);
+        let (mut s, [rad, dire, _other]) = TestServer::arena([
+            Seat::rad(hero)
+                .level(25)
+                .max_abilities()
+                .items([ItemId::MANTA])
+                .no_auto_attack()
+                .held(),
+            Seat::dire(HeroId::PUDGE)
+                .at(ARENA_EAST)
+                .level(30)
+                .no_auto_attack()
+                .held(),
+            Seat::dire(HeroId::AXE)
+                .at(offset(ARENA_EAST, 250, 0))
+                .level(30)
+                .no_auto_attack()
+                .held(),
+        ])
+        .seed(31)
+        .with_fog()
+        .with_replay_parity()
+        .build();
+
+        let mark = s.checkpoint();
+        s.hero(rad).at(near);
+        s.advance(200.ms());
+        cast(&mut s, rad);
+        s.advance(prep_ms.ms());
+        s.hero(rad).use_item(ItemId::MANTA);
+
+        let mut split_tick = None;
+        for _ in 0..40 {
+            s.advance(33.ms());
+            let view = s.view_of(dire).as_view();
+            if view
+                .units
+                .iter()
+                .filter(|u| u.hero == Some(hero) && u.kind == UnitKind::Hero)
+                .count()
+                >= 3
+            {
+                split_tick = Some(view.tick);
+                break;
+            }
+        }
+        let split_tick = split_tick.unwrap_or_else(|| panic!("{label}: Manta did not split"));
+
+        let mut live_spawns = 0usize;
+        for _ in 0..watch_ticks {
+            let step_mark = s.checkpoint();
+            s.advance(33.ms());
+            for ev in s.events_for(dire).since(step_mark).all() {
+                if let EventKind::UnitSpawned { source, .. } = &ev.kind {
+                    live_spawns += 1;
+                    assert_eq!(
+                        *source, None,
+                        "live {label}: post-split UnitSpawned leaked source {:?}",
+                        source
+                    );
+                }
+            }
+        }
+        assert!(
+            live_spawns > 0,
+            "live {label}: expected post-split UnitSpawned events"
+        );
+        s.assert_all_replay_parity_since(mark);
+
+        let mut replay_spawns = 0usize;
+        for (view, evs) in s.project_replay_ticks_by_time(Team::Dire).into_values() {
+            if view.tick <= split_tick {
+                continue;
+            }
+            for ev in &evs {
+                if let EventKind::UnitSpawned { source, .. } = ev {
+                    replay_spawns += 1;
+                    assert_eq!(
+                        *source, None,
+                        "replay {label}: post-split UnitSpawned leaked source {:?}",
+                        source
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            live_spawns, replay_spawns,
+            "{label}: live vs replay post-split UnitSpawned count must agree"
+        );
+    };
+
+    // 1. Undying Tombstone zombies spawned after Manta split.
+    run_spawn_case(
+        "undying tombstone",
+        HeroId::UNDYING,
+        1500,
+        240,
+        &|s, rad| {
+            s.hero(rad)
+                .cast_on(AbilityId::TOMBSTONE, offset(ARENA_EAST, -200, 250));
+        },
+    );
+
+    // 2. Weaver The Swarm beetles spawned after Manta split.
+    run_spawn_case("weaver the swarm", HeroId::WEAVER, 60, 120, &|s, rad| {
+        s.hero(rad)
+            .cast_on(AbilityId::THE_SWARM, ARENA_EAST)
+            .until_cast();
+    });
+
+    // 3. Dazzle Nothl Projection while Manta illusions stand in sight: the projected soul's
+    //    `modifier_dazzle_nothl_projection_soul_debuff` must not name the real body as caster
+    //    when Dazzle's body belongs to an exposed disguise group.
+    let near = offset(ARENA_EAST, -350, 0);
+    let (mut s, [dazzle, dire]) = stage(HeroId::DAZZLE, &[ItemId::MANTA], 59);
+    let mark = s.checkpoint();
+    s.hero(dazzle).at(near);
+    s.advance(200.ms());
+    let _ills = s.spawn_manta_illusions(dazzle);
+    s.advance(100.ms());
+    s.hero(dazzle)
+        .cast_on(AbilityId::NOTHL_PROJECTION, offset(ARENA_EAST, -200, 0))
+        .until_cast();
+    s.advance(200.ms());
+    s.assert_all_replay_parity_since(mark);
+
+    let check_soul = |kind: &str, view: &WorldView| {
+        let soul_eff = view
+            .units
+            .iter()
+            .flat_map(|u| &u.effects)
+            .find(|e| e.id == EffectId::NOTHL_PROJECTION_SOUL)
+            .unwrap_or_else(|| panic!("{kind}: expected Nothl Projection soul debuff in view"));
+        assert_eq!(
+            soul_eff.caster, None,
+            "{kind}: Nothl Projection soul debuff leaked disguised body caster {:?}",
+            soul_eff.caster
+        );
+    };
+    let live_view = s.view_of(dire).as_view().clone();
+    check_soul("live", &live_view);
+    let replay_view = s
+        .project_replay_views(Team::Dire)
+        .into_values()
+        .find(|v| v.tick == live_view.tick)
+        .expect("replayed Dazzle view");
+    check_soul("replay", &replay_view);
+}

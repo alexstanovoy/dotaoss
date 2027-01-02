@@ -459,16 +459,21 @@ impl SideHandles {
 
     /// Scrubs `source` on opposing projectiles whose thrower's current handle was assigned strictly
     /// after the projectile was first named (e.g. a missile already in flight when its thrower
-    /// split and rotated handles).
+    /// split and rotated handles), or whose thrower belongs to an exposed disguise group and the
+    /// projectile carries a spell or item inflictor (e.g. bounces and delayed secondary waves).
     pub fn scrub_stale_projectile_sources(&self, projectiles: &mut [ProjectileView]) {
         for shot in projectiles {
             if shot.team != self.team
                 && let Some(src) = shot.source
-                && let (Some(proj_named), Some(src_named)) =
-                    (self.named_tick_of(shot.id), self.named_tick_of(src))
-                && src_named > proj_named
+                && let Some(raw_src) = self.resolve_visible(src)
             {
-                shot.source = None;
+                let stale = self
+                    .named_tick_of(shot.id)
+                    .zip(self.named_tick_of(src))
+                    .is_some_and(|(proj_named, src_named)| src_named > proj_named);
+                if stale || (shot.inflictor.is_some() && self.is_exposed_disguise_body(raw_src)) {
+                    shot.source = None;
+                }
             }
         }
     }

@@ -127,6 +127,15 @@ fn mask_disguised_events(events: &mut Vec<EventKind>, handles: &Handles, team: T
             }
             true
         }
+        EventKind::ProjectileLaunched { source, .. } | EventKind::UnitSpawned { source, .. } => {
+            if source
+                .as_deref()
+                .is_some_and(|&id| handles.is_exposed_disguise_body(team, id))
+            {
+                *source = None;
+            }
+            true
+        }
         EventKind::Damaged { source, .. }
         | EventKind::Healed { source, .. }
         | EventKind::Missed { source, .. } => {
