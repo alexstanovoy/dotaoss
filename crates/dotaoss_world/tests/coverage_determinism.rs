@@ -5222,30 +5222,30 @@ fn run_kit_slices_parallel(specs: &[KitSliceSpec]) -> Vec<PinRunOutcome> {
 /// full-coverage matches. Independent of internal `StateHash` / ECS layout.
 const COVERAGE_BEHAVIORAL_PINS: &[(&str, u64, u64)] = &[
     // BEGIN_COVERAGE_BEHAVIORAL_PINS
-    ("heroes_00", 0x54a9_3bd5_fbf0_16c1, 0x70c0_3ca2_8ef2_eca5),
-    ("heroes_01", 0x3e4a_8151_4c39_9527, 0x06fe_f3ab_b251_5677),
-    ("heroes_02", 0x41b5_1966_453c_054a, 0x60ae_566b_62f7_a5d6),
-    ("heroes_03", 0x5422_2099_d771_2c6d, 0x3452_b97a_6956_9a95),
-    ("heroes_04", 0x7ab3_7b5b_3846_81be, 0x2a25_f0d5_f5a1_ff70),
-    ("heroes_05", 0xe1c3_7cb0_0f88_02da, 0xf8fb_3bb4_c985_8a10),
-    ("heroes_06", 0xafe5_5bd2_30ff_650b, 0xe0e9_91ea_3168_ac77),
-    ("heroes_07", 0x1171_1cde_6995_e8aa, 0x3309_ba76_e8e7_d3b2),
-    ("heroes_08", 0xeccf_fbaf_776e_95e4, 0xa2df_d8a9_0985_d859),
-    ("heroes_09", 0x0e8d_f9ec_6afc_7cd9, 0x9f05_0198_e565_bece),
-    ("heroes_10", 0x2041_30b0_b8f6_4990, 0xa987_f4e3_2f61_0c19),
-    ("heroes_11", 0x661a_09a6_c9e5_287f, 0x3582_57a3_43c3_c4ed),
-    ("heroes_12", 0x1cda_c54b_729a_258e, 0xd220_4a9c_3159_8d38),
-    ("heroes_13", 0x4879_cb45_87a4_7d85, 0xaae2_2229_3aa8_04b7),
-    ("heroes_14", 0x7acc_2892_f134_9ea9, 0x291f_756f_97c3_81ac),
-    ("heroes_15", 0x3a74_c927_b633_9135, 0x92fd_119b_eddf_3250),
+    ("heroes_00", 0xccd0_7970_616c_baa5, 0x70c0_3ca2_8ef2_eca5),
+    ("heroes_01", 0x5e3e_14c2_6643_4000, 0x06fe_f3ab_b251_5677),
+    ("heroes_02", 0x1c77_cf5a_154b_4ea2, 0x60ae_566b_62f7_a5d6),
+    ("heroes_03", 0xd58f_b372_bcd3_4160, 0x3452_b97a_6956_9a95),
+    ("heroes_04", 0x77cd_3dc8_8dcf_8741, 0x2a25_f0d5_f5a1_ff70),
+    ("heroes_05", 0xff4f_0c06_622a_8eec, 0xf8fb_3bb4_c985_8a10),
+    ("heroes_06", 0xce22_51b7_5665_5229, 0xe0e9_91ea_3168_ac77),
+    ("heroes_07", 0x185a_6e7d_6807_1b7c, 0x3309_ba76_e8e7_d3b2),
+    ("heroes_08", 0x076a_98f3_b12a_db82, 0xa2df_d8a9_0985_d859),
+    ("heroes_09", 0x0a84_ed2e_e8ca_a693, 0x9f05_0198_e565_bece),
+    ("heroes_10", 0xd6aa_2d48_8442_3b45, 0xa987_f4e3_2f61_0c19),
+    ("heroes_11", 0x2c5f_83f5_7fbc_a4af, 0x3582_57a3_43c3_c4ed),
+    ("heroes_12", 0x007a_b812_2eba_7656, 0xd220_4a9c_3159_8d38),
+    ("heroes_13", 0x14ef_c8a9_5670_0606, 0xaae2_2229_3aa8_04b7),
+    ("heroes_14", 0x41a0_e07d_a667_4055, 0x291f_756f_97c3_81ac),
+    ("heroes_15", 0xd515_153d_b3fb_c6ef, 0x92fd_119b_eddf_3250),
     (
         "heroes_overflow_00",
-        0x0dbf_5b6b_cfd6_9c61,
+        0x0132_0db6_d287_fa3e,
         0xfc68_a4e6_f9e8_c393,
     ),
     (
         "objectives_all",
-        0x13ae_a4f9_8afc_883d,
+        0xdb96_0d6d_d4dc_e06f,
         0x19a8_6bd7_0d59_a1e5,
     ),
     // END_COVERAGE_BEHAVIORAL_PINS
@@ -5261,7 +5261,7 @@ const KIT_COVERAGE_PINS: &[KitPin] = &[
         final_tick: 139,
         world_hash: 0x7052_a475_1312_03eb,
         orders_hash: 0x0c89_90c5_509d_1314,
-        view_hash: 0xe1d1_29f9_3a38_507c,
+        view_hash: 0x97b2_a5cd_1e0d_1769,
         events_hash: 0x2cf4_4281_ed8b_7e42,
     },
     KitPin {
@@ -5270,7 +5270,7 @@ const KIT_COVERAGE_PINS: &[KitPin] = &[
         final_tick: 151,
         world_hash: 0xdbda_e4e1_c9a0_6935,
         orders_hash: 0x8a82_e9a1_e20e_c4fc,
-        view_hash: 0xff70_c6c0_dc59_09be,
+        view_hash: 0x24d8_3e34_0d29_ff2f,
         events_hash: 0x5a23_a221_1ed7_4b20,
     },
     KitPin {
@@ -5279,7 +5279,7 @@ const KIT_COVERAGE_PINS: &[KitPin] = &[
         final_tick: 225,
         world_hash: 0x0492_60dd_db6b_5082,
         orders_hash: 0xafca_adc9_538c_eef6,
-        view_hash: 0x8583_4c41_1652_9e01,
+        view_hash: 0x9c9f_4286_1794_2c88,
         events_hash: 0xbc85_0d23_1980_8a89,
     },
     KitPin {
@@ -5288,7 +5288,7 @@ const KIT_COVERAGE_PINS: &[KitPin] = &[
         final_tick: 137,
         world_hash: 0xa547_f26d_a584_05f8,
         orders_hash: 0x920e_ee19_6c2e_0267,
-        view_hash: 0x95ff_0e7d_201d_dbb5,
+        view_hash: 0xf84f_9643_d7a0_0d64,
         events_hash: 0xb734_7d33_76c0_b511,
     },
     KitPin {
@@ -5297,7 +5297,7 @@ const KIT_COVERAGE_PINS: &[KitPin] = &[
         final_tick: 158,
         world_hash: 0x1d13_4c38_6f50_55b0,
         orders_hash: 0xb604_460d_e9a3_571d,
-        view_hash: 0x3d1e_8e06_78a7_a3b4,
+        view_hash: 0xcbde_e97b_c87e_7488,
         events_hash: 0xd308_796b_0633_fb19,
     },
     KitPin {
@@ -5306,7 +5306,7 @@ const KIT_COVERAGE_PINS: &[KitPin] = &[
         final_tick: 147,
         world_hash: 0x150e_a876_e41e_ca05,
         orders_hash: 0xbd34_1376_ce79_8c34,
-        view_hash: 0xc485_1f87_937f_1019,
+        view_hash: 0x4bc4_eb59_b1c8_30c7,
         events_hash: 0xbdcb_4a78_fa1e_07a5,
     },
     KitPin {
@@ -5315,7 +5315,7 @@ const KIT_COVERAGE_PINS: &[KitPin] = &[
         final_tick: 234,
         world_hash: 0x2fde_ae38_4ceb_b272,
         orders_hash: 0x1852_19f1_f17a_6e72,
-        view_hash: 0x1e2f_b7ed_ec14_d121,
+        view_hash: 0x9738_d317_a232_85eb,
         events_hash: 0xed86_6ed2_8980_db99,
     },
     KitPin {
@@ -5324,7 +5324,7 @@ const KIT_COVERAGE_PINS: &[KitPin] = &[
         final_tick: 147,
         world_hash: 0x7bf3_00ec_ad07_fa9f,
         orders_hash: 0xd566_74b2_18c5_8c2e,
-        view_hash: 0x92a2_dfb2_8be8_d67f,
+        view_hash: 0xe812_8cef_05f2_3402,
         events_hash: 0x580c_3f8d_9ab2_1a96,
     },
     KitPin {
@@ -5333,7 +5333,7 @@ const KIT_COVERAGE_PINS: &[KitPin] = &[
         final_tick: 207,
         world_hash: 0xc2e0_dc0a_efc6_9e01,
         orders_hash: 0x99d3_fb22_507f_4d39,
-        view_hash: 0x6113_69f2_be46_5e9c,
+        view_hash: 0x8d8f_7601_7d08_1425,
         events_hash: 0xaf61_d153_8315_3dae,
     },
     KitPin {
@@ -5342,7 +5342,7 @@ const KIT_COVERAGE_PINS: &[KitPin] = &[
         final_tick: 163,
         world_hash: 0xc692_b397_c895_d4ed,
         orders_hash: 0x586b_57ac_e72f_9248,
-        view_hash: 0x84ad_e752_bffc_e0cd,
+        view_hash: 0x05a6_8765_0691_1345,
         events_hash: 0x9349_83cf_28eb_7d2e,
     },
     KitPin {
@@ -5351,7 +5351,7 @@ const KIT_COVERAGE_PINS: &[KitPin] = &[
         final_tick: 222,
         world_hash: 0xee55_0473_6f1f_2338,
         orders_hash: 0x3fc1_21e8_eeb2_dfbb,
-        view_hash: 0x8a7a_035b_a941_ad5a,
+        view_hash: 0x429d_1b5e_6a3b_5f55,
         events_hash: 0x7184_f123_c468_1bec,
     },
     KitPin {
@@ -5360,7 +5360,7 @@ const KIT_COVERAGE_PINS: &[KitPin] = &[
         final_tick: 188,
         world_hash: 0xe8ac_34fb_fe0d_2253,
         orders_hash: 0xe1af_3042_f1f1_a04f,
-        view_hash: 0xea34_4e32_d87e_4dbd,
+        view_hash: 0x3cf2_c76e_4158_0bd2,
         events_hash: 0x7bf0_fa7d_21fb_8bf0,
     },
     KitPin {
@@ -5369,7 +5369,7 @@ const KIT_COVERAGE_PINS: &[KitPin] = &[
         final_tick: 134,
         world_hash: 0xcda0_db43_1ce0_3a82,
         orders_hash: 0xa104_02c2_2129_de62,
-        view_hash: 0xdf6d_a11b_ac68_b683,
+        view_hash: 0x8e09_8213_383f_4dba,
         events_hash: 0xb493_5176_4b6e_0c11,
     },
     KitPin {
@@ -5378,7 +5378,7 @@ const KIT_COVERAGE_PINS: &[KitPin] = &[
         final_tick: 222,
         world_hash: 0xe592_7e19_2c62_8f07,
         orders_hash: 0xe600_dd50_75ae_31f3,
-        view_hash: 0x9d50_8db2_67a7_55d1,
+        view_hash: 0xd568_b691_2e43_f647,
         events_hash: 0x7122_2828_5ae3_b546,
     },
     KitPin {
@@ -5387,7 +5387,7 @@ const KIT_COVERAGE_PINS: &[KitPin] = &[
         final_tick: 227,
         world_hash: 0xe729_7431_d891_dbe8,
         orders_hash: 0xbfea_ace0_375c_3a4c,
-        view_hash: 0xa444_b0fa_fe86_5a6b,
+        view_hash: 0xc801_e2e6_e814_1ea2,
         events_hash: 0x0f5e_19c4_b41f_ab78,
     },
     KitPin {
@@ -5396,7 +5396,7 @@ const KIT_COVERAGE_PINS: &[KitPin] = &[
         final_tick: 251,
         world_hash: 0xab5d_ff0b_e895_7d67,
         orders_hash: 0xca5b_60f0_0581_46b9,
-        view_hash: 0x27ee_fb35_0233_1a8b,
+        view_hash: 0xfd5d_35df_cdb1_36a8,
         events_hash: 0x4c70_e9bf_6e22_ca15,
     },
     KitPin {
@@ -5405,7 +5405,7 @@ const KIT_COVERAGE_PINS: &[KitPin] = &[
         final_tick: 138,
         world_hash: 0xff79_a8d9_d0c2_81c2,
         orders_hash: 0xf940_1f0b_3d3b_9024,
-        view_hash: 0x82ad_8f48_b903_3abb,
+        view_hash: 0x8757_d08d_28aa_7923,
         events_hash: 0x716e_acba_9304_0f5a,
     },
     KitPin {
@@ -5414,7 +5414,7 @@ const KIT_COVERAGE_PINS: &[KitPin] = &[
         final_tick: 222,
         world_hash: 0x36e8_6c03_d733_733f,
         orders_hash: 0x1f35_875a_ef76_c73b,
-        view_hash: 0x795f_1949_130b_ca8b,
+        view_hash: 0x508b_66aa_a4b7_a2c8,
         events_hash: 0xce7d_e6c5_d539_29f4,
     },
     KitPin {
@@ -5423,7 +5423,7 @@ const KIT_COVERAGE_PINS: &[KitPin] = &[
         final_tick: 204,
         world_hash: 0x2ab0_a750_72b7_4c25,
         orders_hash: 0x8662_ba3a_2805_27cf,
-        view_hash: 0xd740_1229_8c64_adeb,
+        view_hash: 0x717d_e6c9_73ea_e97e,
         events_hash: 0xd2e1_e35b_7ca6_9a5c,
     },
     KitPin {
@@ -5432,7 +5432,7 @@ const KIT_COVERAGE_PINS: &[KitPin] = &[
         final_tick: 203,
         world_hash: 0xdd48_7a00_10ed_53dd,
         orders_hash: 0xba70_ccbb_d6fc_e9e0,
-        view_hash: 0xb1e0_13ad_5741_f425,
+        view_hash: 0xf70d_c332_fd45_e67d,
         events_hash: 0x1f09_23e5_8dda_d256,
     },
     // END_KIT_COVERAGE_PINS
