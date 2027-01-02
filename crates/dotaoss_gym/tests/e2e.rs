@@ -1915,3 +1915,364 @@ fn envs_privileged_preserves_recorded_meta_on_finished_report() {
     }
     panic!("expected game to finish within 30 ticks");
 }
+
+#[test]
+fn replay_sink_closes_on_early_stop_play_bots_pause_and_envs_pause() {
+    use dotaoss_bot_sdk::{Bot, BotError, Turn};
+    use dotaoss_gym::ReplaySink;
+    use dotaoss_proto::{AbortReason, MatchAction, ReplayRecord};
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct SinkLog {
+        records: Vec<ReplayRecord>,
+        finish_calls: usize,
+        fail_finish: bool,
+    }
+
+    struct CountingSink(Arc<Mutex<SinkLog>>);
+
+    impl ReplaySink for CountingSink {
+        fn push(&mut self, record: &ReplayRecord) -> Result<(), String> {
+            self.0.lock().expect("lock").records.push(record.clone());
+            Ok(())
+        }
+
+        fn finish(&mut self) -> Result<(), String> {
+            let mut log = self.0.lock().expect("lock");
+            log.finish_calls += 1;
+            if log.fail_finish {
+                return Err("disk full".to_owned());
+            }
+            Ok(())
+        }
+    }
+
+    let make_sink = || {
+        let log = Arc::new(Mutex::new(SinkLog::default()));
+        (Arc::clone(&log), CountingSink(log))
+    };
+
+    let assert_closed_once =
+        |log: &Arc<Mutex<SinkLog>>, expected_reason: AbortReason, label: &str| {
+            let guard = log.lock().expect("lock");
+            let aborts = guard
+                .records
+                .iter()
+                .filter(|rec| {
+                    matches!(
+                        rec,
+                        ReplayRecord::Msg(ServerMsg::MatchAborted { reason, stats: Some(_) })
+                            if *reason == expected_reason
+                    )
+                })
+                .count();
+            assert_eq!(
+                aborts, 1,
+                "{label}: expected exactly one MatchAborted({expected_reason:?})"
+            );
+            assert!(
+                matches!(
+                    guard.records.last(),
+                    Some(ReplayRecord::Msg(ServerMsg::MatchAborted { reason, stats: Some(_) }))
+                        if *reason == expected_reason
+                ),
+                "{label}: last record must be MatchAborted({expected_reason:?})"
+            );
+            assert_eq!(
+                guard.finish_calls, 1,
+                "{label}: ReplaySink::finish() must be called exactly once"
+            );
+        };
+
+    let mut spec = duel(31, 200);
+    spec.record_replay = true;
+
+    // 1. stop() before tick limit closes the sink with MatchAborted(Stopped) and calls finish().
+    let (log, sink) = make_sink();
+    let mut m = Match::<Privileged>::new(&spec).expect("match");
+    m.record(sink).expect("attach");
+    m.advance(10).expect("advance");
+    let report = m.stop();
+    assert_eq!(report.end, End::Stopped);
+    assert!(report.faults.is_empty());
+    assert_closed_once(&log, AbortReason::Stopped, "stop() early");
+
+    // 2. play_bots stopped by DebugPause closes the sink with MatchAborted(Stopped) and calls finish().
+    struct PauseAtBot(Vec<SlotId>, u32);
+    impl Bot for PauseAtBot {
+        fn seats(&self) -> &[SlotId] {
+            &self.0
+        }
+        fn think(&mut self, turn: Turn<'_>, out: &mut Commands) -> Result<(), BotError> {
+            if turn.tick.index() == self.1 {
+                out.action(self.0[0], MatchAction::DebugPause)
+                    .map_err(BotError::new)?;
+            }
+            Ok(())
+        }
+    }
+
+    let (log, sink) = make_sink();
+    let mut m = Match::<Privileged>::new(&spec).expect("match");
+    m.record(sink).expect("attach");
+    let mut p0 = PauseAtBot(vec![spec.picks[0].slot], 10);
+    let mut p1 = PauseAtBot(vec![spec.picks[1].slot], 9_999);
+    let report = m.play_bots(&mut [&mut p0, &mut p1]).expect("play_bots");
+    assert_eq!(report.end, End::Stopped);
+    assert_closed_once(&log, AbortReason::Stopped, "play_bots pause");
+    // Subsequent finish_recording() / stop() must remain idempotent.
+    m.finish_recording().expect("idempotent finish_recording");
+    assert_eq!(m.stop().end, End::Stopped);
+    assert_closed_once(&log, AbortReason::Stopped, "play_bots pause after stop");
+
+    // 3. Envs match stopped by DebugPause routes through stop() and closes the sink.
+    let env_spec = spec.clone();
+    let mut envs =
+        Envs::<Privileged>::new(worker_config(1, 1), 1, move |_| env_spec.clone()).expect("envs");
+    let (log, sink) = make_sink();
+    envs.games_mut()[0].record(sink).expect("attach in envs");
+    let mut saw_stopped = false;
+    for step in 0..20 {
+        let mut cmds = envs.games()[0].commands();
+        if step == 10 {
+            cmds.action(spec.picks[0].slot, MatchAction::DebugPause)
+                .expect("stage pause");
+        }
+        if let Some((_, report)) = envs.step(&[cmds]).expect("step").pop() {
+            assert_eq!(report.end, End::Stopped);
+            assert!(report.faults.is_empty());
+            saw_stopped = true;
+            break;
+        }
+    }
+    assert!(saw_stopped, "Envs match must stop on DebugPause");
+    assert_closed_once(&log, AbortReason::Stopped, "Envs pause");
+
+    // 4. Sink error inside stop() is recorded in Report::faults rather than silently dropped.
+    let (log, sink) = make_sink();
+    log.lock().expect("lock").fail_finish = true;
+    let mut m = Match::<Privileged>::new(&spec).expect("match");
+    m.record(sink).expect("attach");
+    m.advance(5).expect("advance");
+    let report = m.stop();
+    assert_eq!(report.end, End::Stopped);
+    assert_eq!(report.faults.len(), 1);
+    assert!(
+        report.faults[0].message.contains("disk full"),
+        "expected sink error in faults, got: {:?}",
+        report.faults
+    );
+
+    // 5. Idempotency: tick limit then stop(), and finish_recording() then stop().
+    let mut short_spec = spec.clone();
+    short_spec.tick_limit = Some(50);
+    let (log, sink) = make_sink();
+    let mut m = Match::<Privileged>::new(&short_spec).expect("match");
+    m.record(sink).expect("attach");
+    let prog = m.advance(100).expect("advance to limit");
+    assert_eq!(prog.end, Some(End::Cut));
+    let report = m.stop();
+    assert_eq!(report.end, End::Cut);
+    assert_closed_once(&log, AbortReason::TimeLimit, "tick limit then stop");
+
+    let (log, sink) = make_sink();
+    let mut m = Match::<Privileged>::new(&short_spec).expect("match");
+    m.record(sink).expect("attach");
+    m.advance(10).expect("advance");
+    m.finish_recording().expect("finish_recording");
+    m.advance(10).expect("advance after close");
+    let report = m.stop();
+    assert_eq!(report.end, End::Stopped);
+    assert_closed_once(&log, AbortReason::Stopped, "finish_recording then stop");
+}
+
+#[test]
+fn replay_sink_drops_and_closes_on_first_push_error() {
+    use dotaoss_gym::ReplaySink;
+    use dotaoss_proto::ReplayRecord;
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct FailSinkState {
+        records: Vec<ReplayRecord>,
+        finish_calls: usize,
+        fail_at: Option<usize>,
+    }
+
+    struct FailOnceSink {
+        state: Arc<Mutex<FailSinkState>>,
+        dropped: Arc<AtomicBool>,
+    }
+
+    impl ReplaySink for FailOnceSink {
+        fn push(&mut self, record: &ReplayRecord) -> Result<(), String> {
+            let mut state = self.state.lock().expect("lock");
+            if state.fail_at == Some(state.records.len()) {
+                state.fail_at = None;
+                return Err("disk full".to_owned());
+            }
+            state.records.push(record.clone());
+            Ok(())
+        }
+
+        fn finish(&mut self) -> Result<(), String> {
+            self.state.lock().expect("lock").finish_calls += 1;
+            Ok(())
+        }
+    }
+
+    impl Drop for FailOnceSink {
+        fn drop(&mut self) {
+            self.dropped.store(true, Ordering::SeqCst);
+        }
+    }
+
+    let mut spec = duel(37, 200);
+    spec.record_replay = true;
+    let state = Arc::new(Mutex::new(FailSinkState {
+        fail_at: Some(12),
+        ..FailSinkState::default()
+    }));
+    let dropped = Arc::new(AtomicBool::new(false));
+    let mut m = Match::<Privileged>::new(&spec).expect("match");
+    m.record(FailOnceSink {
+        state: Arc::clone(&state),
+        dropped: Arc::clone(&dropped),
+    })
+    .expect("attach");
+
+    let mut error_count = 0usize;
+    let mut count_at_error = None;
+    while m.tick() < 30 {
+        if let Err(err) = m.advance(1) {
+            assert!(matches!(err, GymError::Meta(ref msg) if msg.contains("disk full")));
+            error_count += 1;
+            assert!(
+                dropped.load(Ordering::SeqCst),
+                "sink must be dropped immediately on first push error"
+            );
+            count_at_error = Some(state.lock().expect("lock").records.len());
+        }
+    }
+    assert_eq!(error_count, 1, "expected exactly one push failure");
+    let expected_len = count_at_error.expect("error observed");
+    assert_eq!(
+        state.lock().expect("lock").records.len(),
+        expected_len,
+        "zero subsequent records may be pushed after a push failure"
+    );
+
+    m.finish_recording()
+        .expect("finish_recording after failed sink");
+    assert!(matches!(
+        m.record(|_: &ReplayRecord| Ok(())),
+        Err(GymError::Config(_))
+    ));
+    assert_eq!(m.stop().end, End::Stopped);
+    let guard = state.lock().expect("lock");
+    assert_eq!(guard.records.len(), expected_len);
+    assert_eq!(
+        guard.finish_calls, 0,
+        "failed sink must not have finish() called after being dropped"
+    );
+}
+
+#[test]
+fn start_from_rejects_fork_recording_and_mismatched_non_wire_spec_fields() {
+    use dotaoss_proto::ReplayRecord;
+
+    // 1. Forking a recorded Match<Privileged> via Start::From refuses record() with clear error.
+    let mut rec_spec = duel(41, 200);
+    rec_spec.record_replay = true;
+    let mut recorded = Match::<Privileged>::new(&rec_spec).expect("recorded match");
+    recorded.advance(15).expect("advance");
+    let rec_cp = Arc::new(recorded.checkpoint());
+
+    for wait in [0u32, 5] {
+        let mut fork =
+            Match::<Privileged>::start(&rec_spec, Start::From(Arc::clone(&rec_cp))).expect("fork");
+        if wait > 0 {
+            fork.advance(wait).expect("advance fork");
+        }
+        let err = fork
+            .record(|_: &ReplayRecord| Ok(()))
+            .expect_err("forked match must refuse record()");
+        assert!(
+            matches!(err, GymError::Config(msg) if msg.contains("fork") || msg.contains("Start::From")),
+            "expected clear fork error, got: {err:?}"
+        );
+    }
+
+    // 2. Start::From rejects mismatches in non-wire spec fields and unrecorded recording flags.
+    let base = duel(43, 200);
+    let m = Match::<Privileged>::new(&base).expect("base match");
+    let cp = Arc::new(m.checkpoint());
+
+    let mut diff_delays = base.clone();
+    diff_delays.order_delays = vec![dotaoss_world::OrderDelay { base: 4, jitter: 0 }];
+    assert!(matches!(
+        Match::<Privileged>::start(&diff_delays, Start::From(Arc::clone(&cp))),
+        Err(GymError::Config(_))
+    ));
+
+    let mut diff_immortal_heroes = base.clone();
+    diff_immortal_heroes.immortal_heroes = true;
+    assert!(matches!(
+        Match::<Privileged>::start(&diff_immortal_heroes, Start::From(Arc::clone(&cp))),
+        Err(GymError::Config(_))
+    ));
+
+    let mut diff_immortal_structures = base.clone();
+    diff_immortal_structures.immortal_structures = true;
+    assert!(matches!(
+        Match::<Privileged>::start(&diff_immortal_structures, Start::From(Arc::clone(&cp))),
+        Err(GymError::Config(_))
+    ));
+
+    let mut diff_economy = base.clone();
+    diff_economy.economy_events = vec![dotaoss_world::EconomyEvent {
+        slot: SlotId::of::<0>(),
+        tick: 100,
+        gold: 500,
+        items: Vec::new(),
+    }];
+    assert!(matches!(
+        Match::<Privileged>::start(&diff_economy, Start::From(Arc::clone(&cp))),
+        Err(GymError::Config(_))
+    ));
+
+    let mut diff_spawn = base.clone();
+    diff_spawn.spawn_modifiers = vec![dotaoss_world::SpawnModifier {
+        select: dotaoss_world::SpawnSelector {
+            team: None,
+            targets: vec![dotaoss_world::SpawnTarget::Category(
+                dotaoss_world::SpawnCategory::Hero,
+            )],
+        },
+        spec: dotaoss_proto::ModifierSpec::NOMINAL,
+        duration: dotaoss_world::ModifierDuration::MatchLong,
+    }];
+    assert!(matches!(
+        Match::<Privileged>::start(&diff_spawn, Start::From(Arc::clone(&cp))),
+        Err(GymError::Config(_))
+    ));
+
+    let mut enable_meta = base.clone();
+    enable_meta.record_meta = true;
+    assert!(matches!(
+        Match::<Privileged>::start(&enable_meta, Start::From(Arc::clone(&cp))),
+        Err(GymError::Config(_))
+    ));
+
+    let mut enable_replay = base.clone();
+    enable_replay.record_replay = true;
+    assert!(matches!(
+        Match::<Privileged>::start(&enable_replay, Start::From(Arc::clone(&cp))),
+        Err(GymError::Config(_))
+    ));
+    assert!(matches!(
+        Match::<Player>::start(&enable_replay, Start::From(Arc::clone(&cp))),
+        Err(GymError::Config(_))
+    ));
+}

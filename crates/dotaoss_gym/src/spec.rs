@@ -76,7 +76,9 @@ pub struct MatchSpec {
     pub record_meta: bool,
     /// Keep the authoritative replay tape (`ReplayRecord` frames) for
     /// [`Match::record`](crate::Match::record). Only `Privileged` matches may enable this; it
-    /// records the whole map every tick, so it costs simulation time.
+    /// records the whole map every tick, so it costs simulation time. Leaving `record_replay`
+    /// enabled without attaching [`Match::record`](crate::Match::record) buffers tick records in
+    /// memory for the entire match.
     pub record_replay: bool,
 }
 

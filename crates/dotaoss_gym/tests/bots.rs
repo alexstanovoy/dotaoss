@@ -1729,11 +1729,17 @@ fn running_and_paused_matches_return_none_from_report_and_stop_consumes_match() 
     let r = m.play_bots(&mut [&mut p, &mut d]).expect("play_bots");
     assert_eq!(r.end, End::Stopped);
     m.resume_debug_pause();
-    assert_eq!(m.advance(1).err(), Some(GymError::Stopped));
+    let advance_err = m.advance(1).expect_err("stopped match must refuse advance");
+    assert_eq!(advance_err, GymError::MatchStopped);
+    let msg = advance_err.to_string();
+    assert!(
+        !msg.contains("workers") && msg.contains("stopped"),
+        "stopped match error text must refer to the match, not workers: {msg}"
+    );
     assert_eq!(
         m.match_action(SlotId::of::<0>(), MatchAction::Unpause)
             .err(),
-        Some(GymError::Stopped)
+        Some(GymError::MatchStopped)
     );
 }
 

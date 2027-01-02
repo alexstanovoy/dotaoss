@@ -125,7 +125,7 @@ use dotaoss_world::local::{
     LocalError, LocalMatch, LocalMessage, LocalSharedStep, PrivilegedSnapshot, SetupCheatError,
     WalkState, wire_streams,
 };
-use dotaoss_world::{Event, HeroVisionAudit, MatchConfig};
+use dotaoss_world::{EconomyEvent, Event, HeroVisionAudit, MatchConfig, OrderDelay, SpawnModifier};
 
 use crate::GymError;
 use crate::spec::{
@@ -263,11 +263,22 @@ pub struct Game<A: Access = Player> {
     recorded: bool,
     /// Whether `MatchSpec::record_replay` was requested for `Match::record`.
     replay_enabled: bool,
+    /// Whether the original `MatchSpec` had `record_replay = true` (preserved across checkpoints
+    /// for `Start::From` spec validation even though forks disable `replay_enabled`).
+    replay_requested: bool,
     /// Whether pre-sink replay records should be buffered until `Match::record` attaches a sink.
     buffer_replay: bool,
+    /// Whether this game was forked from a checkpoint (`Start::From`).
+    forked: bool,
     recorder: Option<Recorder>,
     /// Buffered authoritative replay records emitted before `Match::record` attaches a sink.
     buffered_records: Vec<ReplayRecord>,
+    /// Non-wire `MatchSpec` fields stored for `Start::From` checkpoint spec validation.
+    order_delays: Vec<OrderDelay>,
+    immortal_heroes: bool,
+    immortal_structures: bool,
+    spawn_modifiers: Vec<SpawnModifier>,
+    economy_events: Vec<EconomyEvent>,
     access: PhantomData<A>,
 }
 
@@ -298,11 +309,18 @@ impl<A: Access> Game<A> {
             info,
             recorded: false,
             replay_enabled: false,
+            replay_requested: false,
             buffer_replay: false,
+            forked: false,
             result: None,
             paused: false,
             recorder: None,
             buffered_records: Vec::new(),
+            order_delays: Vec::new(),
+            immortal_heroes: false,
+            immortal_structures: false,
+            spawn_modifiers: Vec::new(),
+            economy_events: Vec::new(),
             access: PhantomData,
         };
         Ok((game, opening))
@@ -361,9 +379,16 @@ impl<A: Access> Game<A> {
             paused: false,
             recorded,
             replay_enabled: spec.record_replay,
+            replay_requested: spec.record_replay,
             buffer_replay: spec.record_replay,
+            forked: false,
             recorder,
             buffered_records: Vec::new(),
+            order_delays: spec.order_delays.clone(),
+            immortal_heroes: spec.immortal_heroes,
+            immortal_structures: spec.immortal_structures,
+            spawn_modifiers: spec.spawn_modifiers.clone(),
+            economy_events: spec.economy_events.clone(),
             access: PhantomData,
         };
         game.drain_records_to_buffer();
@@ -690,6 +715,42 @@ impl<A: Access> Game<A> {
         self.replay_enabled
     }
 
+    pub(crate) const fn replay_requested(&self) -> bool {
+        self.replay_requested
+    }
+
+    pub(crate) const fn is_forked(&self) -> bool {
+        self.forked
+    }
+
+    pub(crate) const fn has_recorder(&self) -> bool {
+        self.recorder.is_some()
+    }
+
+    pub(crate) fn clear_recorder(&mut self) {
+        self.recorder = None;
+    }
+
+    pub(crate) fn order_delays(&self) -> &[OrderDelay] {
+        &self.order_delays
+    }
+
+    pub(crate) const fn immortal_heroes(&self) -> bool {
+        self.immortal_heroes
+    }
+
+    pub(crate) const fn immortal_structures(&self) -> bool {
+        self.immortal_structures
+    }
+
+    pub(crate) fn spawn_modifiers(&self) -> &[SpawnModifier] {
+        &self.spawn_modifiers
+    }
+
+    pub(crate) fn economy_events(&self) -> &[EconomyEvent] {
+        &self.economy_events
+    }
+
     pub(crate) const fn buffer_replay(&self) -> bool {
         self.buffer_replay
     }
@@ -750,17 +811,24 @@ impl Game<Privileged> {
             seats: self.seats,
             result: self.result.clone(),
             paused: self.paused,
-            // Keep `recorded: self.recorded` even for `Player` forks so `take_and_record`
+            // Keep `recorded: self.recorded` even for forks so `take_and_record`
             // keeps draining and discarding `LocalMatch`'s tape instead of leaking it.
             recorded: self.recorded,
-            replay_enabled: B::PRIVILEGED && self.replay_enabled,
+            replay_enabled: false,
+            replay_requested: self.replay_requested,
             buffer_replay: false,
+            forked: true,
             recorder: if B::PRIVILEGED {
                 self.recorder.clone()
             } else {
                 None
             },
             buffered_records: Vec::new(),
+            order_delays: self.order_delays.clone(),
+            immortal_heroes: self.immortal_heroes,
+            immortal_structures: self.immortal_structures,
+            spawn_modifiers: self.spawn_modifiers.clone(),
+            economy_events: self.economy_events.clone(),
             access: PhantomData,
         }
     }

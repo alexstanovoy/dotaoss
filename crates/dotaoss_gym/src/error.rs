@@ -44,6 +44,8 @@ pub enum GymError {
     },
     /// A step was asked of a match that already ended.
     MatchOver,
+    /// A step or action was asked of a match that was stopped.
+    MatchStopped,
     /// A step was asked of a match standing on its tick limit.
     TickLimit {
         tick: u32,
@@ -115,6 +117,7 @@ impl fmt::Display for GymError {
                 crate::MAX_LINES_PER_TICK
             ),
             Self::MatchOver => formatter.write_str("the match cannot step after MatchOver"),
+            Self::MatchStopped => formatter.write_str("the match was stopped and cannot continue"),
             Self::TickLimit { tick, limit } => write!(
                 formatter,
                 "the match stands on tick {tick}, at its tick limit {limit}"

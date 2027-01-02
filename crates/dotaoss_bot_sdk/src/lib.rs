@@ -152,7 +152,8 @@ impl Picks {
 /// A controller owns the same nonempty, ascending list of seats throughout a match.
 pub trait Bot: Send {
     fn seats(&self) -> &[SlotId];
-    /// Called at each step of the draft; without an answer the runner falls back.
+    /// Optional draft hook for future lobby-driven runners; current match runners start after
+    /// draft with fixed picks and do not invoke `draft` yet.
     fn draft(&mut self, lobby: LobbyView<'_>, out: &mut Picks) -> Result<(), BotError> {
         let _ = (lobby, out);
         Ok(())
