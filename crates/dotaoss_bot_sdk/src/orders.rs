@@ -63,7 +63,7 @@ impl Controllers {
             return None;
         }
         if known.unit.kind == UnitKind::Courier {
-            return Some(1);
+            return (known.unit.owner == Some(slot)).then_some(1);
         }
         (FIRST_MINION_BODY..CONTROLLED_BODIES).find(|&body| self[body].owner() == Some(id))
     }
@@ -76,7 +76,7 @@ impl Controllers {
             .filter(|known| view.drives(slot, known))
             .filter(|known| {
                 if known.unit.kind == UnitKind::Courier {
-                    !workshop
+                    !workshop && known.unit.owner == Some(slot)
                 } else {
                     self.0[FIRST_MINION_BODY..]
                         .iter()
@@ -149,6 +149,7 @@ impl Controllers {
             .find(|known| {
                 known.visible
                     && known.unit.kind == dotaoss_proto::UnitKind::Courier
+                    && known.unit.owner == Some(slot)
                     && known.controlled_by(slot)
             })
             .map(|known| known.unit.id);
@@ -490,5 +491,111 @@ mod reconcile_tests {
                 .body(&snapshot, SlotId::of::<0>(), shared_id)
                 .is_some()
         );
+    }
+
+    #[test]
+    fn courier_controller_binds_only_to_seats_owned_controlled_courier() {
+        use crate::bot_actions::{BotAction, BotActionMode};
+
+        let mut info = test_fixtures::test_match_info();
+        info.picks.push(dotaoss_proto::Pick {
+            slot: SlotId::of::<1>(),
+            team: Team::Radiant,
+            hero: dotaoss_proto::HeroId::AXE,
+        });
+        let statics = MatchStatic::new(&info).unwrap();
+        let mut session =
+            BotSession::seat(statics, SlotId::of::<0>(), None, SessionOptions::default()).unwrap();
+        let hero = test_fixtures::unit_row(1, UnitKind::Hero, 600);
+        // Abandoned ally courier with lower entity ID than seat 0's own courier, shared with seat 0.
+        let mut ally_courier = test_fixtures::unit_row(2, UnitKind::Courier, 150);
+        ally_courier.owner = Some(SlotId::of::<1>());
+        ally_courier.set_controllable_by(Some(0b11));
+        let mut own_courier = test_fixtures::unit_row(3, UnitKind::Courier, 150);
+        own_courier.owner = Some(SlotId::of::<0>());
+        own_courier.set_controllable_by(Some(0b01));
+        let ally_courier_id = ally_courier.id;
+        let own_courier_id = own_courier.id;
+
+        let make_view = |tick: u32, units: Vec<UnitView>| {
+            let mut view = test_fixtures::view_at(tick, units);
+            let mut ally = view.players[0].clone();
+            ally.slot = SlotId::of::<1>();
+            ally.hero = dotaoss_proto::HeroId::AXE;
+            ally.unit = None;
+            ally.abandoned = true;
+            view.players.push(ally);
+            view
+        };
+
+        session
+            .ingest_tick(
+                test_fixtures::side_record(make_view(
+                    1,
+                    vec![hero.clone(), ally_courier.clone(), own_courier.clone()],
+                )),
+                &mut (),
+            )
+            .unwrap();
+        let snapshot = Snapshot::capture(&session).unwrap();
+        let mut controllers = Controllers::default();
+        let mut orders = Vec::new();
+        controllers.flush(&snapshot, SlotId::of::<0>(), true, &mut orders);
+
+        assert_eq!(
+            controllers.body(&snapshot, SlotId::of::<0>(), own_courier_id),
+            Some(1),
+            "seat's own controlled courier must map to controller 1"
+        );
+        assert_eq!(
+            controllers.body(&snapshot, SlotId::of::<0>(), ally_courier_id),
+            None,
+            "shared ally courier must not hijack controller 1"
+        );
+        assert_eq!(
+            controllers[1].owner(),
+            Some(own_courier_id),
+            "controller 1 must bind to seat's own courier, not lower-ID ally courier"
+        );
+        let driven = controllers.driven_units(&snapshot, SlotId::of::<0>(), false);
+        assert!(driven.contains(&own_courier_id));
+        assert!(!driven.contains(&ally_courier_id));
+
+        // Queueing a move through controller 1 must target the seat's own courier.
+        let move_action = BotAction::ordinary(
+            Order::Move {
+                target: NavTarget::Pos(Vec2::from_ints(700, 700)),
+            },
+            &own_courier,
+        )
+        .expect("move action");
+        controllers[1]
+            .request(move_action, BotActionMode::Replace)
+            .expect("queue move");
+        orders.clear();
+        controllers.flush(&snapshot, SlotId::of::<0>(), false, &mut orders);
+        assert_eq!(orders.len(), 1);
+        assert_eq!(orders[0].unit_selector(), Some(own_courier_id));
+
+        // Facts::controls permission check still blocks an owned courier with control withheld.
+        let mut withheld_courier = own_courier;
+        withheld_courier.set_controllable_by(Some(0));
+        session
+            .ingest_tick(
+                test_fixtures::side_record(make_view(
+                    2,
+                    vec![hero, ally_courier, withheld_courier],
+                )),
+                &mut (),
+            )
+            .unwrap();
+        let snapshot2 = Snapshot::capture(&session).unwrap();
+        orders.clear();
+        controllers.flush(&snapshot2, SlotId::of::<0>(), true, &mut orders);
+        assert_eq!(
+            controllers.body(&snapshot2, SlotId::of::<0>(), own_courier_id),
+            None
+        );
+        assert_eq!(controllers[1].owner(), None);
     }
 }
