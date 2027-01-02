@@ -472,4 +472,19 @@ fn reflection_passes_by_a_warlock_golem() {
     s.observe(golem)
         .has_effect(Ef::REFLECTION_SLOW)
         .assert_false();
+
+    // Control: a real enemy hero standing in the same area is reflected while the golem is still skipped.
+    s.hero(warlock).at(arena_east(500)).hold();
+    s.hero(terrorblade).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(terrorblade)
+        .cast_on(Ab::REFLECTION, arena_east(500))
+        .until_cast();
+    s.advance(300.ms());
+    s.observe(warlock)
+        .has_effect(Ef::REFLECTION_SLOW)
+        .assert_true();
+    s.observe(golem)
+        .has_effect(Ef::REFLECTION_SLOW)
+        .assert_false();
 }

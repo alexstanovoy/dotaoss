@@ -2,7 +2,7 @@
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId};
 use dotaoss_scenarios::Build as _;
-use dotaoss_scenarios::helpers::{facing_a_golem, quiet, sturdy};
+use dotaoss_scenarios::helpers::{quiet, sturdy};
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, item};
 
 #[test]
@@ -291,14 +291,50 @@ fn mystic_flare_of_the_scepter_strikes_two_heroes_standing_in_the_first_flare_tw
 #[test]
 fn mystic_flare_does_not_hurt_a_creep_hero() {
     // Live, and by the tooltip: a lone Golem, Spirit Bear or Familiar takes nothing.
-    let mage = Seat::rad(HeroId::SKYWRATH_MAGE).learn(Ab::MYSTIC_FLARE, 3);
-    let (mut s, mage, golem) = facing_a_golem(mage);
+    let (mut s, [mage, warlock]) = TestServer::arena([
+        quiet(
+            Seat::rad(HeroId::SKYWRATH_MAGE)
+                .level(20)
+                .learn(Ab::MYSTIC_FLARE, 3),
+        ),
+        quiet(
+            Seat::dire(HeroId::WARLOCK)
+                .east(1500)
+                .level(20)
+                .learn(Ab::CHAOTIC_OFFERING, 1),
+        ),
+    ])
+    .build();
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(1100))
+        .until_cast();
+    s.advance(1500.ms());
+    let golem = s.summoned(warlock, Ab::CHAOTIC_OFFERING, "npc_dota_warlock_golem", 0);
+    s.unit(golem).at(arena_east(500)).hold();
+    s.advance(100.ms());
+
     let cast = s.checkpoint();
     s.hero(mage)
         .cast_on(Ab::MYSTIC_FLARE, arena_east(500))
         .until_cast();
     s.advance(2.5.s());
     s.observe_damage_since(cast, golem)
+        .by(Ab::MYSTIC_FLARE)
+        .assert_eq(0);
+
+    // Control: a real enemy hero standing in the same flare takes full damage while the golem still takes none.
+    s.hero(warlock).at(arena_east(500)).hold();
+    s.hero(mage).refresh_hero(true, true);
+    s.advance(100.ms());
+    let second = s.checkpoint();
+    s.hero(mage)
+        .cast_on(Ab::MYSTIC_FLARE, arena_east(500))
+        .until_cast();
+    s.advance(2.5.s());
+    s.observe_damage_since(second, warlock)
+        .by(Ab::MYSTIC_FLARE)
+        .assert_gt(0);
+    s.observe_damage_since(second, golem)
         .by(Ab::MYSTIC_FLARE)
         .assert_eq(0);
 }

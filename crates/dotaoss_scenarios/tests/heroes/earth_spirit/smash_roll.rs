@@ -906,6 +906,17 @@ fn boulder_smash_at_the_ground_leaves_an_ancient_alone() {
         .allow_rejected();
     s.advance(1.5.s());
     s.observe_damage(dragon).assert_eq(0);
+
+    // Control: a plain enemy lane creep at the same distance is kicked.
+    let creep = s.spawn_demo_melee_creep(spirit, Team::Dire, arena_offset(-160, 0));
+    s.unit(creep).hold();
+    s.advance(100.ms());
+    s.hero(spirit)
+        .cast_on(Ab::BOULDER_SMASH, arena_offset(-400, 0))
+        .until_cast();
+    s.advance(500.ms());
+    s.observe_damage(creep).assert_gt(0);
+    s.observe_damage(dragon).assert_eq(0);
 }
 
 fn stone_before_an_enemy() -> (TestServer, SeatHandle, SeatHandle, UnitHandle) {

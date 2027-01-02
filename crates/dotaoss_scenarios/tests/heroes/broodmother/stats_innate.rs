@@ -474,4 +474,14 @@ fn spiders_milk_is_not_drawn_off_an_illusion() {
     s.observe(brood)
         .has_effect(Ef::SPIDERS_MILK_HEAL)
         .assert_false();
+
+    // Control: killing a plain enemy creep grants Spider's Milk.
+    let creep = s.spawn_demo_melee_creep(brood, Team::Dire, arena_east(130));
+    s.unit(creep).hold();
+    s.set_hp(creep, 5);
+    s.hero(brood).attack(creep);
+    s.wait_for_death(creep, 3.s());
+    s.observe(brood)
+        .has_effect(Ef::SPIDERS_MILK_HEAL)
+        .assert_true();
 }

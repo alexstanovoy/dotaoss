@@ -2382,6 +2382,18 @@ fn holy_persuasion_refuses_a_tombstone_zombie() {
         .ability(Ab::HOLY_PERSUASION)
         .cooldown
         .assert_eq(0.s());
+
+    // Control: a plain enemy lane creep can be persuaded.
+    let creep = s.spawn_demo_melee_creep(chen, Team::Dire, arena_east(400));
+    s.unit(creep).hold();
+    s.advance(100.ms());
+    s.hero(chen)
+        .cast_on(Ab::HOLY_PERSUASION, creep)
+        .until_cast();
+    s.observe(chen)
+        .ability(Ab::HOLY_PERSUASION)
+        .cooldown
+        .assert_gt(0.s());
 }
 
 /// `npc_dota_necronomicon_warrior_3` takes the same refusal from `npc_dota_necronomicon_warrior_1`.
@@ -2406,6 +2418,18 @@ fn helm_of_the_dominator_refuses_a_book_of_the_dead_warrior() {
         .item(Item::HELM_OF_THE_DOMINATOR)
         .cooldown
         .assert_eq(0.s());
+
+    // Control: a plain enemy lane creep can be dominated.
+    let creep = s.spawn_demo_melee_creep(chen, Team::Dire, arena_east(400));
+    s.unit(creep).hold();
+    s.advance(100.ms());
+    s.hero(chen)
+        .use_item_on(Item::HELM_OF_THE_DOMINATOR, creep)
+        .until_cast();
+    s.observe(chen)
+        .item(Item::HELM_OF_THE_DOMINATOR)
+        .cooldown
+        .assert_gt(0.s());
 }
 
 /// Unsummoning a convert kills it: the Mud Golem splits into its two Shard Golems, Chen's now.

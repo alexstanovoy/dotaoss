@@ -1717,6 +1717,16 @@ fn gobble_up_refuses_an_enemy_golem() {
     s.observe(snapfire)
         .has_effect(Ef::SNAPFIRE_GOBBLE_UP_BELLY)
         .assert_false();
+
+    // Control: a plain enemy lane creep can be gobbled up.
+    let creep = s.spawn_demo_melee_creep(snapfire, Team::Dire, arena_east(120));
+    s.unit(creep).hold();
+    s.advance(100.ms());
+    s.hero(snapfire).cast_on(Ab::GOBBLE_UP, creep).until_cast();
+    s.advance(300.ms());
+    s.observe(snapfire)
+        .has_effect(Ef::SNAPFIRE_GOBBLE_UP_BELLY)
+        .assert_true();
 }
 
 #[test]

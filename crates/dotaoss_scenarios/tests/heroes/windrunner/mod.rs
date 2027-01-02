@@ -1844,4 +1844,14 @@ fn focus_fire_cannot_be_cast_on_a_serpent_ward() {
     s.hero(windranger)
         .try_cast_on(Ab::FOCUSFIRE, ward)
         .expect_rejected(RejectReason::WrongTargetKind);
+
+    // Control: Focus Fire can be cast on a real enemy hero.
+    s.hero(shaman).at(arena_east(450)).hold();
+    s.advance(100.ms());
+    s.hero(windranger)
+        .cast_on(Ab::FOCUSFIRE, shaman)
+        .until_cast();
+    s.observe(windranger)
+        .has_effect(Ef::FOCUSFIRE)
+        .assert_true();
 }

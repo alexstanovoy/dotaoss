@@ -241,6 +241,19 @@ fn sadist_gives_nothing_for_an_illusion() {
     s.observe(necrophos)
         .has_effect(Ef::NECROPHOS_SADIST_COUNTER)
         .assert_false();
+
+    // Control: a plain enemy lane creep grants one stack.
+    let creep = s.spawn_demo_melee_creep(necrophos, dotaoss_proto::Team::Dire, arena_east(350));
+    s.unit(creep).hold();
+    s.unit(creep).set_vitals(Some(10), None);
+    s.hero(necrophos).attack(creep);
+    s.advance(1.5.s());
+    s.observe(creep).alive.assert_false();
+    assert_eq!(
+        s.view(necrophos)
+            .effect_stacks(Ef::NECROPHOS_SADIST_COUNTER),
+        Some(1)
+    );
 }
 
 fn bear_at(s: &mut TestServer, druid: SeatHandle, east: i32) -> UnitHandle {
