@@ -1280,6 +1280,7 @@ fn nightmare_puts_the_tormentor_to_sleep() {
             .level(20)
             .learn(AbilityId::NIGHTMARE, 4),
     );
+    let den_pos = s.unit_view(tormentor).pos;
     s.hero(bane)
         .try_cast_on(AbilityId::NIGHTMARE, tormentor)
         .allow_rejected();
@@ -1287,6 +1288,27 @@ fn nightmare_puts_the_tormentor_to_sleep() {
     assert!(
         s.unit_view(tormentor).has_effect(EffectId::BANE_NIGHTMARE),
         "the Tormentor sleeps"
+    );
+    assert_eq!(
+        s.unit_view(tormentor).pos,
+        den_pos,
+        "Nightmare must not walk the Tormentor out of its den (1s)"
+    );
+    s.advance(3.s());
+    assert_eq!(
+        s.unit_view(tormentor).pos,
+        den_pos,
+        "Nightmare must not walk the Tormentor out of its den (4s)"
+    );
+    s.advance(4.s());
+    assert!(
+        !s.unit_view(tormentor).has_effect(EffectId::BANE_NIGHTMARE),
+        "Nightmare sleep ends after its duration"
+    );
+    assert_eq!(
+        s.unit_view(tormentor).pos,
+        den_pos,
+        "Tormentor stays at its den after Nightmare ends"
     );
 }
 

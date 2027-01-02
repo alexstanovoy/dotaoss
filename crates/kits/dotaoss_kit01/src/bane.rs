@@ -313,6 +313,7 @@ impl World {
             self.modifiers.runtime(held)
             && !self.blocks_instant_effect(victim, false)
             && !self.rooted_outside_nightmare(victim)
+            && !self.forced_move_immune(victim)
             && let Some(pos) = self.pos(victim)
         {
             let dest = clamp_to_map(point_ahead(pos, direction, speed));
