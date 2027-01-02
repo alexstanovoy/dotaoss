@@ -3,7 +3,8 @@
 use crate::memory::{Player, Snapshot};
 use dotaoss_core::{Berth, Counts, HeldItem, PurchaseCarrier, PurchaseContext, Shelf, ShopAccess};
 use dotaoss_proto::{
-    Attribute, ItemId, ItemView, RejectReason, SlotId, StockView, Team, UnitKind, UnitView,
+    Attribute, HeroUpgrades, ItemId, ItemView, RejectReason, SlotId, StockView, Team, Ticks,
+    UnitKind, UnitView,
 };
 
 #[derive(Clone, Copy)]
@@ -118,6 +119,7 @@ struct Inventory {
     slot: SlotId,
     gold: i32,
     primary: Option<Attribute>,
+    upgrades: Option<HeroUpgrades>,
     respawning: bool,
     /// The hero's Shard offers numbered options, so one bought waits in its bag for the choice.
     shard_waits_for_choice: bool,
@@ -133,7 +135,9 @@ impl Inventory {
         let unit = player.unit?;
         let hero = snapshot.known_unit(unit);
         let courier = snapshot.units.iter().find(|known| {
-            known.unit.kind == UnitKind::Courier && known.unit.owner == Some(player.slot)
+            known.visible
+                && known.unit.kind == UnitKind::Courier
+                && known.unit.owner == Some(player.slot)
         });
         let bag = player
             .kit
@@ -159,19 +163,30 @@ impl Inventory {
                 .take(dotaoss_proto::limits::MAX_ABILITY_SLOTS)
                 .map(|ability| ability.id),
         ) > 0;
+        let waiting_shard = bag
+            .iter()
+            .take(dotaoss_core::rules::INVENTORY_SLOTS)
+            .flatten()
+            .any(|item| item.id == dotaoss_core::SHARD_ITEM && item.mute_left() == Ticks::ZERO);
+        let upgrades = player.upgrades.map(|upgrades| HeroUpgrades {
+            shard: upgrades.shard || waiting_shard,
+            ..upgrades
+        });
+        let courier_items = courier
+            .map(|known| known.unit.items.as_slice())
+            .or(player.courier_bag.as_deref())
+            .unwrap_or(&[]);
         Some(Self {
             slot: player.slot,
             gold: player.gold?,
             primary: dotaoss_core::hero_def(player.hero).and_then(|hero| hero.unit.primary),
+            upgrades,
             respawning: player.respawn_left > 0
                 && player.kit.as_ref().is_some_and(|kit| !kit.reincarnating),
             shard_waits_for_choice,
             bag: Bag::observed(bag, portal),
             stash: Bag::observed(player.stash.as_deref()?, None),
-            courier: Bag::observed(
-                courier.map_or(&[], |known| known.unit.items.as_slice()),
-                None,
-            ),
+            courier: Bag::observed(courier_items, None),
             hero_shop: hero
                 .filter(|known| known.visible && known.unit.hp > 0 && player.respawn_left == 0)
                 .map(|known| carrier(snapshot.map, &snapshot.rules(), &known.unit).shops),
@@ -210,6 +225,7 @@ impl Inventory {
         snapshot: &Snapshot,
         item: ItemId,
         buyer: Buyer,
+        stock_left: impl Fn(ItemId) -> Option<u8>,
     ) -> Result<PurchasePlan, Purchase> {
         let held = dotaoss_core::purchase_pool(
             self.slot,
@@ -221,42 +237,38 @@ impl Inventory {
                 .flatten(),
         );
         let parts = dotaoss_core::purchase_parts(item, &held, self.primary);
-        let mut cost = 0i32;
-        for &part in &parts {
-            cost = cost.saturating_add(
-                snapshot
-                    .catalogue
-                    .sold(part)
-                    .ok_or(Purchase::Disallowed)?
-                    .cost,
-            );
-        }
-        let placed = dotaoss_core::place_shop_purchase(
-            self.slot,
+        let cost = dotaoss_core::purchase_cost(&parts, snapshot.rules().free_purchases);
+        let mut berths = Vec::new();
+        let result = dotaoss_core::purchase_order_of_checks(
+            snapshot.catalogue,
+            item,
+            self.upgrades,
             &parts,
-            &self.context(snapshot.rules().universal_shop, buyer),
+            self.gold >= cost,
+            || {
+                berths = dotaoss_core::place_shop_purchase(
+                    self.slot,
+                    &parts,
+                    &self.context(snapshot.rules().universal_shop, buyer),
+                )?;
+                Ok(())
+            },
+            || dotaoss_core::purchase_stock_available(&parts, &stock_left),
         );
-        if snapshot.rules().free_purchases {
-            cost = 0;
-        }
-        let berths = match placed {
-            // Dota answers a short purse before it looks for the shop.
-            Err(RejectReason::NotAtShop) if cost > self.gold => {
-                return Err(Purchase::InsufficientGold);
+        match result {
+            Ok(()) => Ok(PurchasePlan {
+                item,
+                parts,
+                berths,
+                cost,
+            }),
+            Err(RejectReason::NotEnoughGold) => Err(Purchase::InsufficientGold),
+            Err(RejectReason::NotAtShop) => Err(Purchase::NotAtSecretShop),
+            Err(RejectReason::InventoryFull | RejectReason::OutOfStock) => {
+                Err(Purchase::OutOfStock)
             }
-            Err(RejectReason::NotAtShop) => return Err(Purchase::NotAtSecretShop),
-            Err(RejectReason::InventoryFull) => return Err(Purchase::OutOfStock),
-            Err(_) => return Err(Purchase::Disallowed),
-            Ok(berths) => berths,
-        };
-        if cost > self.gold {
-            return Err(Purchase::InsufficientGold);
+            Err(_) => Err(Purchase::Disallowed),
         }
-        Ok(PurchasePlan {
-            parts,
-            berths,
-            cost,
-        })
     }
 
     fn apply(&mut self, plan: PurchasePlan) -> Option<()> {
@@ -269,6 +281,13 @@ impl Inventory {
                 Berth::Courier(slot) => self.courier.put(slot, item, true)?,
             }
         }
+        if let Some(grant) = dotaoss_core::item_def(plan.item)
+            .and_then(|def| def.permanent)
+            .filter(|grant| grant.on == dotaoss_core::UpgradeOn::Purchase)
+            && let Some(upgrades) = &mut self.upgrades
+        {
+            grant.upgrade.grant(upgrades);
+        }
         // Assembly runs at upkeep after ordered purchases, so retain the parts for this turn.
         self.gold -= plan.cost;
         Some(())
@@ -276,6 +295,7 @@ impl Inventory {
 }
 
 struct PurchasePlan {
+    item: ItemId,
     parts: Vec<ItemId>,
     berths: Vec<Berth>,
     cost: i32,
@@ -335,9 +355,6 @@ impl Plan {
         item: ItemId,
         buyer: Buyer,
     ) -> Result<PurchasePlan, Purchase> {
-        if snapshot.catalogue.sold(item).is_none() {
-            return Err(Purchase::Disallowed);
-        }
         let Some(inventory) = self
             .inventories
             .iter()
@@ -345,7 +362,6 @@ impl Plan {
         else {
             return Err(Purchase::Disallowed);
         };
-        let plan = inventory.plan(snapshot, item, buyer)?;
         let team = self.team;
         let shelf = |stock: &StockView, part: ItemId| stock.team == team && stock.item == part;
         // Each bought component takes one from its own shelf, as the world sells them.
@@ -355,10 +371,7 @@ impl Plan {
                 .find(|stock| shelf(stock, part))
                 .map(|stock| stock.left)
         };
-        if !dotaoss_core::purchase_stock_available(&plan.parts, left) {
-            return Err(Purchase::OutOfStock);
-        }
-        Ok(plan)
+        inventory.plan(snapshot, item, buyer, left)
     }
 
     /// Applies an already-validated plan in place for `slot` and decrements team stock.

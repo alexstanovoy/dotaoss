@@ -55,6 +55,8 @@ pub struct Player {
     pub net_worth: Option<i32>,
     pub kit: Option<Kit>,
     pub stash: Option<Vec<Option<ItemView>>>,
+    /// The seat's fallen courier bag as told by the view while the courier lies dead. Own side only.
+    pub courier_bag: Option<Vec<Option<ItemView>>>,
     pub respawn_left: u32,
     /// The seat's buyback, as its own side is told it.
     pub buyback: Option<dotaoss_proto::BuybackView>,
@@ -600,10 +602,14 @@ fn capture_players(
 ) -> Vec<Player> {
     held.truncate(view.players.len());
     for (index, told) in view.players.iter().enumerate() {
-        let (kit, stash) = held.get_mut(index).map_or((None, None), |player| {
-            (player.kit.take(), player.stash.take())
+        let (kit, stash, courier_bag) = held.get_mut(index).map_or((None, None, None), |player| {
+            (
+                player.kit.take(),
+                player.stash.take(),
+                player.courier_bag.take(),
+            )
         });
-        let player = capture_player(session, view.tick.index(), told, kit, stash);
+        let player = capture_player(session, view.tick.index(), told, kit, stash, courier_bag);
         match held.get_mut(index) {
             Some(place) => *place = player,
             None => held.push(player),
@@ -658,6 +664,7 @@ fn capture_player(
     player: &dotaoss_proto::PlayerView,
     kit: Option<Kit>,
     stash: Option<Vec<Option<ItemView>>>,
+    courier_bag: Option<Vec<Option<ItemView>>>,
 ) -> Player {
     let own = player.team == session.team();
     let unit = session.body_of(player.slot);
@@ -690,6 +697,7 @@ fn capture_player(
         net_worth: own.then_some(player.current_net_worth()).flatten(),
         kit: copy_kit(kit, player.kit().filter(|_| own)),
         stash: copy_stash(stash, player.stash().filter(|_| own)),
+        courier_bag: copy_stash(courier_bag, player.courier_bag().filter(|_| own)),
         respawn_left: player.respawn_left.count(),
         buyback: own.then_some(player.buyback()).flatten(),
         scepter_active: own
@@ -889,6 +897,9 @@ fn snapshot_bytes(
             .checked_add(std::mem::size_of::<Player>())?
             .checked_add(rows::<Option<ItemView>>(
                 player.stash().map_or(0, <[Option<ItemView>]>::len),
+            )?)?
+            .checked_add(rows::<Option<ItemView>>(
+                player.courier_bag().map_or(0, <[Option<ItemView>]>::len),
             )?)?
             .checked_add(rows::<AbilityView>(
                 player.kit().map_or(0, |kit| kit.abilities.len()),

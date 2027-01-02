@@ -1204,3 +1204,337 @@ fn lua_team_bot_trait_continues_past_skipped_tick_and_rejects_repeated_tick() {
         "LuaTeam Bot::think must reject a repeated tick"
     );
 }
+
+#[test]
+fn shop_plan_agrees_with_client_and_server_on_fallen_courier_and_permanent_upgrades() {
+    use dotaoss_bot_sdk::memory::Snapshot;
+    use dotaoss_bot_sdk::shop::{Buyer, Plan, Purchase};
+    use dotaoss_client_sdk::IssuedOrder;
+    use dotaoss_core::admission::Verdict;
+    use dotaoss_proto::{
+        Cheat, CheatGold, ItemId, ItemSlot, Order, QueueMode, RejectReason, Target,
+    };
+
+    let picks = vec![
+        Pick {
+            slot: SlotId::of::<0>(),
+            team: Team::Radiant,
+            hero: HeroId::MORPHLING,
+        },
+        Pick {
+            slot: SlotId::of::<5>(),
+            team: Team::Dire,
+            hero: HeroId::AXE,
+        },
+    ];
+    let mut spec = MatchSpec::new(dotaoss_core::DOTA_ID, picks, 1414, 5_000);
+    spec.cheats = true;
+    let mut game = Seated::<Player>::new(&spec).expect("seated");
+
+    // Start game, level hero to 15 so courier respawn exceeds DEFAULT_FORGET_AFTER_TICKS (480).
+    game.issue(SlotId::of::<0>(), IssuedOrder::cheat(Cheat::StartGame))
+        .expect("start");
+    game.issue(
+        SlotId::of::<0>(),
+        IssuedOrder::cheat(Cheat::Levels { count: 14 }),
+    )
+    .expect("levels");
+    game.issue(
+        SlotId::of::<0>(),
+        IssuedOrder::cheat(Cheat::Gold {
+            amount: CheatGold::of::<30_000>(),
+        }),
+    )
+    .expect("gold");
+    game.step().expect("s1");
+
+    let courier_id = game
+        .session(SlotId::of::<0>())
+        .expect("s0")
+        .own_courier()
+        .expect("courier")
+        .id;
+    let parts = dotaoss_core::purchase_parts(ItemId::POWER_TREADS, &[], None);
+    assert_eq!(parts.len(), 3, "Power Treads has three parts");
+    // Move two parts onto the courier via stash and keep the third on the hero.
+    for (idx, &part) in parts.iter().enumerate() {
+        game.issue(
+            SlotId::of::<0>(),
+            IssuedOrder::hero(Order::Buy { item: part }),
+        )
+        .expect("buy part");
+        game.step().expect("step buy");
+        if idx + 1 == parts.len() {
+            break;
+        }
+        let hero_slot = game
+            .session(SlotId::of::<0>())
+            .expect("s0")
+            .own_hero()
+            .expect("hero")
+            .items
+            .iter()
+            .enumerate()
+            .find_map(|(slot_idx, held)| {
+                held.filter(|item| item.id == part)
+                    .and_then(|_| u8::try_from(slot_idx).ok().and_then(ItemSlot::new))
+            })
+            .expect("bought part in hero bag");
+        let stash_slot = ItemSlot::new(9 + idx as u8).expect("stash slot");
+        game.issue(
+            SlotId::of::<0>(),
+            IssuedOrder::hero(Order::Swap {
+                from: hero_slot,
+                to: stash_slot,
+            }),
+        )
+        .expect("swap to stash");
+        game.step().expect("step stash");
+        let courier_slot = ItemSlot::new(idx as u8).expect("courier slot");
+        game.issue(
+            SlotId::of::<0>(),
+            IssuedOrder::courier(
+                courier_id,
+                Order::Swap {
+                    from: stash_slot,
+                    to: courier_slot,
+                },
+            ),
+        )
+        .expect("swap to courier");
+        game.step().expect("step courier");
+    }
+
+    // Destroy the courier and advance past DEFAULT_FORGET_AFTER_TICKS (480) so entity tracking
+    // drops the courier while PlayerView::courier_bag still holds its items.
+    game.issue(
+        SlotId::of::<0>(),
+        IssuedOrder::cheat(Cheat::Destroy {
+            target: Target::Unit(courier_id),
+        }),
+    )
+    .expect("destroy courier");
+    game.step().expect("step destroy");
+    assert!(
+        game.session(SlotId::of::<0>())
+            .expect("s0")
+            .own_courier()
+            .is_none(),
+        "courier must be dead"
+    );
+    for _ in 0..520 {
+        game.step().expect("wait forget");
+    }
+    let s0 = game.session(SlotId::of::<0>()).expect("s0");
+    assert!(
+        s0.entity(courier_id).is_none(),
+        "courier track must have expired after DEFAULT_FORGET_AFTER_TICKS"
+    );
+    assert_eq!(
+        s0.own_player()
+            .and_then(|p| p.courier_bag())
+            .map(|bag| bag.iter().flatten().count()),
+        Some(2),
+        "PlayerView::courier_bag must still hold the fallen courier's two parts"
+    );
+
+    let buy_treads = Order::Buy {
+        item: ItemId::POWER_TREADS,
+    };
+    let client_verdict =
+        s0.admission_facts()
+            .expect("facts")
+            .admit(None, buy_treads, QueueMode::Now);
+    assert_eq!(client_verdict, Verdict::Illegal(RejectReason::NothingToBuy));
+
+    let snapshot = Snapshot::capture(s0).expect("snapshot");
+    let mut plan = Plan::observed(&snapshot);
+    let mut staged = false;
+    let code = plan
+        .buy(
+            &snapshot,
+            SlotId::of::<0>(),
+            ItemId::POWER_TREADS,
+            Buyer::Hero,
+            || {
+                staged = true;
+                Ok::<(), ()>(())
+            },
+        )
+        .expect("buy");
+    assert!(
+        !staged && matches!(code, Purchase::Disallowed),
+        "Plan::buy must agree with client and server when fallen courier holds remaining Treads parts (got code {}, staged={staged})",
+        code as i16
+    );
+    // Confirm the server also refuses with NothingToBuy.
+    game.issue(SlotId::of::<0>(), IssuedOrder::hero(buy_treads))
+        .expect("issue treads");
+    game.step().expect("step treads");
+    assert_eq!(
+        game.session(SlotId::of::<0>())
+            .expect("s0")
+            .refusals()
+            .last()
+            .map(|r| r.reason),
+        Some(RejectReason::NothingToBuy)
+    );
+
+    // Part 2: Already holding Aghanim's Blessing at a secret shop -> Plan::buy must reject a
+    // second one (matching client admission and server ItemRestricted).
+    let blessing = dotaoss_core::item_by_key("item_ultimate_scepter_2").expect("blessing");
+    let secret_shop = dotaoss_core::map_of(dotaoss_core::DOTA_ID).secret_shops[0].pos;
+    game.issue(
+        SlotId::of::<0>(),
+        IssuedOrder::cheat(Cheat::Teleport { at: secret_shop }),
+    )
+    .expect("tp secret shop");
+    game.issue(
+        SlotId::of::<0>(),
+        IssuedOrder::cheat(Cheat::Item { item: blessing }),
+    )
+    .expect("grant blessing");
+    for _ in 0..3 {
+        game.step().expect("step blessing");
+    }
+    let buy_blessing = Order::Buy { item: blessing };
+    let s0 = game.session(SlotId::of::<0>()).expect("s0");
+    assert_eq!(
+        s0.admission_facts()
+            .expect("facts")
+            .admit(None, buy_blessing, QueueMode::Now),
+        Verdict::Illegal(RejectReason::ItemRestricted)
+    );
+    let snapshot = Snapshot::capture(s0).expect("snapshot");
+    let mut plan = Plan::observed(&snapshot);
+    let mut staged = false;
+    let code = plan
+        .buy(&snapshot, SlotId::of::<0>(), blessing, Buyer::Hero, || {
+            staged = true;
+            Ok::<(), ()>(())
+        })
+        .expect("second blessing");
+    assert!(
+        !staged && matches!(code, Purchase::Disallowed),
+        "Plan::buy must refuse a second Aghanim's Blessing (got code {}, staged={staged})",
+        code as i16
+    );
+    game.issue(SlotId::of::<0>(), IssuedOrder::hero(buy_blessing))
+        .expect("issue second blessing");
+    game.step().expect("step second blessing");
+    assert_eq!(
+        game.session(SlotId::of::<0>())
+            .expect("s0")
+            .refusals()
+            .last()
+            .map(|r| r.reason),
+        Some(RejectReason::ItemRestricted)
+    );
+}
+
+#[test]
+fn courier_stash_swap_admission_matches_server_across_base_distances() {
+    use dotaoss_client_sdk::IssuedOrder;
+    use dotaoss_core::admission::Verdict;
+    use dotaoss_proto::{Cheat, ItemId, ItemSlot, Order, QueueMode, RejectReason, Vec2};
+
+    let picks = vec![
+        Pick {
+            slot: SlotId::of::<0>(),
+            team: Team::Radiant,
+            hero: HeroId::SHADOW_FIEND,
+        },
+        Pick {
+            slot: SlotId::of::<5>(),
+            team: Team::Dire,
+            hero: HeroId::AXE,
+        },
+    ];
+    let mut spec = MatchSpec::new(dotaoss_core::DOTA_ID, picks, 1515, 2_000);
+    spec.cheats = true;
+    let mut game = Seated::<Player>::new(&spec).expect("seated");
+    game.issue(SlotId::of::<0>(), IssuedOrder::cheat(Cheat::StartGame))
+        .expect("start");
+    game.step().expect("s1");
+
+    // Put an Iron Branch in Radiant's stash by teleporting the hero out of base and buying one.
+    let mid = Vec2::from_ints(9_216, 9_216);
+    game.issue(
+        SlotId::of::<0>(),
+        IssuedOrder::cheat(Cheat::Teleport { at: mid }),
+    )
+    .expect("tp hero");
+    game.step().expect("s2");
+    game.issue(
+        SlotId::of::<0>(),
+        IssuedOrder::hero(Order::Buy {
+            item: ItemId::IRON_BRANCH,
+        }),
+    )
+    .expect("buy branch to stash");
+    game.step().expect("s3");
+
+    let fountain = dotaoss_core::fountain_pos(
+        game.session(SlotId::of::<0>()).expect("s0").map(),
+        Team::Radiant,
+    );
+    let courier_id = game
+        .session(SlotId::of::<0>())
+        .expect("s0")
+        .own_courier()
+        .expect("courier")
+        .id;
+
+    let mut saw_legal = false;
+    let mut saw_illegal = false;
+    for step_idx in 0..=18 {
+        // Walk diagonally from Radiant fountain out of the home shop trigger (0..1800u along +x,+y).
+        let delta = step_idx * 71; // ~100u per step along diagonal
+        let target = fountain + Vec2::from_ints(delta, delta);
+        game.issue(
+            SlotId::of::<0>(),
+            IssuedOrder::cheat_on(Some(courier_id), Cheat::Teleport { at: target }),
+        )
+        .expect("tp courier");
+        game.step().expect("step tp");
+
+        let s0 = game.session(SlotId::of::<0>()).expect("s0");
+        let stash_slot = ItemSlot::of::<9>();
+        let bag_slot = ItemSlot::of::<0>();
+        // Swap whichever side currently holds the branch.
+        let (from, to) = if s0
+            .own_player()
+            .and_then(|p| p.stash())
+            .is_some_and(|st| st[0].is_some())
+        {
+            (stash_slot, bag_slot)
+        } else {
+            (bag_slot, stash_slot)
+        };
+        let swap = Order::Swap { from, to };
+        let verdict =
+            s0.admission_facts()
+                .expect("facts")
+                .admit(Some(courier_id), swap, QueueMode::Now);
+        let refusals_before = s0.refusals().len();
+        game.issue(SlotId::of::<0>(), IssuedOrder::courier(courier_id, swap))
+            .expect("issue swap");
+        game.step().expect("step swap");
+        let s0 = game.session(SlotId::of::<0>()).expect("s0");
+        let server_refused = (s0.refusals().len() > refusals_before)
+            .then(|| s0.refusals().last().expect("refusal").reason);
+
+        match (verdict, server_refused) {
+            (Verdict::Legal, None) => saw_legal = true,
+            (Verdict::Illegal(RejectReason::NotAtShop), Some(RejectReason::NotAtShop)) => {
+                saw_illegal = true;
+            }
+            (client, server) => panic!(
+                "courier stash swap mismatch at step {step_idx} (dist~{}): client={client:?}, server={server:?}",
+                step_idx * 100
+            ),
+        }
+    }
+    assert!(saw_legal, "expected courier inside fountain to succeed");
+    assert!(saw_illegal, "expected courier outside fountain to fail");
+}

@@ -60,10 +60,13 @@ pub fn run<B: Budget>(meter: &mut B, state: &mut Seat<'_>) -> Result<(), B::Erro
         .is_some_and(|items| items.iter().any(Option::is_none));
     let home = dotaoss_core::fountain_pos(snapshot.map, state.team);
     let home_range = Fixed::from_int(dotaoss_core::rules::COURIER_STASH_RANGE);
-    let fountain_range = Fixed::from_int(dotaoss_core::rules::fountain_heal_radius(state.team));
     let at_home = courier.pos.within(home, home_range)
-        || (courier.pos.within(home, fountain_range)
-            && dotaoss_core::reaches_stash(snapshot.statics.as_ref(), courier.pos, courier.bound));
+        || dotaoss_core::admission::InventoryContext::courier_reaches_own_stash(
+            snapshot.statics.as_ref(),
+            state.team,
+            courier.pos,
+            courier.bound,
+        );
     if at_home
         && ((!carrying && (!stash || !space || hero.is_none()))
             || (carrying && (!space || hero.is_none()) && !stash_space))

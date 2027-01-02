@@ -29,7 +29,7 @@ impl Facts<'_> {
     pub(super) fn inventory<'a>(&'a self, body: &'a UnitView) -> InventoryContext<'a> {
         let shops = self.shop_access_for(body);
         let copied = self.copied_bag_for(body);
-        InventoryContext::new(
+        let context = InventoryContext::new(
             body,
             self.player.stash(),
             self.player.slot,
@@ -37,7 +37,17 @@ impl Facts<'_> {
             self.player.respawn_left > Ticks::ZERO,
         )
         .with_dead_sellable_slots(self.player.kit().map(|kit| kit.sellable_slots))
-        .copying(copied)
+        .copying(copied);
+        if body.kind == UnitKind::Courier {
+            context.with_stash_access(InventoryContext::courier_reaches_own_stash(
+                &self.shop(),
+                self.player.team,
+                body.pos,
+                body.bound,
+            ))
+        } else {
+            context
+        }
     }
 
     pub(super) fn stash_ejection(&self, slot: dotaoss_proto::StashSlot) -> Verdict {
@@ -131,6 +141,7 @@ pub struct InventoryContext<'a> {
     stash: Option<&'a [Option<ItemView>]>,
     owner: SlotId,
     shops: ShopAccess,
+    stash_access: Option<bool>,
     seat_dead: bool,
     fallen_hero: bool,
     dead_sellable_slots: Option<u32>,
@@ -138,6 +149,26 @@ pub struct InventoryContext<'a> {
 }
 
 impl<'a> InventoryContext<'a> {
+    /// Whether a courier at `pos` with collision `bound` may transfer items with its team's stash:
+    /// it must touch a base shop and stand inside its own fountain's radius.
+    #[must_use]
+    pub fn courier_reaches_own_stash(
+        shop: &impl crate::ShopGeometry,
+        team: dotaoss_proto::Team,
+        pos: dotaoss_proto::Vec2,
+        bound: dotaoss_proto::Fixed,
+    ) -> bool {
+        crate::reaches_stash(shop, pos, bound)
+            && crate::side_index(team)
+                .and_then(|index| shop.shop_fountains().get(index).copied())
+                .is_some_and(|fountain| {
+                    pos.within(
+                        fountain,
+                        crate::rules::units(crate::rules::fountain_heal_radius(team)),
+                    )
+                })
+    }
+
     /// `seat_dead` describes the seat's hero, even when this selected unit is a living courier.
     #[must_use]
     pub fn new(
@@ -154,11 +185,20 @@ impl<'a> InventoryContext<'a> {
             stash,
             owner,
             shops,
+            stash_access: None,
             seat_dead,
             fallen_hero: false,
             dead_sellable_slots: None,
             respawning: false,
         }
+    }
+
+    /// Overrides stash-transfer access when it differs from general base-shop access (a courier
+    /// may swap with the stash only inside its own fountain).
+    #[must_use]
+    pub const fn with_stash_access(mut self, stash_access: bool) -> Self {
+        self.stash_access = Some(stash_access);
+        self
     }
 
     /// Supplies the fallen hero's `kit.sellable_slots` bitmask so stash sales
@@ -188,6 +228,7 @@ impl<'a> InventoryContext<'a> {
             stash,
             owner,
             shops: ShopAccess::default(),
+            stash_access: None,
             seat_dead: true,
             fallen_hero: true,
             dead_sellable_slots: Some(kit.sellable_slots),
@@ -235,7 +276,7 @@ impl<'a> InventoryContext<'a> {
             SwapConditions {
                 copied: self.copied,
                 stash_slots: self.stash.map_or(0, <[Option<ItemView>]>::len),
-                stash_access: self.respawning || self.shops.base,
+                stash_access: self.respawning || self.stash_access.unwrap_or(self.shops.base),
                 has_portal: self.town_portal.is_some(),
             },
         )
