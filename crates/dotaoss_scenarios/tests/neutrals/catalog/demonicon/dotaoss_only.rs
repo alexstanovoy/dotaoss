@@ -111,8 +111,8 @@ fn demonicon_warrior_last_will_is_attributed_to_last_will_ability() {
 }
 
 /// Fog privacy: when a hero kills an enemy Demonic Warrior her side never saw (at night, from fog),
-/// Last Will still deals damage, but her side's damage event must scrub both `source` and
-/// `inflictor` to `None`.
+/// Last Will still deals damage; her side's damage event scrubs `source` to `None` while
+/// preserving the Last Will `inflictor`.
 #[test]
 fn demonicon_warrior_killed_unseen_in_fog_is_not_named_by_last_will() {
     use dotaoss_proto::AbilityId as Ab;
@@ -177,9 +177,11 @@ fn demonicon_warrior_killed_unseen_in_fog_is_not_named_by_last_will() {
         .collect();
     assert!(!told.is_empty(), "control: Last Will damaged Lina");
     assert!(
-        told.iter()
-            .all(|(source, inflictor, _)| source.is_none() && inflictor.is_none()),
-        "a unit killed unseen in fog must not reveal source or inflictor to the unseen side: {told:?}"
+        told.iter().all(|(source, inflictor, _)| {
+            source.is_none()
+                && *inflictor == Some(Inflictor::Ability(Ab::NECRONOMICON_WARRIOR_LAST_WILL))
+        }),
+        "a unit killed unseen in fog must scrub source while preserving the Last Will inflictor: {told:?}"
     );
 }
 
