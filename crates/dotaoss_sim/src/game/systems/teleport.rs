@@ -825,7 +825,12 @@ impl World {
         &self,
         viewer: Option<Team>,
     ) -> impl Iterator<Item = dotaoss_proto::TeleportView> {
+        let mut seen_slots = 0u32;
         self.teleports().filter_map(move |(seat, _, teleport)| {
+            let bit = 1u32.checked_shl(u32::from(seat.slot.index())).unwrap_or(0);
+            if (seen_slots & bit) != 0 {
+                return None;
+            }
             if !teleport.live
                 || viewer.is_some_and(|team| {
                     !dotaoss_core::visibility::teleport_visible_to(team, seat.team, || {
@@ -836,6 +841,7 @@ impl World {
             {
                 return None;
             }
+            seen_slots |= bit;
             Some(dotaoss_proto::TeleportView {
                 slot: seat.slot,
                 team: seat.team,

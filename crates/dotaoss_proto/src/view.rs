@@ -118,7 +118,7 @@ pub struct OwnUnitView {
 pub struct OwnAbilityView {
     pub cooldown: Option<CooldownView>,
     pub mana_cost: i32,
-    /// Effective cast reach in whole world units; `None` is global / whole map.
+    /// Effective cast reach in whole world units; `Some(0)` denotes global or no-target reach.
     pub range: Option<i32>,
     pub learnable: bool,
     pub enabled: bool,
@@ -202,7 +202,7 @@ pub struct OwnItemView {
     pub cooldown: Option<CooldownView>,
     pub mute_left: Ticks,
     pub mana_cost: i32,
-    /// Effective cast reach in whole world units; `None` is global / whole map.
+    /// Effective cast reach in whole world units; `Some(0)` denotes global or no-target reach.
     pub range: Option<i32>,
     /// Ticks until the next passive charge restores (zero when not recharging).
     pub recharge_left: Ticks,
@@ -364,8 +364,9 @@ pub struct UnitView {
     pub max_mana: i32,
     /// Movement speed in world units per second.
     pub move_speed: Fixed,
-    /// Attack damage per hit, before the target's armor: the middle of the
-    /// range a swing draws from, rounded down.
+    /// Displayed attack damage (base plus flat bonus, matching the HUD readout).
+    /// When percentage modifiers scale a swing, use [`attack_damage_min`](Self::attack_damage_min)
+    /// and [`attack_damage_max`](Self::attack_damage_max) for the actual damage roll range.
     pub attack_damage: i32,
     /// Attack range in world units, edge to edge of the [`bound`](Self::bound)s.
     pub attack_range: Fixed,
@@ -968,9 +969,11 @@ pub struct SightView {
 
 /// An active paired hero portal (e.g. Underlord's Fiend's Gate) disclosed to this perspective.
 ///
-/// Only portals visible to the viewer (own team, or at least one visible endpoint) are included
-/// in [`WorldView::portals`]. Unlike fogged ground zones, visible Fiend's Gate portals expose
-/// their remaining duration (`remaining`), matching the visible portal entity lifetime in Dota.
+/// Only portals visible to the viewer (own team, or at least one endpoint in sight) are included
+/// in [`WorldView::portals`]. For opposing viewers seeing only one end, the unseen end's
+/// coordinates are replaced with the seen end's coordinates and its handle in `endpoints` is
+/// `None`. Visible Fiend's Gate portals expose their remaining duration (`remaining`), matching
+/// the visible portal entity lifetime in Dota.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PortalView {
     pub team: Team,

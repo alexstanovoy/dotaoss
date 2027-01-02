@@ -289,9 +289,10 @@ pub fn enemy_action_leaks(
     action.is_some_and(|action| {
         action.inflictor.is_some()
             && match action.phase {
-                dotaoss_proto::ActionPhase::CastPoint | dotaoss_proto::ActionPhase::Channel => {
+                dotaoss_proto::ActionPhase::CastPoint => {
                     matches!(action.inflictor, Some(dotaoss_proto::Inflictor::Item(_)))
                 }
+                dotaoss_proto::ActionPhase::Channel => false,
                 dotaoss_proto::ActionPhase::CastBackswing => {
                     unit_team != dotaoss_proto::Team::Neutral
                 }
@@ -302,7 +303,8 @@ pub fn enemy_action_leaks(
 }
 
 /// Withhold private spell/item identity on an opposing body's active action while keeping the
-/// public animation stage (`phase`, `began`, `phase_zero`) and public enemy ability channels.
+/// public animation stage (`phase`, `began`, `phase_zero`) and public enemy channels (including
+/// channeled items such as Town Portal Scroll).
 pub fn redact_enemy_action(
     unit_team: dotaoss_proto::Team,
     action: &mut Option<dotaoss_proto::UnitActionView>,
@@ -314,19 +316,9 @@ pub fn redact_enemy_action(
     }
 }
 
-/// Withhold both private `inflictor` values and spell-dependent `activity.rate_bp` on an opposing
-/// unit's active cast so enemies cannot infer hidden cast-speed modifiers (Scepter, Yasha and Kaya,
-/// or Spell Steal overrides) from `rate_bp`.
+/// Withhold private `inflictor` values on an opposing unit's active cast while preserving its
+/// real animation playback speed (`activity.rate_bp`).
 pub fn redact_enemy_cast(unit: &mut dotaoss_proto::UnitView) {
-    let casts = unit.action.is_some_and(|a| {
-        matches!(
-            a.phase,
-            dotaoss_proto::ActionPhase::CastPoint | dotaoss_proto::ActionPhase::CastBackswing
-        )
-    });
-    if casts && unit.team != dotaoss_proto::Team::Neutral {
-        unit.activity.rate_bp = dotaoss_proto::ActivityView::NOMINAL_RATE_BP;
-    }
     redact_enemy_action(unit.team, &mut unit.action);
 }
 

@@ -1296,12 +1296,13 @@ fn objectives_click_legality_parity_fiends_gate() {
     s.hero(ally).control(cour, Ck::Root, 3.s());
     assert_clicks_as(&s, ally, Some(cour_id), ally_gates[0], Verdict::Legal);
 
+    // Opposing viewer sees only the sighted Fiend's Gate endpoint, not the fogged far end.
     let foe_gates = rad_gates(&s, foe);
-    assert_eq!(foe_gates.len(), 2);
+    assert_eq!(foe_gates.len(), 1);
     s.hero(foe).set_pools(100, 0).control(foe, Ck::Root, 3.s());
     assert_legal(&s, foe, foe_gates[0]);
     s.hero(foe).stun(foe, 1.s());
-    assert_legal(&s, foe, foe_gates[1]);
+    assert_legal(&s, foe, foe_gates[0]);
 
     let ul_gate = s.require_unit(ul, |u| u.kind == Uk::TwinGate && u.team == Team::Radiant);
     s.hero(ul).destroy(ul_gate);

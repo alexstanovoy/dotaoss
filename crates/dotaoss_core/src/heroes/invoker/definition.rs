@@ -190,7 +190,7 @@ const fn orb_effect(id: u16, key: &'static str, policy: crate::EffectPolicy) -> 
 const EFFECTS: &[EffectDef] = &[
     orb_effect(EffectId::INVOKER_QUAS_INSTANCE.0, "modifier_invoker_quas_instance", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
-    count: crate::Count::None,
+    count: crate::Count::Rows,
     clock: crate::Clock::Endless,
     illusions: crate::Inherit::Yes,
     breaks: crate::BreakPolicy::GateTrigger,
@@ -200,7 +200,7 @@ const EFFECTS: &[EffectDef] = &[
 }).with_stat(stats::quas_instance),
     orb_effect(EffectId::INVOKER_WEX_INSTANCE.0, "modifier_invoker_wex_instance", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
-    count: crate::Count::None,
+    count: crate::Count::Rows,
     clock: crate::Clock::Endless,
     illusions: crate::Inherit::Yes,
     breaks: crate::BreakPolicy::GateTrigger,
@@ -210,7 +210,7 @@ const EFFECTS: &[EffectDef] = &[
 }).with_stat(stats::wex_instance),
     orb_effect(EffectId::INVOKER_EXORT_INSTANCE.0, "modifier_invoker_exort_instance", crate::EffectPolicy {
     stack: crate::StackPolicy::Multiple,
-    count: crate::Count::None,
+    count: crate::Count::Rows,
     clock: crate::Clock::Endless,
     illusions: crate::Inherit::Yes,
     breaks: crate::BreakPolicy::GateTrigger,

@@ -22,12 +22,15 @@ fn invoker() -> (TestServer, [SeatHandle; 2]) {
     .build()
 }
 
-/// The orbs a client is told of, in the order of the buff bar.
-fn told_orbs(s: &TestServer, invoker: SeatHandle) -> Vec<Ef> {
+/// The orbs a client is told of, with their folded stack counts, in the order of the buff bar.
+fn told_orbs(s: &TestServer, invoker: SeatHandle) -> Vec<(Ef, Option<u32>)> {
     let orbs = ORBS.map(effect);
     let view = s.view(invoker);
-    let rows = view.effects.iter().map(|row| row.id);
-    rows.filter(|id| orbs.contains(id)).collect()
+    view.effects
+        .iter()
+        .filter(|row| orbs.contains(&row.id))
+        .map(|row| (row.id, row.stacks))
+        .collect()
 }
 
 const ORBS: [&str; 3] = [
@@ -38,8 +41,8 @@ const ORBS: [&str; 3] = [
 
 #[test]
 fn invoker_is_told_one_row_for_each_orb_he_holds_oldest_first() {
-    // Live he wears a `..._instance` for each of the three, and the oldest goes as a fourth
-    // comes: Quas Quas Quas, then Quas Quas Exort. dotaoss tells Quas, Wex, Exort throughout.
+    // Active orb instances fold per orb kind with `stacks` (1..=3) while preserving oldest-first
+    // eviction: Quas Quas Quas -> (Quas, 3), then pressing Exort -> (Quas, 2), (Exort, 1).
     let [quas, _, exort] = ORBS.map(effect);
     let (mut s, [inv, _]) = invoker();
     let press = |s: &mut TestServer, orb: Ab| {
@@ -54,7 +57,7 @@ fn invoker_is_told_one_row_for_each_orb_he_holds_oldest_first() {
     let with_exort = told_orbs(&s, inv);
     assert_eq!(
         [three_quas, with_exort],
-        [vec![quas, quas, quas], vec![quas, quas, exort]]
+        [vec![(quas, Some(3))], vec![(quas, Some(2)), (exort, Some(1))]]
     );
 }
 

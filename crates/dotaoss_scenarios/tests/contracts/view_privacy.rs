@@ -3953,11 +3953,11 @@ fn mischief_open_ground_tree_matches_a_real_planted_tree_and_reappears_on_reveal
 }
 
 #[test]
-fn withheld_enemy_cast_rate_stays_nominal_in_live_and_replay_views() {
+fn enemy_cast_rate_reflects_real_speed_while_item_inflictor_stays_withheld_in_live_and_replay() {
     use dotaoss_proto::{ActionPhase, ActivityView};
 
-    // 1. Withheld item CastPoint (Blood Grenade with Yasha and Kaya cast speed): neither the
-    //    item inflictor nor the elevated cast-speed rate may leak to foes in live or replay views.
+    // 1. Withheld item CastPoint (Blood Grenade with Yasha and Kaya cast speed): the item
+    //    inflictor remains withheld while the real cast animation speed is reported.
     let (mut s, [caster, foe]) = TestServer::arena([
         Seat::rad(HeroId::OGRE_MAGI)
             .level(18)
@@ -3989,15 +3989,13 @@ fn withheld_enemy_cast_rate_stays_nominal_in_live_and_replay_views() {
         "enemy must not see withheld item cast inflictor"
     );
     assert_eq!(
-        seen.activity.rate_bp,
-        ActivityView::NOMINAL_RATE_BP,
-        "enemy must see nominal cast rate when item inflictor is withheld"
+        seen.activity.rate_bp, own.activity.rate_bp,
+        "enemy cast animation must report real cast speed"
     );
     s.advance(500.ms());
     s.assert_all_replay_parity_since(mark);
 
-    // 2. Ogre Magi with Scepter: Fireblast discloses the ability inflictor during CastPoint,
-    //    while the faster cast speed must remain nominal to foes in live and replay views.
+    // 2. Ogre Magi with Scepter: Fireblast discloses both the ability inflictor and real cast speed.
     let (mut s, [ogre, foe]) = TestServer::arena([
         Seat::rad(HeroId::OGRE_MAGI)
             .level(18)
@@ -4028,15 +4026,13 @@ fn withheld_enemy_cast_rate_stays_nominal_in_live_and_replay_views() {
         "visible enemy ability CastPoint discloses the ability being wound up"
     );
     assert_eq!(
-        seen.activity.rate_bp,
-        ActivityView::NOMINAL_RATE_BP,
-        "enemy must see nominal cast rate on Ogre Scepter Fireblast"
+        seen.activity.rate_bp, own.activity.rate_bp,
+        "enemy must see real cast speed on Ogre Scepter Fireblast"
     );
     s.advance(500.ms());
     s.assert_all_replay_parity_since(mark);
 
-    // 3. Rubick casting stolen Shadowraze: stolen cast-point override must not leak to foes,
-    //    while the stolen ability inflictor is disclosed during CastPoint with replay parity.
+    // 3. Rubick casting stolen Shadowraze: stolen ability inflictor and real cast speed are disclosed.
     let (mut s, [rubick, sf]) = TestServer::arena([
         Seat::rad(HeroId::RUBICK)
             .level(18)
@@ -4080,9 +4076,8 @@ fn withheld_enemy_cast_rate_stays_nominal_in_live_and_replay_views() {
         "visible enemy stolen ability CastPoint discloses the ability being wound up"
     );
     assert_eq!(
-        seen.activity.rate_bp,
-        ActivityView::NOMINAL_RATE_BP,
-        "enemy must see nominal cast rate on Rubick stolen Shadowraze"
+        seen.activity.rate_bp, own.activity.rate_bp,
+        "enemy must see real cast speed on Rubick stolen Shadowraze"
     );
     s.advance(500.ms());
     s.assert_all_replay_parity_since(mark);
@@ -4603,6 +4598,11 @@ fn teleport_channel_total_is_omitted_and_hides_hidden_ally_destination() {
             Some(ActionPhase::Channel),
             "Dire still sees Mars channeling"
         );
+        assert_eq!(
+            s.seen_hero(foe, mars).action.and_then(|a| a.inflictor),
+            Some(Inflictor::Item(ItemId::TOWN_PORTAL_SCROLL)),
+            "Dire sees the channeled Town Portal Scroll item inflictor"
+        );
         assert!(
             s.view_of(foe).as_view().teleports.is_empty(),
             "Dire must not receive TeleportView for a fogged tower destination"
@@ -5086,5 +5086,142 @@ fn fiends_gate_and_split_earth_disclose_only_by_sight_in_live_and_replay() {
     assert_eq!(other_half.endpoints[0], Some(visible_gates[0].id));
     assert_eq!(other_half.endpoints[1], None);
 
+    s.assert_all_replay_parity_since(mark);
+}
+
+#[test]
+fn multi_body_tp_dedup_enemy_tp_channel_and_invoker_orb_stacks_in_live_and_replay() {
+    use dotaoss_proto::{ActionPhase, ItemSlot, Order, Target};
+
+    // 1. Multiple bodies of one seat (Arc Warden + Tempest Double) channeling TP scrolls emit a
+    //    single TeleportView row for the seat so ClientSession accepts every snapshot.
+    let map = dotaoss_core::map_of(DOTA_ID);
+    let rad_t1 = map
+        .radiant_towers
+        .iter()
+        .find(|&&(lane, tier, _)| lane == rules::LANE_MID && tier == 1)
+        .expect("Radiant mid T1")
+        .2;
+    let (mut s, [arc, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ARC_WARDEN)
+            .at(ARENA_WEST)
+            .level(18)
+            .max_abilities()
+            .item(ItemId::TOWN_PORTAL_SCROLL)
+            .no_auto_attack()
+            .held(),
+        Seat::dire(HeroId::AXE)
+            .at(arena_east(350))
+            .level(18)
+            .no_auto_attack()
+            .held(),
+    ])
+    .day()
+    .with_fog()
+    .with_replay_parity()
+    .build();
+    s.hero(arc).refresh();
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(arc)
+        .cast_on(Ab::TEMPEST_DOUBLE, offset(ARENA_WEST, 0, 150))
+        .until_cast();
+    s.advance(200.ms());
+    let double = s
+        .view_of(arc)
+        .as_view()
+        .units
+        .iter()
+        .find(|u| {
+            u.team == Team::Radiant
+                && u.hero == Some(HeroId::ARC_WARDEN)
+                && u.id != s.view(arc).id
+        })
+        .expect("Tempest Double spawned")
+        .id;
+    let double_handle = s.unit_handle(arc, double);
+    s.hero(arc).order(Order::Use {
+        slot: ItemSlot::TOWN_PORTAL,
+        target: Target::Pos(rad_t1),
+    });
+    s.unit(double_handle).order(Order::Use {
+        slot: ItemSlot::TOWN_PORTAL,
+        target: Target::Pos(rad_t1),
+    });
+    s.wait_until(1.s(), "both Arc Warden bodies channel TP", |s| {
+        s.view(arc).action.map(|a| a.phase) == Some(ActionPhase::Channel)
+            && s.unit_view(double_handle).action.map(|a| a.phase) == Some(ActionPhase::Channel)
+    });
+    let arc_slot = s.view_of(arc).seat_player(arc).expect("arc seat").slot;
+    let tp_rows = s
+        .view_of(arc)
+        .as_view()
+        .teleports
+        .iter()
+        .filter(|tp| tp.slot == arc_slot)
+        .count();
+    assert_eq!(
+        tp_rows, 1,
+        "multiple channeling bodies of one seat must emit exactly one TeleportView row"
+    );
+    assert_eq!(
+        s.seen_hero(foe, arc).action.and_then(|a| a.inflictor),
+        Some(Inflictor::Item(ItemId::TOWN_PORTAL_SCROLL)),
+        "opposing view sees channeled Town Portal Scroll item inflictor"
+    );
+    s.advance(200.ms());
+    s.assert_all_replay_parity_since(mark);
+
+    // 2. Invoker orb modifiers fold into one row per orb kind carrying stacks (1..=3) for both
+    //    own and opposing sides in live and replay views.
+    let (mut s, [inv, foe]) = TestServer::arena([
+        Seat::rad(HeroId::INVOKER)
+            .at(ARENA_WEST)
+            .level(18)
+            .skills(&[(Ab::QUAS, 4), (Ab::WEX, 4), (Ab::EXORT, 4)])
+            .no_auto_attack()
+            .held(),
+        Seat::dire(HeroId::AXE)
+            .at(arena_east(350))
+            .level(18)
+            .no_auto_attack()
+            .held(),
+    ])
+    .day()
+    .with_fog()
+    .with_replay_parity()
+    .build();
+    let mark = s.checkpoint();
+    s.hero(inv).cast(Ab::QUAS).until_cast();
+    s.hero(inv).cast(Ab::QUAS).until_cast();
+    s.hero(inv).cast(Ab::EXORT).until_cast();
+    s.advance(100.ms());
+    for effects in [&s.view(inv).effects, &s.seen_hero(foe, inv).effects] {
+        let quas: Vec<_> = effects
+            .iter()
+            .filter(|e| e.id == Ef::INVOKER_QUAS_INSTANCE)
+            .collect();
+        let exort: Vec<_> = effects
+            .iter()
+            .filter(|e| e.id == Ef::INVOKER_EXORT_INSTANCE)
+            .collect();
+        assert_eq!(quas.len(), 1, "Quas instances fold into one counted row");
+        assert_eq!(quas[0].stacks, Some(2));
+        assert_eq!(exort.len(), 1, "Exort instance folds into one counted row");
+        assert_eq!(exort[0].stacks, Some(1));
+        assert!(effects.iter().all(|e| e.id != Ef::INVOKER_WEX_INSTANCE));
+    }
+    for _ in 0..3 {
+        s.hero(inv).cast(Ab::WEX).until_cast();
+    }
+    s.advance(100.ms());
+    let seen_enemy = s.seen_hero(foe, inv);
+    let wex: Vec<_> = seen_enemy
+        .effects
+        .iter()
+        .filter(|e| e.id == Ef::INVOKER_WEX_INSTANCE)
+        .collect();
+    assert_eq!(wex.len(), 1);
+    assert_eq!(wex[0].stacks, Some(3));
     s.assert_all_replay_parity_since(mark);
 }

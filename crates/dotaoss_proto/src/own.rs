@@ -455,6 +455,8 @@ impl AbilityView {
         }
     }
 
+    /// Effective cast reach in whole world units (`Some(0)` for global / no-target abilities),
+    /// or `None` when `self.own` is withheld on an opposing unit.
     #[must_use]
     #[inline]
     pub const fn range(&self) -> Option<i32> {
@@ -621,6 +623,8 @@ impl ItemView {
         self.own_mut().mana_cost = value;
     }
 
+    /// Effective cast reach in whole world units (`Some(0)` for global / no-target items),
+    /// or `None` when `self.own` is withheld on an opposing unit.
     #[must_use]
     #[inline]
     pub const fn range(&self) -> Option<i32> {

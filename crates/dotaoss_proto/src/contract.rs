@@ -57,7 +57,10 @@
 //! idle or moving, attack wind-up or backswing, cast point, channel or cast
 //! backswing. Only the existing raw animation progress is copied, with no
 //! cast-point/attack duration, remaining time, target identity, target
-//! position, item identity or queued order. Idle bodies omit the record.
+//! position, item cast-point identity or queued order. Visible channels
+//! disclose their ability or item inflictor (such as a Town Portal Scroll),
+//! and visible casts report their real animation playback speed
+//! ([`ActivityView::rate_bp`](crate::ActivityView::rate_bp)). Idle bodies omit the record.
 //! When a visible body is actively channeling, its total channel duration is
 //! disclosed via [`LaterFact::ChannelTotal`](crate::LaterFact::ChannelTotal)
 //! to every viewer that sees the unit and, when the duration depends on a
@@ -83,8 +86,11 @@
 //! the unit; [`AbilityCast`]: the caster; [`LevelUp`]: the hero) and to
 //! every side that sees that unit as it happens; a [`Died`] also to the side
 //! of its killer. Who dealt it, the `source` or the `killer`, is told only
-//! to a side that sees the dealer as it happens, and is `None` to the
-//! others.
+//! to a side that sees the dealer as it happens (and is cleared when the
+//! dealer belongs to an opposing exposed disguise group), and is `None` to
+//! the others. When a damage, heal, or proc event is told to a side, its
+//! `inflictor` is preserved even when the dealer stands in fog, matching
+//! missiles launched from fog.
 //!
 //! Gold payouts are told via [`EventKind::Paid`](crate::EventKind::Paid) with
 //! [`Payment::Gold`](crate::Payment::Gold), carrying both what the purse took (`amount`) and what
@@ -178,7 +184,9 @@
 //! left, and is not put on when all that unit carries are untimed. A client
 //! may refuse a view whose unit lists more.
 //!
-//! Each effect tells the controls it holds right now ([`EffectView::effective_controls`]), after
+//! Each effect declares an explicit visibility audience; hidden modifiers are
+//! withheld from opposing sides unless shown in the world (gesture, particle,
+//! sound, stance, or motion visual). Each effect tells the controls it holds right now ([`EffectView::effective_controls`]), after
 //! immunity: a hostile debuff that a Debuff Immunity keeps dormant tells none, its timer running.
 //! A control the other side may not learn (a stun only its wearer is told) has no effect row
 //! on the other side. A damage barrier a unit wears ([`UnitView::barriers`]) is told with the
@@ -192,11 +200,12 @@
 //! and full views alone, while bar visibility (`dotaoss_core::visible_abilities`) and derived UI
 //! actions (ability/item alternate actions and courier slot roles) are computed client-side via
 //! pure `dotaoss_core` helpers rather than carried on the wire.
-//! Workshop bot seats can also receive [`ServerMsg::WorkshopCastability`] immediately before
-//! [`ServerMsg::Tick`] on live streams (and after [`ServerMsg::Spectate`] / [`ServerMsg::Tick`]
-//! in replays). It lists ready ability and item slots for visible foreign units in the receiving
-//! side's handles. A skipped tick drops its castability observation with it. Replays keep each
-//! side's observation for the tick in simulation handles.
+//! Seats explicitly reserved by the host as [`Role::Bot`](crate::Role::Bot) can also receive
+//! [`ServerMsg::WorkshopCastability`] immediately before [`ServerMsg::Tick`] on live streams
+//! (self-declared bots on open or untyped seats never receive it; replays keep each side's
+//! observation for the tick in simulation handles after [`ServerMsg::Spectate`] /
+//! [`ServerMsg::Tick`]). It lists ready ability and item slots for visible foreign units in the
+//! receiving side's handles. A skipped tick drops its castability observation with it.
 //!
 //! [`ServerMsg::WorkshopCastability`]: crate::ServerMsg::WorkshopCastability
 //! [`EffectView::effective_controls`]: crate::EffectView::effective_controls
@@ -259,12 +268,16 @@
 //! `dotaoss_core::player_death_cost`),
 //! and each seat's active [`PlayerView::neutral_offer`](crate::PlayerView::neutral_offer)
 //! (withheld from opponents and live open spectators, preserved in `.drp` replay recordings).
-//! An enemy hero's [`AggroView::draw_wait`] is also private, and so is its [`AggroView::target`] until it has
-//! begun to swing at it, as Dota's `GetAttackTarget` names it. How a hero carries itself is not private:
-//! [`AggroView::aggressive`] (an enemy its side sees stands within its attack range and 250 units more, the
-//! enemy's hull counted in) and [`AggroView::chasing`] (it walks up to an enemy hero at a quarter of its health
-//! or less) are on the unit and every client that sees the unit plays them, so both are told for every hero
-//! the view carries, whatever its side. Both may hold at once: which sequence a model plays then is the model's.
+//! An enemy hero's [`AggroView::draw_wait`] is private (and `None` for non-hero, non-tower
+//! units), and [`AggroView::target`] is withheld until the first swing for every opposing
+//! player-controlled unit (heroes, bears, summons, and dominated creeps), as Dota's
+//! `GetAttackTarget` names it. How a hero carries itself is not private:
+//! [`AggroView::aggressive`] turns on whenever an enemy its own side sees stands within its
+//! attack range plus 250 units (edge to edge), matching Dota's idle stance animation (which,
+//! as in Dota, reflects whether the enemy hero's side currently detects nearby invisible
+//! opponents), and [`AggroView::chasing`] turns on while it walks up to a visible enemy hero at
+//! a quarter of its health or less. Both are told for every carried hero, whatever its side, and
+//! may hold at once.
 //!
 //! # What a cheat match tells of the heroes every player drives
 //!
@@ -466,13 +479,24 @@
 //!   kind [`Hero`](crate::UnitKind::Hero) whose `owner` is the seat, as the
 //!   hero is.
 //! - An illusion shows the other side its hero's sheet: kind, hero, owner,
-//!   level, attributes, every stat, abilities, equipment, mana and regeneration.
-//!   The sheet comes from the visible hero or the illusion's spawn state while the hero is
-//!   fogged. Its body is its own: where it stands and
-//!   faces, its health and maximum health, statuses, effects (less the
-//!   marker, which is told to its own side alone), cast, forced movement,
-//!   channel and aggro. What the bodies do (the damage an illusion takes and
-//!   deals, the buffs on it) may give it away, as in Dota.
+//!   level, attributes, every stat, abilities, equipment, and regeneration.
+//!   While the real hero is hidden, the illusion wears the hero's last told
+//!   sheet (captured at creation and refreshed only when the viewing side sees
+//!   the real hero), keeping its body state (position, facing, health,
+//!   statuses, effects less the private marker, cast, forced movement, channel
+//!   and aggro) and smooth mana evolution without leaking fogged changes or
+//!   snapping on hero arrival. What the bodies do (the damage an illusion
+//!   takes and deals, the buffs on it) may give it away, as in Dota.
+//! - Effect instance keys ([`EffectView::key`](crate::EffectView::key)) are
+//!   assigned after disguise handle renaming so key order never identifies the
+//!   hero; [`EffectView::caster`](crate::EffectView::caster) is cleared for
+//!   bodies in an exposed opposing disguise group and opposing self-sources.
+//!   Airborne missiles, tethers, relocation jumps, and combat events from
+//!   before an exposed split clear stale pre-split sources so they do not
+//!   identify the hero among its illusions.
+//! - Order admission exceptions: abilities whose targeting rules forbid
+//!   illusions (such as Morph) or require cast history (such as Spell Steal)
+//!   refuse illusions immediately, matching Dota's client targeting feedback.
 //! - Handles: enemy handles rotate only when the viewer is first shown a body
 //!   of an illusion group or Mischief disguise, and again when an exposed
 //!   disguise ends. Once exposed, the other side's prior names for the hero
@@ -623,8 +647,11 @@
 //! [`ParticipantLeft`](crate::ServerMsg::ParticipantLeft), no lobby sent
 //! again), only the spectators are told a watcher left, and the
 //! [`PlayerId`](crate::PlayerId) a connection is welcomed with counts seats
-//! and watchers apart. That the lobby shows every seat's pick to everyone is
-//! Solo Mid's blind pick; draft modes will tell picks by side.
+//! and watchers apart. In [`ServerMsg::LobbyState`], a seat's unconfirmed
+//! selection (`ready == false`) is told to its own side and open spectators
+//! only and omitted (`hero: None`) for the opposing side until that seat
+//! confirms (`ready == true`); replays record the full lobby and
+//! [`DraftFacts::considered`](crate::DraftFacts::considered).
 //!
 //! A seat picks only among the heroes the server allows (every hero unless
 //! it says otherwise); a seat without a pick when the lobby runs out of time
