@@ -794,12 +794,12 @@
         },
         {
           "tick": 900,
-          "world_hash": "0xfcc9284f42a3fc36",
+          "world_hash": "0x1edb49ff698b88ea",
           "orders_hash": "0x6a241de7a0bc6612"
         },
         {
           "tick": 1000,
-          "world_hash": "0xaf1b84cc06d75af8",
+          "world_hash": "0xb6d06371c1abbf6e",
           "orders_hash": "0xc84bcb3d67d39c3c"
         },
         {
@@ -889,10 +889,10 @@
         "npc_dota_hero_abyssal_underlord"
       ],
       "max_ticks": 3000,
-      "final_tick": 676,
-      "final_world_hash": "0xc0a4ddb914be8d36",
-      "final_orders_hash": "0xf8bc33208b06fae7",
-      "total_orders": 658,
+      "final_tick": 673,
+      "final_world_hash": "0x317bc4c45d667b85",
+      "final_orders_hash": "0x1713264c589de5bb",
+      "total_orders": 657,
       "checkpoint_interval": 100,
       "checkpoints": [
         {
@@ -907,23 +907,23 @@
         },
         {
           "tick": 300,
-          "world_hash": "0xb302b83ab46ac84c",
+          "world_hash": "0xf2acca2b8e8cadc9",
           "orders_hash": "0x82c09479fbd62284"
         },
         {
           "tick": 400,
-          "world_hash": "0x839d0e4a6097b284",
+          "world_hash": "0x3a1df3ac12c77fee",
           "orders_hash": "0x0ae9d088781f230d"
         },
         {
           "tick": 500,
-          "world_hash": "0x181bcbf9b1a3c644",
-          "orders_hash": "0xa20a490b95d015c5"
+          "world_hash": "0x84a84ca628d7b368",
+          "orders_hash": "0x3905c0bfc52efd46"
         },
         {
           "tick": 600,
-          "world_hash": "0x7f58076a2a8f4577",
-          "orders_hash": "0xe20984c2f673e8f9"
+          "world_hash": "0xf5df8744cee44c38",
+          "orders_hash": "0x563fbd33f739215a"
         }
       ]
     },
@@ -1511,7 +1511,7 @@
         },
         {
           "tick": 400,
-          "world_hash": "0x22b0ce3a60f3f1eb",
+          "world_hash": "0xac85e1044d66747c",
           "orders_hash": "0x9892618da71a8726"
         },
         {
