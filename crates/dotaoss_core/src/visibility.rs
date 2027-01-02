@@ -121,6 +121,7 @@ pub fn project_later_facts(
     for fact in src {
         let keep = match fact.audience() {
             LaterFactAudience::Drop => false,
+            LaterFactAudience::SpectatorOnly => viewer.is_none(),
             LaterFactAudience::Public => true,
             LaterFactAudience::Team(team) => viewer.is_none_or(|v| v == team),
             LaterFactAudience::Point(at) => viewer.is_none() || sees_point(at),

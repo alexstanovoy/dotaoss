@@ -215,7 +215,8 @@ fn withheld(
         || view.scans.iter().any(|scan| scan.team != team)
         || view.sights.iter().any(|sight| sight.team != team)
         || view.later.iter().any(|fact| match fact.audience() {
-            dotaoss_proto::LaterFactAudience::Drop => true,
+            dotaoss_proto::LaterFactAudience::Drop
+            | dotaoss_proto::LaterFactAudience::SpectatorOnly => true,
             dotaoss_proto::LaterFactAudience::Public
             | dotaoss_proto::LaterFactAudience::Point(_) => false,
             dotaoss_proto::LaterFactAudience::Team(fact_team) => fact_team != team,
@@ -1040,11 +1041,16 @@ fn players(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> 
     if !sorted || !view.talents.iter().all(|told| known(told.slot)) {
         return Err(SessionError::UnsortedTalents);
     }
-    // A seat channels one scroll at a time.
+    // A seat channels one scroll at a time on `view.teleports`; fogless extra rows must also
+    // reference known seats.
     let one_each = view.teleports.iter().enumerate().all(|(at, told)| {
         known(told.slot) && view.teleports[..at].iter().all(|o| o.slot != told.slot)
     });
-    if !one_each {
+    let extra_known = view.later.iter().all(|fact| match fact {
+        dotaoss_proto::LaterFact::ExtraTeleport(told) => known(told.slot),
+        _ => true,
+    });
+    if !one_each || !extra_known {
         return Err(SessionError::InvalidTeleports);
     }
     roster_rows(statics, view)
@@ -1331,6 +1337,14 @@ fn snapshot_positions(cells: u32, view: &WorldView) -> Result<(), SessionError> 
     validate_positions(
         "WorldView.teleports",
         view.teleports.iter().map(|t| t.destination),
+        map,
+    )?;
+    validate_positions(
+        "WorldView.later.ExtraTeleport",
+        view.later.iter().filter_map(|fact| match fact {
+            dotaoss_proto::LaterFact::ExtraTeleport(t) => Some(t.destination),
+            _ => None,
+        }),
         map,
     )?;
     validate_positions(
@@ -1974,7 +1988,7 @@ mod leak_tests {
         let expected = Err(SessionError::Stream(
             "a side's view tells what the other side keeps to itself",
         ));
-        let cases: [LeakCase; 12] = [
+        let cases: [LeakCase; 13] = [
             ("enemy.order_delays", |v| {
                 v.order_delays.push(OrderDelayView {
                     slot: SlotId::of::<1>(),
@@ -2010,6 +2024,18 @@ mod leak_tests {
             }),
             ("enemy.later.reserved", |v| {
                 v.later.push(dotaoss_proto::LaterFact::Reserved);
+            }),
+            ("enemy.later.extra_teleport", |v| {
+                v.later.push(dotaoss_proto::LaterFact::ExtraTeleport(
+                    dotaoss_proto::TeleportView {
+                        slot: SlotId::of::<1>(),
+                        team: Team::Dire,
+                        building: EntityId::new(9, 1),
+                        destination: Vec2::from_ints(500, 500),
+                        ticks_left: Ticks::new(30),
+                        ticks_total: Ticks::new(90),
+                    },
+                ));
             }),
             ("enemy.later.aoe_bonus", |v| {
                 v.later.push(dotaoss_proto::LaterFact::AoeBonus {

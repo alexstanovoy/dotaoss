@@ -631,6 +631,7 @@ field LaterFact::AoeBonus 0 unit: EntityId
 field LaterFact::AoeBonus 1 team: Team
 field LaterFact::AoeBonus 2 units: Fixed
 field LaterFact::AoeBonus 3 pct: i32
+variant LaterFact 3 ExtraTeleport(TeleportView)
 field Line 0 to: Audience
 field Line 1 body: Body
 field LobbySlot 0 slot: SlotId

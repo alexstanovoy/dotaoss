@@ -43,10 +43,19 @@ fn project_events_for_team_with_sight(
         .iter()
         .filter_map(|pl| pl.unit.map(|uid| (uid, pl.team)))
         .collect();
+    let raw_tps: Vec<TeleportView> = view
+        .teleports
+        .iter()
+        .copied()
+        .chain(view.later.iter().filter_map(|fact| match *fact {
+            dotaoss_proto::LaterFact::ExtraTeleport(tp) => Some(tp),
+            _ => None,
+        }))
+        .collect();
     let ctx = EventProjectionCtx {
         team,
         team_slots: &team_slots,
-        teleports: &view.teleports,
+        teleports: &raw_tps,
         prev_teleports: &[],
         visible_units: &visible_units,
         visible_objects: &view

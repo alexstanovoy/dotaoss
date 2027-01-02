@@ -225,6 +225,14 @@ fn later_facts_roundtrip_declare_audience_visit_ids_and_canonicalize() {
         units: Fixed::from_ratio(151, 2),
         pct: 15,
     };
+    let extra_tp = LaterFact::ExtraTeleport(TeleportView {
+        slot: SlotId::of::<1>(),
+        team: Team::Dire,
+        building: id(22),
+        destination: Vec2::from_ints(1200, 3400),
+        ticks_left: Ticks::new(40),
+        ticks_total: Ticks::new(90),
+    });
     assert_eq!(LaterFact::Reserved.audience(), LaterFactAudience::Drop);
     assert_eq!(channel.audience(), LaterFactAudience::Units(id(9), None));
     assert_eq!(
@@ -232,18 +240,20 @@ fn later_facts_roundtrip_declare_audience_visit_ids_and_canonicalize() {
         LaterFactAudience::Units(id(12), Some(id(15)))
     );
     assert_eq!(aoe.audience(), LaterFactAudience::Team(Team::Dire));
+    assert_eq!(extra_tp.audience(), LaterFactAudience::SpectatorOnly);
     assert_eq!(roundtrip(&channel), Some(channel.clone()));
     assert_eq!(roundtrip(&resisted), Some(resisted.clone()));
     assert_eq!(roundtrip(&aoe), Some(aoe.clone()));
+    assert_eq!(roundtrip(&extra_tp), Some(extra_tp.clone()));
 
     let mut view = super::fixtures::empty_world_view();
-    view.later = vec![aoe.clone(), resisted, channel];
+    view.later = vec![extra_tp, aoe.clone(), resisted, channel];
     let mut visited = Vec::new();
     view.visit_ids(&mut |e| {
         visited.push(*e);
         *e = EntityId::new(e.index() + 100, 0);
     });
-    assert_eq!(visited, [id(4), id(12), id(15), id(9)]);
+    assert_eq!(visited, [id(22), id(4), id(12), id(15), id(9)]);
     view.canonicalize_after_rename();
     assert_eq!(
         view.later,
@@ -264,6 +274,14 @@ fn later_facts_roundtrip_declare_audience_visit_ids_and_canonicalize() {
                 units: Fixed::from_ratio(151, 2),
                 pct: 15,
             },
+            LaterFact::ExtraTeleport(TeleportView {
+                slot: SlotId::of::<1>(),
+                team: Team::Dire,
+                building: EntityId::new(122, 0),
+                destination: Vec2::from_ints(1200, 3400),
+                ticks_left: Ticks::new(40),
+                ticks_total: Ticks::new(90),
+            }),
         ]
     );
 }

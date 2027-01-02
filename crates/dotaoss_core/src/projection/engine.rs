@@ -23,9 +23,20 @@ use crate::visibility::{
 };
 use dotaoss_proto::{
     AbilityId, AbilityView, ActivityFlags, Aim, Audience, Body, CreepTier, EffectId, EntityId,
-    EventKind, Fixed, Heard, PlantedTreeView, PoolView, ProjectileView, SeenBy, SideFacts, SlotId,
-    Speaker, StatusFlags, Team, TeleportView, Tick, Ticks, UnitKind, UnitView, Vec2, WorldView,
+    EventKind, Fixed, Heard, LaterFact, PlantedTreeView, PoolView, ProjectileView, SeenBy,
+    SideFacts, SlotId, Speaker, StatusFlags, Team, TeleportView, Tick, Ticks, UnitKind, UnitView,
+    Vec2, WorldView,
 };
+
+fn raw_teleports(view: &WorldView) -> impl Iterator<Item = TeleportView> + '_ {
+    view.teleports
+        .iter()
+        .copied()
+        .chain(view.later.iter().filter_map(|fact| match *fact {
+            LaterFact::ExtraTeleport(tp) => Some(tp),
+            _ => None,
+        }))
+}
 
 use crate::match_info::MatchGeometry;
 use crate::vision::{ExtraSight, Sight, SightGround, SightViewers};
@@ -60,7 +71,7 @@ impl LastRawSnapshot {
                 .map(|pl| (pl.slot, pl.team, pl.unit))
                 .collect(),
             projectiles: raw.projectiles.clone(),
-            teleports: raw.teleports.clone(),
+            teleports: raw_teleports(raw).collect(),
             unit_viewers,
             fallback_sources,
         }
@@ -786,7 +797,6 @@ pub(super) fn project_view_inner_into(
     out.stock
         .extend(src.stock.iter().filter(|s| s.team == team).copied());
     out.talents.clone_from(&src.talents);
-    out.teleports.clone_from(&src.teleports);
     out.glyphs.clone_from(&src.glyphs);
     {
         let mut written = 0usize;
@@ -1500,11 +1510,20 @@ pub(super) fn project_view_inner_into(
         }
     }
 
-    v.teleports.retain(|tp| {
-        teleport_visible_to(team, tp.team, || {
+    v.teleports.clear();
+    let mut seen_tp_slots = 0u32;
+    for tp in raw_teleports(src) {
+        let bit = 1u32.checked_shl(u32::from(tp.slot.index())).unwrap_or(0);
+        if (seen_tp_slots & bit) != 0 {
+            continue;
+        }
+        if teleport_visible_to(team, tp.team, || {
             shown_unit(tp.building) && oracle.sees_action_point(tp.destination)
-        })
-    });
+        }) {
+            seen_tp_slots |= bit;
+            v.teleports.push(tp);
+        }
+    }
 
     v.ground_zones.clear();
     for &zone in &src.ground_zones {
@@ -1533,10 +1552,11 @@ pub(super) fn project_view_inner_into(
 
     let mut skipped_level_up_runs = Vec::with_capacity(v.skipped_ticks.len());
     if !v.skipped_ticks.is_empty() {
+        let raw_tps: Vec<TeleportView> = raw_teleports(src).collect();
         let ev_ctx = EventProjectionCtx {
             team,
             team_slots: &team_slots,
-            teleports: &src.teleports,
+            teleports: &raw_tps,
             prev_teleports: state.as_ref().map_or(&[], |m| m.prev_teleports),
             visible_units: &visible_units,
             visible_objects: &visible_objects,
@@ -2025,17 +2045,34 @@ pub(super) fn project_events_inner(
                 }
             }
             EventKind::Teleported { slot, .. } => {
-                ctx.team_slots.contains(slot)
-                    || ctx
-                        .teleports
-                        .iter()
-                        .chain(ctx.prev_teleports)
-                        .find(|tp| tp.slot == *slot)
-                        .is_some_and(|tp| {
+                ctx.team_slots.contains(slot) || {
+                    let is_ended = |prev: &&TeleportView| {
+                        prev.slot == *slot
+                            && !ctx.teleports.iter().any(|cur| {
+                                cur.slot == prev.slot
+                                    && cur.building == prev.building
+                                    && cur.destination == prev.destination
+                            })
+                    };
+                    let mut ended = ctx.prev_teleports.iter().filter(is_ended).peekable();
+                    if ended.peek().is_some() {
+                        ended.any(|tp| {
                             teleport_visible_to(ctx.team, tp.team, || {
                                 ctx.oracle.sees_action_point(tp.destination)
                             })
                         })
+                    } else {
+                        ctx.teleports
+                            .iter()
+                            .chain(ctx.prev_teleports)
+                            .filter(|tp| tp.slot == *slot)
+                            .any(|tp| {
+                                teleport_visible_to(ctx.team, tp.team, || {
+                                    ctx.oracle.sees_action_point(tp.destination)
+                                })
+                            })
+                    }
+                }
             }
             EventKind::PositionDiscontinuity {
                 entity, from, to, ..

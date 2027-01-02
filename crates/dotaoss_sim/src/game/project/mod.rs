@@ -130,6 +130,12 @@ impl World {
         *pause = self.pause;
         *cheats = self.project_cheats();
         scratch.raw_later.clear();
+        if viewer.is_none() {
+            scratch.raw_later.extend(
+                self.extra_teleport_view_rows()
+                    .map(dotaoss_proto::LaterFact::ExtraTeleport),
+            );
+        }
         for unit in units.iter() {
             let Some(entity) = self.of_wire(unit.id) else {
                 continue;

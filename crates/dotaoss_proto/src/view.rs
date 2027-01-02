@@ -1050,6 +1050,11 @@ pub enum LaterFact {
         units: Fixed,
         pct: i32,
     },
+    /// Additional active teleport channel for a seat that already has a primary row in
+    /// [`WorldView::teleports`] (e.g. Tempest Double, Meepo clone, or Spirit Bear). Carried only
+    /// in fogless spectator/replay views so team projection can filter all active channels by
+    /// sight before deduplicating to one row per seat.
+    ExtraTeleport(TeleportView),
 }
 
 /// Everything one team is allowed to know, as of one tick.

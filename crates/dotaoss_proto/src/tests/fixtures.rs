@@ -1204,7 +1204,18 @@ pub fn all_server_msgs() -> Vec<ServerMsg> {
         ServerMsg::Tick(Box::new(side_rec)),
         ServerMsg::Spectate(Box::new(FullRecord {
             tick: Tick::new(5400),
-            view: world_view(2),
+            view: {
+                let mut view = world_view(2);
+                view.later.push(LaterFact::ExtraTeleport(TeleportView {
+                    slot: SlotId::of::<1>(),
+                    team: Team::Dire,
+                    building: entity(41),
+                    destination: Vec2::from_ints(14800, 13800),
+                    ticks_left: Ticks::new(45),
+                    ticks_total: Ticks::new(90),
+                }));
+                view
+            },
             events: all_events(),
         })),
         ServerMsg::OrderRejected {

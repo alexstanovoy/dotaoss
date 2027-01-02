@@ -32,7 +32,7 @@ pub struct WireRevision {
 
 impl WireRevision {
     /// Current frozen Protocol v2 revision.
-    pub const CURRENT: Self = Self { epoch: 2, minor: 1 };
+    pub const CURRENT: Self = Self { epoch: 2, minor: 2 };
 
     /// Frozen structs, enums that grow at the end: a reader reads its own epoch up to its own minor.
     #[must_use]

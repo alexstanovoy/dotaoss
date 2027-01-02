@@ -821,6 +821,19 @@ impl World {
         self.teleport_view_rows(viewer).collect()
     }
 
+    fn teleport_view_row(&self, seat: &Seat, teleport: Teleport) -> dotaoss_proto::TeleportView {
+        dotaoss_proto::TeleportView {
+            slot: seat.slot,
+            team: seat.team,
+            building: wire_id(teleport.building),
+            destination: teleport.landing,
+            ticks_left: dotaoss_proto::Ticks::new(teleport.lands.saturating_sub(self.tick).max(1)),
+            ticks_total: dotaoss_proto::Ticks::new(
+                teleport.lands.saturating_sub(teleport.started).max(1),
+            ),
+        }
+    }
+
     pub fn teleport_view_rows(
         &self,
         viewer: Option<Team>,
@@ -842,18 +855,26 @@ impl World {
                 return None;
             }
             seen_slots |= bit;
-            Some(dotaoss_proto::TeleportView {
-                slot: seat.slot,
-                team: seat.team,
-                building: wire_id(teleport.building),
-                destination: teleport.landing,
-                ticks_left: dotaoss_proto::Ticks::new(
-                    teleport.lands.saturating_sub(self.tick).max(1),
-                ),
-                ticks_total: dotaoss_proto::Ticks::new(
-                    teleport.lands.saturating_sub(teleport.started).max(1),
-                ),
-            })
+            Some(self.teleport_view_row(seat, teleport))
+        })
+    }
+
+    /// Additional active teleport rows for seats that already emitted a primary row in
+    /// [`Self::teleport_view_rows`] under a fogless view (e.g. Tempest Double, Meepo clone, or
+    /// Spirit Bear), carried in [`dotaoss_proto::LaterFact::ExtraTeleport`] so replay projection
+    /// filters all channels by sight before deduplicating per seat.
+    pub fn extra_teleport_view_rows(&self) -> impl Iterator<Item = dotaoss_proto::TeleportView> {
+        let mut seen_slots = 0u32;
+        self.teleports().filter_map(move |(seat, _, teleport)| {
+            if !teleport.live {
+                return None;
+            }
+            let bit = 1u32.checked_shl(u32::from(seat.slot.index())).unwrap_or(0);
+            if (seen_slots & bit) == 0 {
+                seen_slots |= bit;
+                return None;
+            }
+            Some(self.teleport_view_row(seat, teleport))
         })
     }
 

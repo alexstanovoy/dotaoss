@@ -5216,3 +5216,101 @@ fn multi_body_tp_dedup_enemy_tp_channel_and_invoker_orb_stacks_in_live_and_repla
     assert_eq!(wex[0].stacks, Some(3));
     s.assert_all_replay_parity_since(mark);
 }
+
+#[test]
+fn multi_body_tp_split_destinations_preserve_live_and_replay_parity() {
+    use dotaoss_proto::{ActionPhase, ItemSlot, Order, Target};
+
+    let map = dotaoss_core::map_of(DOTA_ID);
+    let tower = |lane, tier| {
+        map.radiant_towers
+            .iter()
+            .find(|&&(l, t, _)| l == lane && t == tier)
+            .expect("Radiant tower")
+            .2
+    };
+    let mid1 = tower(rules::LANE_MID, 1);
+    let far = tower(rules::LANE_MID, 3);
+
+    for (label, hero_to, double_to) in [
+        ("hero fogged, double seen", far, mid1),
+        ("hero seen, double fogged", mid1, far),
+    ] {
+        let (mut s, [arc, foe]) = TestServer::arena([
+            Seat::rad(HeroId::ARC_WARDEN)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .item(ItemId::TOWN_PORTAL_SCROLL)
+                .no_auto_attack()
+                .held(),
+            Seat::dire(HeroId::AXE)
+                .at(offset(mid1, 500, 500))
+                .level(18)
+                .no_auto_attack()
+                .held(),
+        ])
+        .day()
+        .with_fog()
+        .with_replay_parity()
+        .build();
+        s.hero(arc).refresh();
+        s.advance(100.ms());
+        let mark = s.checkpoint();
+        s.hero(arc)
+            .cast_on(Ab::TEMPEST_DOUBLE, offset(ARENA_WEST, 0, 150))
+            .until_cast();
+        s.advance(200.ms());
+        let me = s.view(arc).id;
+        let double = s
+            .view_of(arc)
+            .as_view()
+            .units
+            .iter()
+            .find(|u| u.team == Team::Radiant && u.hero == Some(HeroId::ARC_WARDEN) && u.id != me)
+            .expect("Tempest Double spawned")
+            .id;
+        let dh = s.unit_handle(arc, double);
+        s.hero(arc).order(Order::Use {
+            slot: ItemSlot::TOWN_PORTAL,
+            target: Target::Pos(hero_to),
+        });
+        s.unit(dh).order(Order::Use {
+            slot: ItemSlot::TOWN_PORTAL,
+            target: Target::Pos(double_to),
+        });
+        s.wait_until(1.s(), "both Arc Warden bodies channel TP", |s| {
+            s.view(arc).action.map(|a| a.phase) == Some(ActionPhase::Channel)
+                && s.unit_view(dh).action.map(|a| a.phase) == Some(ActionPhase::Channel)
+        });
+        s.advance(200.ms());
+
+        let live_own = s.view_of(arc).as_view().clone();
+        let live_foe = s.view_of(foe).as_view().clone();
+        assert_eq!(
+            live_own.teleports.len(),
+            1,
+            "{label}: own view must keep one deduplicated TeleportView row per seat"
+        );
+        assert_eq!(
+            live_foe.teleports.len(),
+            1,
+            "{label}: live enemy view must see the sighted teleport destination"
+        );
+
+        let replayed_foe = s
+            .project_replay_views(Team::Dire)
+            .into_values()
+            .find(|v| v.tick == live_foe.tick)
+            .expect("replayed Dire snapshot while both bodies channel");
+        assert_eq!(
+            replayed_foe.teleports.len(),
+            1,
+            "{label}: replayed enemy view must match live enemy's sighted teleport row"
+        );
+
+        // Advance through completion to verify Teleported event parity as well.
+        s.advance(4.s());
+        s.assert_all_replay_parity_since(mark);
+    }
+}

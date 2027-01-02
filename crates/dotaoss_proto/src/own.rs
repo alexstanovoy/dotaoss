@@ -29,6 +29,8 @@ pub fn recyclable_buffer<T>(buffer: &Vec<T>, limit: usize) -> bool {
 pub enum LaterFactAudience {
     /// Never delivered to any team view (reserved placeholder).
     Drop,
+    /// Disclosed only in fogless spectator/replay snapshots; stripped from every team view.
+    SpectatorOnly,
     /// Public to both teams regardless of fog.
     Public,
     /// Disclosed only to the named team.
@@ -50,6 +52,7 @@ impl crate::LaterFact {
                 unit, resisted_by, ..
             } => LaterFactAudience::Units(unit, resisted_by),
             Self::AoeBonus { team, .. } => LaterFactAudience::Team(team),
+            Self::ExtraTeleport(_) => LaterFactAudience::SpectatorOnly,
         }
     }
 }

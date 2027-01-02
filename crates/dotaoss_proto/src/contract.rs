@@ -77,6 +77,14 @@
 //! are disclosed only to the unit's own team and full views, never to the
 //! opposing side.
 //!
+//! When multiple bodies of one seat simultaneously channel teleports (such as
+//! Arc Warden and his Tempest Double), [`WorldView::teleports`](crate::WorldView::teleports)
+//! carries at most one row per seat, and fogless spectator/replay views carry
+//! the seat's additional active teleport rows via
+//! [`LaterFact::ExtraTeleport`](crate::LaterFact::ExtraTeleport) (stripped from
+//! team views) so replay projection filters all active teleports by sight
+//! before deduplicating to one row per seat.
+//!
 //! # What a side is told of what happens
 //!
 //! As in Dota, a side learns of what befalls a unit when it sees that unit,

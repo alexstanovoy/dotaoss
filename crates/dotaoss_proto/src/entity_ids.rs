@@ -15,6 +15,7 @@ impl LaterFact {
                 resisted_by.iter_mut().for_each(visit);
             }
             LaterFact::AoeBonus { unit, .. } => visit(unit),
+            LaterFact::ExtraTeleport(teleport) => visit(&mut teleport.building),
         }
     }
 }
@@ -267,6 +268,7 @@ impl WorldView {
                 unit, resisted_by, ..
             } => (1u8, unit, resisted_by),
             LaterFact::AoeBonus { unit, .. } => (2u8, unit, None),
+            LaterFact::ExtraTeleport(teleport) => (3u8, teleport.building, None),
         });
     }
 }
