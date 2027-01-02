@@ -117,22 +117,33 @@ class CrateGraph(unittest.TestCase):
         for kind in (None, "dev", "build"):
             self.assertIn(f"dotaoss_delta_stream {kind or 'normal'} -> dotaoss_proto", graph.declarations(self.package("delta_stream", "dotaoss_proto", kind=kind)))
         everything = {f"{graph.PREFIX}{name}" for name in graph.NORMAL} - {"dotaoss_delta_stream"}
-        self.assertEqual(graph.violations("delta_stream", {"log", "log-write", "web"}, everything), everything)
-        libraries = {"serde", "tokio", "socket2", "mio", "getrandom", "ruzstd", "zstd", "js-sys", "wasm-bindgen"}
-        never = {"serde", "tokio", "socket2", "mio", "getrandom"}
+        self.assertEqual(graph.violations("delta_stream", {"log", "log-write", "quic-client", "quic-server", "web"}, everything), everything)
+        libraries = {
+            "serde", "tokio", "socket2", "mio", "getrandom", "quinn", "rustls", "ring",
+            "webpki-roots", "rcgen", "time", "ruzstd", "zstd", "js-sys", "wasm-bindgen",
+        }
+        quic_shared = {"tokio", "socket2", "mio", "getrandom", "quinn", "rustls", "ring"}
         for features, left in (
             (set(), libraries),
             ({"log"}, libraries - {"ruzstd"}),
             ({"log", "log-write"}, libraries - {"ruzstd", "zstd"}),
             ({"log", "web"}, libraries - {"ruzstd", "js-sys", "wasm-bindgen"}),
+            ({"quic-client"}, libraries - quic_shared - {"webpki-roots"}),
+            ({"quic-server"}, libraries - quic_shared - {"rcgen", "time"}),
+            ({"quic-client", "quic-server"}, libraries - quic_shared - {"webpki-roots", "rcgen", "time"}),
         ):
             with self.subTest(features=features):
                 self.assertEqual(graph.violations("delta_stream", features, libraries), left)
-        self.assertLessEqual(never, left)
-        # The browser reads logs and never writes them.
-        package = dict(name="dotaoss_delta_stream", features={"default": [], "log": [], "log-write": ["log"], "web": []})
-        self.assertFalse([args for args in graph.configurations(package, graph.WEB) if "log-write" in str(args)])
+        self.assertIn("serde", left)
+        # The browser reads logs and never writes them or runs native quinn.
+        package = dict(
+            name="dotaoss_delta_stream",
+            features={"default": [], "log": [], "log-write": ["log"], "quic-client": [], "quic-server": [], "web": []},
+        )
+        for native_only in ("log-write", "quic-client", "quic-server"):
+            self.assertFalse([args for args in graph.configurations(package, graph.WEB) if native_only in str(args)])
         self.assertIn(["--no-default-features", "--features", "log,log-write"], list(graph.configurations(package, None)))
+        self.assertIn(["--no-default-features", "--features", "quic-client,quic-server"], list(graph.configurations(package, None)))
         self.assertIn(["--no-default-features", "--features", "log,web"], list(graph.configurations(package, graph.WEB)))
 
     def test_runtime_closure_and_feature_implications(self):

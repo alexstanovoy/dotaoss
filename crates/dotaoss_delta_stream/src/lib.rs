@@ -92,6 +92,13 @@
 compile_error!(
     "the feature `log-write` needs the C library of Zstandard, which wasm32 does not have"
 );
+#[cfg(all(
+    any(feature = "quic-client", feature = "quic-server"),
+    target_arch = "wasm32"
+))]
+compile_error!(
+    "the features `quic-client` and `quic-server` are for native targets; use `web` on wasm32"
+);
 
 mod chain;
 pub mod codec;
@@ -102,6 +109,7 @@ pub mod frame;
 pub mod log;
 mod pending;
 pub mod publisher;
+pub mod quic;
 pub mod subscriber;
 #[cfg(feature = "log")]
 mod unpack;

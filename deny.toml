@@ -55,6 +55,8 @@ allow-build-scripts = [
     "paste",
     "prettyplease",
     "proc-macro2",
+    "quinn",
+    "quinn-udp",
     "quote",
     "rayon-core",
     "ring",

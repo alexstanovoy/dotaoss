@@ -16,6 +16,26 @@ default = []
 log = ["dep:ruzstd"]
 # Writing logs and packing frames, which takes the C library and is not available on wasm32.
 log-write = ["log", "dep:zstd"]
+# Native QUIC client over quinn (non-wasm32 only).
+quic-client = [
+    "dep:bytes",
+    "dep:quinn",
+    "dep:ring",
+    "dep:rustls",
+    "dep:tokio",
+    "dep:webpki-roots",
+]
+# Native QUIC and WebTransport server over quinn (non-wasm32 only).
+quic-server = [
+    "dep:bytes",
+    "dep:quinn",
+    "dep:rcgen",
+    "dep:ring",
+    "dep:rustls",
+    "dep:time",
+    "dep:tokio",
+    "dep:tracing",
+]
 # WebTransport of the browser (wasm32 only).
 web = ["dep:js-sys", "dep:wasm-bindgen"]
 
@@ -23,6 +43,15 @@ web = ["dep:js-sys", "dep:wasm-bindgen"]
 ruzstd = { workspace = true, optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+bytes = { workspace = true, optional = true }
+quinn = { workspace = true, optional = true }
+rcgen = { workspace = true, optional = true }
+ring = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
+time = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"], optional = true }
+tracing = { workspace = true, optional = true }
+webpki-roots = { workspace = true, optional = true }
 zstd = { workspace = true, optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
@@ -31,6 +60,17 @@ wasm-bindgen = { version = "0.2.129", default-features = false, features = ["std
 
 [dev-dependencies]
 dotaoss_dev_features.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "test-util", "time"] }
+
+[[test]]
+name = "quic_transport"
+required-features = ["quic-client", "quic-server"]
+
+[[example]]
+name = "quic_browser_lab"
+required-features = ["quic-client", "quic-server"]
 
 [lints]
 workspace = true

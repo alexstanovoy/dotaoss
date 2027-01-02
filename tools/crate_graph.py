@@ -62,7 +62,7 @@ DEV = {
     "testkit": {"world"},
     "world": {"bot_sdk", "client_sdk"},
 }
-CLIENT_DRIVERS = {"socket2", "mio", "getrandom", "rustls", "tungstenite", "webpki-roots", "js-sys", "wasm-bindgen", "web-sys"}
+CLIENT_DRIVERS = {"socket2", "mio", "getrandom", "rustls", "tungstenite", "quinn", "webpki-roots", "js-sys", "wasm-bindgen", "web-sys"}
 FORBIDDEN = {
     "data": {"bridge", "core", "sim", *KITS, "world", "wire", "server", "client_sdk", "bot", "bot_sdk", "gym", "lua", "replay", "testkit", "dem_convert"},
     "bridge": {"core", "sim", *KITS, "world", "wire", "server", "client_sdk", "bot", "bot_sdk", "gym", "lua", "replay", "testkit", "dem_convert"},
@@ -222,7 +222,13 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
         if "viewer" not in features:
             banned.update({"serde_json", "sha2", "clap", "tracing-subscriber"})
     if root == "delta_stream":
-        banned.update({"serde", "tokio", "socket2", "mio", "getrandom"})
+        banned.add("serde")
+        if not features.intersection({"quic-client", "quic-server"}):
+            banned.update({"tokio", "socket2", "mio", "getrandom", "quinn", "rustls", "ring"})
+        if "quic-client" not in features:
+            banned.add("webpki-roots")
+        if "quic-server" not in features:
+            banned.update({"rcgen", "time"})
         if "log" not in features:
             banned.add("ruzstd")
         if "log-write" not in features:
@@ -238,7 +244,7 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
 def configurations(package: dict, target: str | None):
     # Default production invocation, then the full supported power set without defaults.
     yield []
-    excluded = {"default", "web"} if not target else {"default", "server", "host", "tokio", "websocket", "writer", "log-write", "native", "play", "cli", "e2e"}
+    excluded = {"default", "web"} if not target else {"default", "server", "host", "tokio", "websocket", "writer", "log-write", "quic-client", "quic-server", "native", "play", "cli", "e2e"}
     names = sorted(package["features"].keys() - excluded)
     if len(names) > 8:
         raise ValueError(f"{package['name']}: define a bounded feature matrix")
