@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use dotaoss_client_sdk::{
-    MAX_RECENT_EVENTS, MatchStatic, ObservedEvent, SessionError, SharedTeamView,
+    ClientSession, MAX_RECENT_EVENTS, MatchStatic, ObservedEvent, SessionError, SharedTeamView,
     validate_position_deltas,
 };
 use dotaoss_core::map_of;
@@ -136,6 +136,81 @@ impl TeamMemory {
         self.record = Some(record);
     }
 
+    /// Seeds tracking from an already-populated [`ClientSession`], preserving retained `previous`
+    /// and `current` snapshots and events in causal order.
+    pub(crate) fn from_client_session(session: &ClientSession) -> Self {
+        let viewer = session
+            .slot()
+            .map(|_| session.team())
+            .or_else(|| session.current().and_then(|view| view.viewer));
+        let mut memory = Self::new(
+            Arc::clone(session.statics()),
+            viewer,
+            session.options().forget_after_ticks,
+        );
+        let mut folded_events = false;
+        if let Some(prev) = session.previous_arc().cloned() {
+            memory.seed_record(prev, false, &mut folded_events);
+        }
+        if let Some(current) = session.current_arc().cloned() {
+            let viewer_changed = session
+                .previous()
+                .is_some_and(|prev| prev.viewer != current.view.viewer);
+            memory.seed_record(current, viewer_changed, &mut folded_events);
+        }
+        if folded_events {
+            memory.tracks.refresh_activities(
+                map_of(memory.statics.metadata().map),
+                memory.statics.metadata().tick_rate,
+            );
+        }
+        memory.recent_events.clear();
+        memory
+            .recent_events
+            .extend(session.recent_events().iter().cloned());
+        memory.sync_from_session(session);
+        memory
+    }
+
+    fn seed_record(
+        &mut self,
+        record: Arc<SideRecord>,
+        viewer_changed: bool,
+        folded_events: &mut bool,
+    ) {
+        if viewer_changed {
+            self.reset_for_viewer(record.view.viewer);
+        }
+        let map = map_of(self.statics.metadata().map);
+        let rate = self.statics.metadata().tick_rate;
+        for skipped in &record.view.skipped_ticks {
+            self.tracks
+                .fold_events(skipped.tick.index(), &skipped.events);
+            self.tracks.refresh_activities(map, rate);
+        }
+        self.fold_view(&record.view);
+        if !record.events.is_empty() {
+            self.tracks.fold_events(record.tick.index(), &record.events);
+            *folded_events = true;
+        }
+        self.record = Some(record);
+    }
+
+    /// Syncs per-side auxiliary caches (`workshop_castability` and `recent_team_lines`) from one
+    /// seat's [`ClientSession`].
+    pub(crate) fn sync_from_session(&mut self, session: &ClientSession) {
+        let castability = session.workshop_castability();
+        if self.workshop_castability != castability {
+            self.workshop_castability.clear();
+            self.workshop_castability.extend_from_slice(castability);
+        }
+        if !self.recent_team_lines.iter().eq(session.recent_team_lines()) {
+            self.recent_team_lines.clear();
+            self.recent_team_lines
+                .extend(session.recent_team_lines().cloned());
+        }
+    }
+
     /// Updates the current tick's Workshop castability payload.
     pub fn sync_workshop_castability(&mut self, rows: &[(EntityId, WorkshopCastability)]) {
         self.workshop_castability.clear();
@@ -163,9 +238,9 @@ impl TeamMemory {
     fn fold_view(&mut self, view: &WorldView) {
         let map = map_of(self.statics.metadata().map);
         let rate = self.statics.metadata().tick_rate;
-        let viewer = self.viewer.or(view.viewer);
+        let viewer = view.viewer.or(self.viewer);
         self.tracks
-            .fold_team_snapshot(view, viewer, self.forget_after_ticks);
+            .fold_snapshot(view, viewer, self.forget_after_ticks);
         self.tracks.refresh_activities(map, rate);
         self.bodies.fold(view);
         self.missiles

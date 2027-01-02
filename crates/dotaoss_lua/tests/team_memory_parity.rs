@@ -8,7 +8,7 @@ mod support;
 use std::sync::Arc;
 
 use dotaoss_bot_sdk::{
-    BotSession, TeamMemory,
+    BotSession,
     orders::{Delivery, delivery},
 };
 use dotaoss_client_sdk::{MatchStatic, SessionOptions, SharedTeamView};
@@ -126,92 +126,97 @@ fn build_team(team: Team, seats: &[BotSeat], random: u64) -> LuaTeam {
     lua
 }
 
-fn assert_seat_matches_team_memory(
+fn assert_shared_matches_independent(
     tick: u32,
     seat: usize,
-    session: &BotSession,
-    memory: &TeamMemory,
+    shared: &BotSession,
+    independent: &BotSession,
 ) {
+    let memory = shared.team_memory().expect("shared team memory");
+    assert_eq!(
+        shared, independent,
+        "full BotSession mismatch at tick {tick}, seat {seat}"
+    );
     assert_eq!(
         memory.view(),
-        session.current(),
+        independent.current(),
         "view mismatch at tick {tick}, seat {seat}"
     );
     assert_eq!(
         memory.entities(),
-        session.entities(),
+        independent.entities(),
         "entity tracks mismatch at tick {tick}, seat {seat}"
     );
     assert_eq!(
         memory.missiles(),
-        session.missiles(),
+        independent.missiles(),
         "missile tracks mismatch at tick {tick}, seat {seat}"
     );
     assert_eq!(
         memory.loot(),
-        session.loot(),
+        independent.loot(),
         "loot tracks mismatch at tick {tick}, seat {seat}"
     );
     assert_eq!(
         memory.recent_events(),
-        session.recent_events(),
+        independent.recent_events(),
         "recent events mismatch at tick {tick}, seat {seat}"
     );
     assert_eq!(
         memory.workshop_castability(),
-        session.workshop_castability(),
+        independent.workshop_castability(),
         "workshop castability mismatch at tick {tick}, seat {seat}"
     );
     let mem_lines: Vec<_> = memory.recent_team_lines().collect();
-    let seat_lines: Vec<_> = session.recent_team_lines().collect();
+    let seat_lines: Vec<_> = independent.recent_team_lines().collect();
     assert_eq!(
         mem_lines, seat_lines,
         "recent team lines mismatch at tick {tick}, seat {seat}"
     );
     for slot_idx in 0..10u8 {
         let slot = SlotId::new(slot_idx).unwrap();
-        let mem_body = memory.body_of(slot);
-        let seat_body = session.body_of(slot);
+        let mem_body = shared.body_of(slot);
+        let seat_body = independent.body_of(slot);
         assert_eq!(
             mem_body, seat_body,
             "body_of({slot_idx}) mismatch at tick {tick}, seat {seat}"
         );
-        let mem_courier = memory.courier_of(slot);
-        let seat_courier = session.courier_of(slot);
+        let mem_courier = shared.courier_of(slot);
+        let seat_courier = independent.courier_of(slot);
         assert_eq!(
             mem_courier, seat_courier,
             "courier_of({slot_idx}) mismatch at tick {tick}, seat {seat}"
         );
         if let Some(id) = seat_body {
             assert_eq!(
-                memory.known(id),
-                session.known(id),
+                shared.known(id),
+                independent.known(id),
                 "known(hero {id:?}) mismatch at tick {tick}, seat {seat}"
             );
             assert_eq!(
-                memory.talents_of(id),
-                session.talents_of(id),
+                shared.talents_of(id),
+                independent.talents_of(id),
                 "talents_of({id:?}) mismatch at tick {tick}, seat {seat}"
             );
         }
         if let Some(id) = seat_courier {
             assert_eq!(
-                memory.known(id),
-                session.known(id),
+                shared.known(id),
+                independent.known(id),
                 "known(courier {id:?}) mismatch at tick {tick}, seat {seat}"
             );
         }
     }
-    for track in session.entities() {
+    for track in independent.entities() {
         assert_eq!(
-            memory.known(track.id),
-            session.known(track.id),
+            shared.known(track.id),
+            independent.known(track.id),
             "known(entity {:?}) mismatch at tick {tick}, seat {seat}",
             track.id
         );
         assert_eq!(
-            memory.talents_of(track.id),
-            session.talents_of(track.id),
+            shared.talents_of(track.id),
+            independent.talents_of(track.id),
             "talents_of(entity {:?}) mismatch at tick {tick}, seat {seat}",
             track.id
         );
@@ -256,8 +261,8 @@ fn shared_team_memory_matches_per_seat_sessions_on_every_tick_of_a_5v5_script_ma
         panic!("expected MatchStart");
     };
     let statics = MatchStatic::new(info).unwrap();
-    let mut sessions: Vec<BotSession> = opening
-        .into_iter()
+    let mut independent: Vec<BotSession> = opening
+        .iter()
         .enumerate()
         .map(|(i, msgs)| {
             let mut s = BotSession::seat(
@@ -267,35 +272,54 @@ fn shared_team_memory_matches_per_seat_sessions_on_every_tick_of_a_5v5_script_ma
                 SessionOptions::default(),
             )
             .unwrap();
-            for m in msgs.into_iter().skip(1) {
-                s.ingest(m, &mut ()).unwrap();
+            for m in msgs.iter().skip(1) {
+                s.ingest(m.clone(), &mut ()).unwrap();
             }
             s
         })
         .collect();
 
-    // Build two shared TeamMemories seeded with the exact opening tick (once per side).
-    let mut team_memories = [
-        TeamMemory::new(
-            Arc::clone(&statics),
-            Some(Team::Radiant),
-            SessionOptions::default().forget_after_ticks,
-        ),
-        TeamMemory::new(
-            Arc::clone(&statics),
-            Some(Team::Dire),
-            SessionOptions::default().forget_after_ticks,
-        ),
-    ];
-    for (side, seat_idx) in [0usize, 5].into_iter().enumerate() {
-        let rec = Arc::clone(sessions[seat_idx].current_arc().unwrap());
-        let shared = SharedTeamView::new(&statics, rec).unwrap();
-        team_memories[side].fold_shared_team_view(&shared).unwrap();
-        team_memories[side].sync_workshop_castability(sessions[seat_idx].workshop_castability());
-        team_memories[side].sync_recent_team_lines(sessions[seat_idx].recent_team_lines());
+    // Shared per-side sessions folded once per side via BotSession::fold_shared_team_view.
+    let mut shared_sessions: Vec<BotSession> = (0..10)
+        .map(|i| {
+            BotSession::seat(
+                Arc::clone(&statics),
+                SlotId::new(i as u8).unwrap(),
+                Some(HEROES[i].1),
+                SessionOptions::default(),
+            )
+            .unwrap()
+        })
+        .collect();
+    for (side, seat_range) in [[0, 1, 2, 3, 4], [5, 6, 7, 8, 9]].into_iter().enumerate() {
+        let first = seat_range[0];
+        for msg in opening[first].iter().skip(1) {
+            if let ServerMsg::Tick(rec) = msg {
+                let shared =
+                    SharedTeamView::new(&statics, Arc::new((**rec).clone())).unwrap();
+                BotSession::fold_shared_team_view(&mut shared_sessions, &seat_range, &shared)
+                    .unwrap();
+            } else {
+                for &seat in &seat_range {
+                    shared_sessions[seat].ingest(msg.clone(), &mut ()).unwrap();
+                }
+            }
+        }
+        let first_mem = shared_sessions[first].team_memory().unwrap();
+        for &seat in &seat_range {
+            assert!(
+                Arc::ptr_eq(first_mem, shared_sessions[seat].team_memory().unwrap()),
+                "side {side} seat {seat} shares Arc<TeamMemory>"
+            );
+        }
     }
-    for (seat, session) in sessions.iter().enumerate() {
-        assert_seat_matches_team_memory(local.tick(), seat, session, &team_memories[seat / 5]);
+    for seat in 0..10 {
+        assert_shared_matches_independent(
+            local.tick(),
+            seat,
+            &shared_sessions[seat],
+            &independent[seat],
+        );
     }
 
     let rad_seats: Vec<BotSeat> = picks[..5]
@@ -339,8 +363,8 @@ fn shared_team_memory_matches_per_seat_sessions_on_every_tick_of_a_5v5_script_ma
         if local.victor().is_some() {
             break;
         }
-        let rad_refs: Vec<&BotSession> = sessions[..5].iter().collect();
-        let dire_refs: Vec<&BotSession> = sessions[5..].iter().collect();
+        let rad_refs: Vec<&BotSession> = shared_sessions[..5].iter().collect();
+        let dire_refs: Vec<&BotSession> = shared_sessions[5..].iter().collect();
         let turns = [
             teams[0].think_team(&rad_refs).unwrap(),
             teams[1].think_team(&dire_refs).unwrap(),
@@ -351,13 +375,21 @@ fn shared_team_memory_matches_per_seat_sessions_on_every_tick_of_a_5v5_script_ma
                 let seat = side * 5 + offset;
                 sent[seat].clear();
                 for issued in bot.orders {
-                    if delivery(&sessions[seat], issued.clone()) == Delivery::Send {
-                        let out = support::try_issue(&mut sessions[seat], issued).unwrap();
+                    let d_shared = delivery(&shared_sessions[seat], issued.clone());
+                    let d_indep = delivery(&independent[seat], issued.clone());
+                    assert_eq!(d_shared, d_indep, "delivery mismatch on seat {seat}");
+                    if d_shared == Delivery::Send {
+                        let out = support::try_issue(&mut shared_sessions[seat], issued.clone())
+                            .unwrap();
+                        let out_indep =
+                            support::try_issue(&mut independent[seat], issued).unwrap();
+                        assert_eq!(out, out_indep, "issued order mismatch on seat {seat}");
                         sent[seat].push(out);
                         saw_orders += 1;
                     }
                 }
-                let _ = sessions[seat].end_turn();
+                let _ = shared_sessions[seat].end_turn();
+                let _ = independent[seat].end_turn();
             }
         }
 
@@ -381,8 +413,8 @@ fn shared_team_memory_matches_per_seat_sessions_on_every_tick_of_a_5v5_script_ma
         let step = local.step_shared(&order_refs, &lines).unwrap();
         let tick = local.tick();
 
-        // 1. Fold old per-seat sessions independently (10x).
-        for (session, msgs) in sessions.iter_mut().zip(&step.streams) {
+        // 1. Fold independent per-seat sessions one by one (10x).
+        for (session, msgs) in independent.iter_mut().zip(&step.streams) {
             for msg in msgs {
                 match msg {
                     LocalMessage::Tick(rec) => {
@@ -395,36 +427,61 @@ fn shared_team_memory_matches_per_seat_sessions_on_every_tick_of_a_5v5_script_ma
             }
         }
 
-        // 2. Fold new shared TeamMemory ONCE per side (2x).
-        for (side, seat_idx) in [0usize, 5].into_iter().enumerate() {
-            for msg in &step.streams[seat_idx] {
+        // 2. Fold shared per-side sessions ONCE per side (2x).
+        for (seat, msgs) in step.streams.iter().enumerate() {
+            for msg in msgs {
+                if let LocalMessage::Wire(w) = msg
+                    && !matches!(w.as_ref(), ServerMsg::MatchOver { .. })
+                {
+                    shared_sessions[seat].ingest((**w).clone(), &mut ()).unwrap();
+                }
+            }
+        }
+        for seat_range in [[0, 1, 2, 3, 4], [5, 6, 7, 8, 9]] {
+            let first = seat_range[0];
+            for msg in &step.streams[first] {
                 if let LocalMessage::Tick(rec) = msg {
                     let shared = SharedTeamView::new(&statics, Arc::clone(rec)).unwrap();
-                    team_memories[side].fold_shared_team_view(&shared).unwrap();
-                    team_memories[side]
-                        .sync_workshop_castability(sessions[seat_idx].workshop_castability());
-                    team_memories[side]
-                        .sync_recent_team_lines(sessions[seat_idx].recent_team_lines());
+                    BotSession::fold_shared_team_view(&mut shared_sessions, &seat_range, &shared)
+                        .unwrap();
+                }
+            }
+        }
+        for (seat, msgs) in step.streams.iter().enumerate() {
+            for msg in msgs {
+                if let LocalMessage::Wire(w) = msg
+                    && matches!(w.as_ref(), ServerMsg::MatchOver { .. })
+                {
+                    shared_sessions[seat].ingest((**w).clone(), &mut ()).unwrap();
                 }
             }
         }
 
         local.recycle_streams(step.streams);
 
-        // 3. Assert EXACT equality across EVERY seat on EVERY tick.
-        for (seat, session) in sessions.iter().enumerate() {
-            let mem = &team_memories[seat / 5];
-            assert_seat_matches_team_memory(tick, seat, session, mem);
-            comparisons += 1;
-        }
-
-        for mem in &team_memories {
-            saw_missiles |= !mem.missiles().is_empty();
-            saw_loot |= !mem.loot().is_empty();
-            saw_fogged |= mem.entities().iter().any(|t| !t.visible);
-            saw_death |= mem.entities().iter().any(|t| t.last_death.is_some());
-            saw_pings |= mem.recent_team_lines().next().is_some();
-            saw_enemy_by_owner |= mem.enemy_heroes().next().is_some();
+        // 3. Assert pointer sharing AND exact equality across EVERY seat on EVERY tick.
+        for side in 0..2 {
+            let first_mem = shared_sessions[side * 5].team_memory().unwrap();
+            for offset in 0..5 {
+                let seat = side * 5 + offset;
+                assert!(
+                    Arc::ptr_eq(first_mem, shared_sessions[seat].team_memory().unwrap()),
+                    "tick {tick} seat {seat} shares Arc<TeamMemory>"
+                );
+                assert_shared_matches_independent(
+                    tick,
+                    seat,
+                    &shared_sessions[seat],
+                    &independent[seat],
+                );
+                comparisons += 1;
+            }
+            saw_missiles |= !first_mem.missiles().is_empty();
+            saw_loot |= !first_mem.loot().is_empty();
+            saw_fogged |= first_mem.entities().iter().any(|t| !t.visible);
+            saw_death |= first_mem.entities().iter().any(|t| t.last_death.is_some());
+            saw_pings |= first_mem.recent_team_lines().next().is_some();
+            saw_enemy_by_owner |= first_mem.enemy_heroes().next().is_some();
         }
     }
 

@@ -520,7 +520,7 @@ mod cycle_bounds {
             ..WorldView::default()
         };
         let mut tracks = Tracks::default();
-        tracks.fold_snapshot(&view, None, None, 300);
+        tracks.fold_snapshot(&view, None, 300);
         tracks.refresh_activities(map, 30);
         let attacking = tracks
             .get(unit.id)
@@ -585,7 +585,7 @@ mod cycle_bounds {
             ..WorldView::default()
         };
         let mut tracks = Tracks::default();
-        tracks.fold_snapshot(&view, None, None, 300);
+        tracks.fold_snapshot(&view, None, 300);
 
         let mut standing_track = tracks.get(standing_unit.id).expect("tracked").clone();
         let mut mounted_track = standing_track.clone();

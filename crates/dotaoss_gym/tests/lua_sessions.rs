@@ -172,8 +172,13 @@ fn local_lua_hosts_match_wire_teams_and_release_old_views() {
                     .unwrap();
                 assert_eq!(session, &wire[index]);
                 assert!(Arc::ptr_eq(view, session.current_arc().unwrap()));
+                assert!(Arc::ptr_eq(
+                    first.team_memory().unwrap(),
+                    session.team_memory().unwrap()
+                ));
             }
-            assert_eq!(weak.strong_count(), 5);
+            // 5 per-seat ClientSession::current references + 1 shared TeamMemory::record reference.
+            assert_eq!(weak.strong_count(), 6);
             history.push((step, weak));
         }
         assert_eq!(
@@ -185,10 +190,15 @@ fn local_lua_hosts_match_wire_teams_and_release_old_views() {
             game.session(SlotId::of::<5>()).unwrap().item_use_refusals(),
             [const { None }; 2]
         );
-        assert!(
-            history
-                .iter()
-                .all(|(at, view)| view.strong_count() == if *at + 1 < step { 0 } else { 5 })
-        );
+        assert!(history.iter().all(|(at, view)| {
+            let expected = if *at == step {
+                6
+            } else if *at + 1 == step {
+                5
+            } else {
+                0
+            };
+            view.strong_count() == expected
+        }));
     }
 }

@@ -16,17 +16,15 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use dotaoss_core::admission::Verdict;
-use dotaoss_core::map_of;
 use dotaoss_proto::{
     EntityId, FullRecord, HeroId, MatchInfo, Order, OutgoingOrder, PlayerId, QueueMode,
-    RejectReason, ServerMsg, SideRecord, SlotId, Talents, Team, Tick, UnitKind, UnitView,
-    WorldView,
+    RejectReason, ServerMsg, SideRecord, SlotId, Talents, Team, Tick, UnitView, WorldView,
 };
 
 use dotaoss_client_sdk::{
-    ClientSession, IngestError, Ingested, IssueError, IssuedOrder, MatchStatic, Observer, Owner,
+    ClientSession, IngestError, Ingested, IssueError, IssuedOrder, MatchStatic, Observer,
     ReadySeat, Seated, SessionDriver, SessionError, SessionOptions, SharedTeamView, SubmitError,
-    upsert_bounded_body, validate_position_deltas,
+    upsert_bounded_body,
 };
 
 pub use activity::{Activity, ActivityClock, ActivityPhase, ActivityProfile, CurrentActivity};
@@ -41,9 +39,6 @@ pub use tracks::{
 };
 
 use item_uses::ItemUses;
-use memory::BodyMemory;
-use missiles::Missiles;
-use tracks::Tracks;
 
 /// Tracks when each controlled body last sent a standing move or attack order,
 /// so repeated orders that are no longer being carried out can be re-sent at bounded intervals.
@@ -102,16 +97,18 @@ impl StandingClock {
     }
 }
 
-/// A [`ClientSession`] extended with bounded bot-tracking state.
+/// A [`ClientSession`] paired with shared per-side [`TeamMemory`] and per-seat order tracking.
+///
+/// Teammates folded through [`Self::fold_shared_team_view`] share one [`Arc<TeamMemory>`] folded
+/// once per tick per side, while each seat keeps only its own stream state (orders in flight,
+/// refusals, standing resend clock, acknowledgements).
 ///
 /// Dereferences to [`ClientSession`] so core protocol, view, shop, and
 /// admission reads work directly on `&BotSession`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BotSession {
     session: ClientSession,
-    tracks: Tracks,
-    memory: BodyMemory,
-    missiles: Missiles,
+    memory: Option<Arc<TeamMemory>>,
     item_uses: ItemUses,
     standing_sent: StandingClock,
 }
@@ -217,39 +214,15 @@ impl BotSession {
     /// Wraps an existing [`ClientSession`], seeding tracking caches from its retained `previous`
     /// and `current` snapshots together with each retained snapshot's own events in causal order.
     pub fn new(session: ClientSession) -> Self {
+        let memory = Arc::new(TeamMemory::from_client_session(&session));
         let mut bot = Self {
             session,
-            tracks: Tracks::default(),
-            memory: BodyMemory::default(),
-            missiles: Missiles::default(),
+            memory: Some(memory),
             item_uses: ItemUses::default(),
             standing_sent: StandingClock::default(),
         };
-        let mut folded_events = false;
-        if let Some(prev) = bot.session.previous_arc().cloned() {
-            bot.fold_tracking(&prev.view, false);
-            if !prev.events.is_empty() {
-                bot.tracks.fold_events(prev.tick.index(), &prev.events);
-                folded_events = true;
-            }
-        }
         if let Some(current) = bot.session.current_arc().cloned() {
-            let viewer_changed = bot
-                .session
-                .previous()
-                .is_some_and(|prev| prev.viewer != current.view.viewer);
-            bot.fold_tracking(&current.view, viewer_changed);
-            if !current.events.is_empty() {
-                bot.tracks
-                    .fold_events(current.tick.index(), &current.events);
-                folded_events = true;
-            }
-        }
-        if folded_events {
-            bot.tracks.refresh_activities(
-                map_of(bot.session.statics().metadata().map),
-                bot.session.statics().metadata().tick_rate,
-            );
+            bot.sync_per_seat_post_tick(&current.view);
         }
         bot
     }
@@ -284,6 +257,12 @@ impl BotSession {
     #[inline]
     pub const fn session(&self) -> &ClientSession {
         &self.session
+    }
+
+    /// Shared per-side observation memory held behind an [`Arc`].
+    #[inline]
+    pub fn team_memory(&self) -> Option<&Arc<TeamMemory>> {
+        self.memory.as_ref()
     }
 
     /// Rebinds this session after a reconnect, clearing item-use correlation when the connection changed.
@@ -333,8 +312,29 @@ impl BotSession {
             ServerMsg::Spectate(record) => self.ingest_spectate(*record, obs),
             other => {
                 let ingested = self.session.ingest(other, obs)?;
-                if let Ingested::Rejected { seq, reason } = ingested {
-                    self.item_uses.reject(seq, reason);
+                match &ingested {
+                    Ingested::Rejected { seq, reason } => {
+                        self.item_uses.reject(*seq, *reason);
+                    }
+                    Ingested::Resumed { .. } => {
+                        self.memory = Some(Arc::new(TeamMemory::from_client_session(&self.session)));
+                        if let Some(current) = self.session.current_arc().cloned() {
+                            self.sync_per_seat_post_tick(&current.view);
+                        }
+                    }
+                    Ingested::Passed(msg)
+                        if matches!(
+                            msg.as_ref(),
+                            ServerMsg::Heard(_) | ServerMsg::WorkshopCastability(_)
+                        ) =>
+                    {
+                        if let Some(mem) = self.memory.as_mut()
+                            && Arc::strong_count(mem) == 1
+                        {
+                            Arc::make_mut(mem).sync_from_session(&self.session);
+                        }
+                    }
+                    _ => {}
                 }
                 Ok(ingested)
             }
@@ -356,17 +356,16 @@ impl BotSession {
         record: Arc<SideRecord>,
         obs: &mut O,
     ) -> Result<Ingested, IngestError<O::Error>> {
-        let tracks = &self.tracks;
+        let memory = self.memory.as_deref();
         let mut changed = false;
         let ingested =
             self.session
                 .ingest_shared_tick_checked(record, obs, |validated, viewer_changed| {
                     changed = viewer_changed;
-                    if !viewer_changed {
-                        validate_position_deltas(
-                            tracks.all().iter().map(|t| (t.id, t.unit.pos)),
-                            validated,
-                        )?;
+                    if !viewer_changed
+                        && let Some(memory) = memory
+                    {
+                        memory.validate_position_deltas(validated)?;
                     }
                     Ok(())
                 })?;
@@ -380,17 +379,16 @@ impl BotSession {
         record: FullRecord,
         obs: &mut O,
     ) -> Result<Ingested, IngestError<O::Error>> {
-        let tracks = &self.tracks;
+        let memory = self.memory.as_deref();
         let mut changed = false;
         let ingested =
             self.session
                 .ingest_spectate_checked(record, obs, |validated, viewer_changed| {
                     changed = viewer_changed;
-                    if !viewer_changed {
-                        validate_position_deltas(
-                            tracks.all().iter().map(|t| (t.id, t.unit.pos)),
-                            validated,
-                        )?;
+                    if !viewer_changed
+                        && let Some(memory) = memory
+                    {
+                        memory.validate_position_deltas(validated)?;
                     }
                     Ok(())
                 })?;
@@ -398,22 +396,21 @@ impl BotSession {
         Ok(ingested)
     }
 
-    /// Folds an immutable in-process team projection.
+    /// Folds an immutable in-process team projection for this single seat.
     pub fn ingest_shared_team_view(
         &mut self,
         shared: &SharedTeamView,
     ) -> Result<Ingested, SessionError> {
-        let tracks = &self.tracks;
+        let memory = self.memory.as_deref();
         let mut changed = false;
         let ingested =
             self.session
                 .ingest_shared_team_view_checked(shared, |validated, viewer_changed| {
                     changed = viewer_changed;
-                    if !viewer_changed {
-                        validate_position_deltas(
-                            tracks.all().iter().map(|t| (t.id, t.unit.pos)),
-                            validated,
-                        )?;
+                    if !viewer_changed
+                        && let Some(memory) = memory
+                    {
+                        memory.validate_position_deltas(validated)?;
                     }
                     Ok(())
                 })?;
@@ -421,24 +418,129 @@ impl BotSession {
         Ok(ingested)
     }
 
+    /// Folds one validated [`SharedTeamView`] once for all `seats` (indices into `sessions`),
+    /// sharing a single [`Arc<TeamMemory>`] across the whole side.
+    ///
+    /// Each seat still validates and updates its own per-seat protocol stream state (orders in
+    /// flight, ledger, refusals, standing clock, acknowledgements), while entity tracks,
+    /// remembered bodies, missile/loot tracks, and activity clocks fold once in place.
+    pub fn fold_shared_team_view(
+        sessions: &mut [Self],
+        seats: &[usize],
+        shared: &SharedTeamView,
+    ) -> Result<(), (usize, SessionError)> {
+        let Some(&first_idx) = seats.first() else {
+            return Ok(());
+        };
+        let first_viewer_changed = sessions[first_idx]
+            .session
+            .current()
+            .is_some_and(|prev| prev.viewer != shared.record().view.viewer);
+        if !first_viewer_changed
+            && let Some(memory) = sessions[first_idx].memory.as_deref()
+        {
+            memory
+                .validate_position_deltas(&shared.record().view)
+                .map_err(|err| (first_idx, err))?;
+        }
+
+        let mut first_ingested = None;
+        let mut viewer_changed = false;
+        for &seat in seats {
+            let mut seat_viewer_changed = false;
+            let ingested = sessions[seat]
+                .session
+                .ingest_shared_team_view_checked(shared, |_, changed| {
+                    seat_viewer_changed = changed;
+                    Ok(())
+                })
+                .map_err(|err| (seat, err))?;
+            if seat == first_idx {
+                first_ingested = Some(ingested);
+                viewer_changed = seat_viewer_changed;
+            }
+        }
+
+        // Detach sibling Arc references so Arc::make_mut mutates in place without cloning
+        // whenever no external reader (such as an overdue worker) still holds the previous tick.
+        let mut shared_mem = sessions[first_idx].memory.take();
+        for &seat in &seats[1..] {
+            sessions[seat].memory = None;
+        }
+        let mem = shared_mem.get_or_insert_with(|| {
+            Arc::new(TeamMemory::new(
+                Arc::clone(sessions[first_idx].session.statics()),
+                Some(shared.team()),
+                sessions[first_idx].session.options().forget_after_ticks,
+            ))
+        });
+        if let Some(current) = sessions[first_idx].session.current_arc().cloned() {
+            match first_ingested {
+                Some(Ingested::Tick { .. }) => {
+                    let team_mem = Arc::make_mut(mem);
+                    team_mem.fold_record(current, viewer_changed, false);
+                    team_mem.sync_from_session(&sessions[first_idx].session);
+                }
+                Some(Ingested::Paused { .. }) => {
+                    let team_mem = Arc::make_mut(mem);
+                    team_mem.fold_record(current, viewer_changed, true);
+                    team_mem.sync_from_session(&sessions[first_idx].session);
+                }
+                _ => {}
+            }
+        }
+        for &seat in &seats[1..] {
+            sessions[seat].memory = Some(Arc::clone(mem));
+        }
+        sessions[first_idx].memory = shared_mem;
+
+        if matches!(first_ingested, Some(Ingested::Tick { .. }))
+            || (matches!(first_ingested, Some(Ingested::Paused { .. })) && viewer_changed)
+        {
+            let view = &shared.record().view;
+            for &seat in seats {
+                sessions[seat].sync_per_seat_post_tick(view);
+            }
+        }
+        Ok(())
+    }
+
+    /// Syncs per-side auxiliary caches (`workshop_castability`, `recent_team_lines`) across
+    /// teammates that share one [`Arc<TeamMemory>`] after post-tick non-tick messages.
+    pub fn sync_shared_team_memory(sessions: &mut [Self], seats: &[usize]) {
+        let Some(&first_idx) = seats.first() else {
+            return;
+        };
+        let mut shared_mem = sessions[first_idx].memory.take();
+        for &seat in &seats[1..] {
+            sessions[seat].memory = None;
+        }
+        if let Some(mem) = shared_mem.as_mut() {
+            Arc::make_mut(mem).sync_from_session(&sessions[first_idx].session);
+            for &seat in &seats[1..] {
+                sessions[seat].memory = Some(Arc::clone(mem));
+            }
+        }
+        sessions[first_idx].memory = shared_mem;
+    }
+
     fn fold_ingested_tick(&mut self, ingested: &Ingested, viewer_changed: bool) {
         if let Some(current) = self.session.current_arc().cloned() {
+            let mem = ensure_memory(&mut self.memory, &self.session);
             match ingested {
                 Ingested::Tick { .. } => {
-                    self.fold_tracking(&current.view, viewer_changed);
-                    self.tracks
-                        .fold_events(current.tick.index(), &current.events);
-                    self.tracks.refresh_activities(
-                        map_of(self.session.statics().metadata().map),
-                        self.session.statics().metadata().tick_rate,
-                    );
+                    let view = Arc::clone(&current);
+                    mem.fold_record(current, viewer_changed, false);
+                    mem.sync_from_session(&self.session);
+                    self.sync_per_seat_post_tick(&view.view);
                 }
-                Ingested::Paused { .. } if viewer_changed => {
-                    self.fold_tracking(&current.view, true);
-                    self.tracks.refresh_activities(
-                        map_of(self.session.statics().metadata().map),
-                        self.session.statics().metadata().tick_rate,
-                    );
+                Ingested::Paused { .. } => {
+                    let view = Arc::clone(&current);
+                    mem.fold_record(current, viewer_changed, true);
+                    if viewer_changed {
+                        mem.sync_from_session(&self.session);
+                        self.sync_per_seat_post_tick(&view.view);
+                    }
                 }
                 _ => {}
             }
@@ -456,13 +558,6 @@ impl BotSession {
         self.standing_sent.sent_at(unit)
     }
 
-    fn owner(&self) -> Option<Owner> {
-        self.session.slot().map(|slot| Owner {
-            slot,
-            team: self.session.team(),
-        })
-    }
-
     fn item_bodies(&self) -> [Option<EntityId>; 2] {
         [
             self.session.own_player().and_then(|player| player.unit),
@@ -470,27 +565,7 @@ impl BotSession {
         ]
     }
 
-    fn fold_tracking(&mut self, view: &WorldView, viewer_changed: bool) {
-        if viewer_changed {
-            self.tracks = Tracks::default();
-            self.memory = BodyMemory::default();
-            self.missiles = Missiles::default();
-        }
-        let map = map_of(self.session.statics().metadata().map);
-        let rate = self.session.statics().metadata().tick_rate;
-        for skipped in &view.skipped_ticks {
-            self.tracks
-                .fold_events(skipped.tick.index(), &skipped.events);
-            self.tracks.refresh_activities(map, rate);
-        }
-        let owner = self.owner();
-        let viewer = owner.map_or(view.viewer, |o| Some(o.team));
-        let forget_after = self.session.options().forget_after_ticks;
-        self.tracks.fold_snapshot(view, owner, viewer, forget_after);
-        self.tracks.refresh_activities(map, rate);
-        self.memory.fold(view);
-        self.missiles
-            .fold(view.tick.index(), &view.projectiles, &view.loot);
+    fn sync_per_seat_post_tick(&mut self, view: &WorldView) {
         self.item_uses.bind(self.item_bodies());
         self.item_uses
             .prune_settled(self.session.pending_orders().confirmed_through());
@@ -515,75 +590,74 @@ impl BotSession {
     /// The learned talents last told of a tracked hero; empty for an untracked entity.
     #[inline]
     pub fn talents_of(&self, id: EntityId) -> Talents {
-        self.tracks
-            .get(id)
-            .map_or(Talents::default(), |track| track.talents)
+        self.memory
+            .as_deref()
+            .map_or_default(|memory| memory.talents_of(id))
     }
 
     /// One remembered entity by its full opaque handle.
     #[inline]
     pub fn entity(&self, id: EntityId) -> Option<&EntityTrack> {
-        self.tracks.get(id)
+        self.memory.as_deref()?.entity(id)
     }
 
     /// All remembered entities, sorted by full opaque handle.
     #[inline]
     pub fn entities(&self) -> &[EntityTrack] {
-        self.tracks.all()
+        self.memory.as_deref().map_or(&[], TeamMemory::entities)
     }
 
     /// What is known of a unit and how many ticks ago that was true: it in
     /// view, else the entity's track, else the body its seat last had.
     #[inline]
     pub fn known(&self, id: EntityId) -> Option<(&UnitView, u32)> {
-        let view = self.session.current()?;
-        if let Some(unit) = view.unit(id) {
-            return Some((unit, 0));
-        }
-        if let Some(track) = self.tracks.get(id) {
-            return Some((
-                &track.unit,
-                view.tick.index().saturating_sub(track.last_seen_tick),
-            ));
-        }
-        let held = self.memory.get(id)?;
-        Some((&held.unit, view.tick.index().saturating_sub(held.tick)))
+        self.memory.as_deref()?.known(id)
     }
 
     /// The body a seat last stood in, whether or not it still stands.
     pub fn body_of(&self, slot: SlotId) -> Option<EntityId> {
-        let view = self.session.current()?;
-        view.player(slot)
-            .and_then(|player| player.unit)
-            .or_else(|| self.memory.hero_of(slot))
+        self.memory.as_deref()?.body_of(slot)
     }
 
     /// The courier a seat last had, whether or not it stands.
     pub fn courier_of(&self, slot: SlotId) -> Option<EntityId> {
-        let view = self.session.current()?;
-        view.units
-            .iter()
-            .find(|unit| unit.kind == UnitKind::Courier && unit.owner == Some(slot))
-            .map(|unit| unit.id)
-            .or_else(|| self.memory.courier_of(slot))
+        self.memory.as_deref()?.courier_of(slot)
     }
 
     /// Live projectiles, sorted by handle.
     #[inline]
     pub fn missiles(&self) -> &[MissileTrack] {
-        self.missiles.missiles()
+        self.memory.as_deref().map_or(&[], TeamMemory::missiles)
     }
 
     /// Items on the ground, sorted by handle.
     #[inline]
     pub fn loot(&self) -> &[LootTrack] {
-        self.missiles.loot()
+        self.memory.as_deref().map_or(&[], TeamMemory::loot)
     }
 
     /// Boss lair respawn status inferred from public deaths and team evidence.
     pub fn lair_status(&self, index: u8, viewer: Option<Team>) -> Option<crate::lair::LairStatus> {
         crate::lair::lair_status(&self.session, index, viewer)
     }
+}
+
+fn ensure_memory<'a>(
+    memory: &'a mut Option<Arc<TeamMemory>>,
+    session: &ClientSession,
+) -> &'a mut TeamMemory {
+    let viewer = session
+        .slot()
+        .map(|_| session.team())
+        .or_else(|| session.current().and_then(|view| view.viewer));
+    let mem = memory.get_or_insert_with(|| {
+        Arc::new(TeamMemory::new(
+            Arc::clone(session.statics()),
+            viewer,
+            session.options().forget_after_ticks,
+        ))
+    });
+    Arc::make_mut(mem)
 }
 
 #[cfg(test)]
@@ -596,7 +670,7 @@ pub(crate) mod tests {
     };
     use dotaoss_proto::{
         ActionPhase, Beat, EventKind, Fixed, Inflictor, ItemId, ItemSlot, ItemView, OwnItemView,
-        Target, Ticks, UnitActionView, Vec2,
+        Target, Ticks, UnitActionView, UnitKind, Vec2,
     };
 
     #[test]

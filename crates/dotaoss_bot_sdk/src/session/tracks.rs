@@ -6,7 +6,7 @@ use dotaoss_proto::{
     UnitKind, UnitView, Vec2, WorldView, limits::MAX_SEATS,
 };
 
-use dotaoss_client_sdk::{MAX_TRACKED_ENTITIES, Owner};
+use dotaoss_client_sdk::MAX_TRACKED_ENTITIES;
 
 /// Exact displacement observed between two visible snapshots.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -140,8 +140,6 @@ pub(crate) struct Tracks {
     entities: Vec<EntityTrack>,
     /// Indices of the snapshot's units not tracked yet; empty between snapshots.
     fresh: Vec<usize>,
-    /// Last primary hero entity told on this seat's scoreboard row.
-    own_hero: Option<EntityId>,
     /// Last primary hero entity told on each seat's scoreboard row for the viewing side.
     primary_heroes: [Option<EntityId>; MAX_SEATS],
 }
@@ -175,22 +173,8 @@ impl Tracks {
         Some(&mut self.entities[index])
     }
 
-    /// Folds one validated snapshot in for a single seat.
-    pub(crate) fn fold_snapshot(
-        &mut self,
-        view: &WorldView,
-        owner: Option<Owner>,
-        viewer: Option<Team>,
-        forget_after: u32,
-    ) {
-        if let Some(owner) = owner {
-            self.remove_replaced_own_bodies(view, owner);
-        }
-        self.fold_snapshot_inner(view, viewer, forget_after);
-    }
-
     /// Folds one validated snapshot in once for an entire side (or spectator).
-    pub(crate) fn fold_team_snapshot(
+    pub(crate) fn fold_snapshot(
         &mut self,
         view: &WorldView,
         viewer: Option<Team>,
@@ -199,10 +183,6 @@ impl Tracks {
         if let Some(team) = viewer {
             self.remove_replaced_team_bodies(view, team);
         }
-        self.fold_snapshot_inner(view, viewer, forget_after);
-    }
-
-    fn fold_snapshot_inner(&mut self, view: &WorldView, viewer: Option<Team>, forget_after: u32) {
         let tick = view.tick.index();
         self.entities
             .retain(|entity| tick.saturating_sub(entity.last_seen_tick) <= forget_after);
@@ -340,43 +320,6 @@ impl Tracks {
                     }
                 }
                 UnitKind::Courier => team_couriers[idx].is_none_or(|id| id == track.id),
-                _ => true,
-            }
-        });
-    }
-
-    fn remove_replaced_own_bodies(&mut self, view: &WorldView, owner: Owner) {
-        let own_hero = view.player(owner.slot).and_then(|player| player.unit);
-        let previous_own_hero = self.own_hero;
-        if own_hero.is_some() {
-            self.own_hero = own_hero;
-        }
-        let own_courier = view
-            .units
-            .iter()
-            .find(|unit| owner.owns_courier(unit))
-            .map(|unit| unit.id);
-        self.entities.retain(|track| {
-            if track.unit.team != owner.team || track.unit.owner != Some(owner.slot) {
-                return true;
-            }
-            match track.unit.kind {
-                UnitKind::Hero => {
-                    let is_illusion = track
-                        .unit
-                        .effects
-                        .iter()
-                        .any(|effect| effect.id == EffectId::ILLUSION);
-                    if is_illusion {
-                        return true;
-                    }
-                    match own_hero {
-                        Some(current) if current == track.id => true,
-                        Some(_) => previous_own_hero.is_some_and(|prev| prev != track.id),
-                        None => true,
-                    }
-                }
-                UnitKind::Courier => own_courier.is_none_or(|id| id == track.id),
                 _ => true,
             }
         });
@@ -756,10 +699,6 @@ mod tests {
 
     #[test]
     fn own_illusions_and_non_primary_heroes_keep_tracks_across_snapshots() {
-        let owner = Owner {
-            slot: SlotId::of::<0>(),
-            team: Team::Radiant,
-        };
         let main_id = EntityId::new(1, 1);
         let illusion_id = EntityId::new(2, 1);
         let clone_id = EntityId::new(3, 1);
@@ -773,7 +712,7 @@ mod tests {
                 radiant_hero(3, 300, 600, false),
             ],
         );
-        tracks.fold_snapshot(&view1, Some(owner), Some(Team::Radiant), 480);
+        tracks.fold_snapshot(&view1, Some(Team::Radiant), 480);
 
         let view2 = radiant_snapshot(
             11,
@@ -784,7 +723,7 @@ mod tests {
                 radiant_hero(3, 325, 575, false),
             ],
         );
-        tracks.fold_snapshot(&view2, Some(owner), Some(Team::Radiant), 480);
+        tracks.fold_snapshot(&view2, Some(Team::Radiant), 480);
 
         let ill = tracks.get(illusion_id).expect("own illusion tracked");
         assert_eq!(ill.previous_seen_tick, 10);
@@ -804,10 +743,6 @@ mod tests {
 
     #[test]
     fn replacing_primary_hero_evicts_old_primary_without_dropping_illusions_or_clones() {
-        let owner = Owner {
-            slot: SlotId::of::<0>(),
-            team: Team::Radiant,
-        };
         let main_id = EntityId::new(1, 1);
         let illusion_id = EntityId::new(2, 1);
         let clone_id = EntityId::new(3, 1);
@@ -822,7 +757,7 @@ mod tests {
                 radiant_hero(3, 300, 600, false),
             ],
         );
-        tracks.fold_snapshot(&view1, Some(owner), Some(Team::Radiant), 480);
+        tracks.fold_snapshot(&view1, Some(Team::Radiant), 480);
 
         let view2 = radiant_snapshot(
             11,
@@ -833,7 +768,7 @@ mod tests {
                 radiant_hero(4, 400, 600, false),
             ],
         );
-        tracks.fold_snapshot(&view2, Some(owner), Some(Team::Radiant), 480);
+        tracks.fold_snapshot(&view2, Some(Team::Radiant), 480);
 
         assert!(
             tracks.get(main_id).is_none(),
