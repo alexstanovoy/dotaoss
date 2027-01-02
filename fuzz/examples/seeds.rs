@@ -1,4 +1,4 @@
-//! Writes deterministic, compact seed inputs for all 16 fuzz targets under both `fuzz/corpus/`
+//! Writes deterministic, compact seed inputs for all 17 fuzz targets under both `fuzz/corpus/`
 //! and `fuzz/seeds/`:
 //! `cargo run --manifest-path fuzz/Cargo.toml --example seeds`.
 
@@ -170,6 +170,7 @@ fn main() {
     wire_admission_seeds();
     stream_seeds();
     stream_log_seeds();
+    stream_page_request_seeds();
 }
 
 fn proto_decode_seeds() {
@@ -1530,5 +1531,76 @@ fn stream_log_seeds() {
         "seed-aside",
         3,
         &aside.finish(None).expect("it ends").output,
+    );
+}
+
+fn stream_page_request_seeds() {
+    use dotaoss_delta_stream::quic::h3::{
+        FRAME_HEADERS, encode_close_capsule, encode_server_settings_stream, write_quic_varint,
+    };
+
+    let mut plain_headers = vec![0, 0, 0xc0 | 15, 0xc0 | 23, 0x50, 9];
+    plain_headers.extend_from_slice(b"127.0.0.1");
+    plain_headers.push(0x51);
+    plain_headers.push(8);
+    plain_headers.extend_from_slice(b"/dotaoss");
+    plain_headers.extend_from_slice(&[0x27, 2]);
+    plain_headers.extend_from_slice(b":protocol");
+    plain_headers.push(12);
+    plain_headers.extend_from_slice(b"webtransport");
+    plain_headers.extend_from_slice(&[0x26]);
+    plain_headers.extend_from_slice(b"origin");
+    plain_headers.push(21);
+    plain_headers.extend_from_slice(b"http://127.0.0.1:8080");
+
+    let mut framed = Vec::new();
+    write_quic_varint(&mut framed, FRAME_HEADERS);
+    write_quic_varint(&mut framed, plain_headers.len() as u64);
+    framed.extend_from_slice(&plain_headers);
+
+    let mut with_leading = Vec::new();
+    write_quic_varint(&mut with_leading, 0x21);
+    write_quic_varint(&mut with_leading, 2);
+    with_leading.extend_from_slice(b"hi");
+    with_leading.extend_from_slice(&framed);
+
+    // Request using RFC 7541 Huffman-encoded authority ("www.example.com").
+    let mut huffman_headers = vec![0, 0, 0xc0 | 15, 0xc0 | 23, 0x50, 0x80 | 12];
+    huffman_headers.extend_from_slice(&[
+        0xf1, 0xe3, 0xc2, 0xe5, 0xf2, 0x3a, 0x6b, 0xa0, 0xab, 0x90, 0xf4, 0xff,
+    ]);
+    huffman_headers.push(0xc0 | 1);
+    huffman_headers.extend_from_slice(&[0x27, 2]);
+    huffman_headers.extend_from_slice(b":protocol");
+    huffman_headers.push(12);
+    huffman_headers.extend_from_slice(b"webtransport");
+
+    let mut framed_huffman = Vec::new();
+    write_quic_varint(&mut framed_huffman, FRAME_HEADERS);
+    write_quic_varint(&mut framed_huffman, huffman_headers.len() as u64);
+    framed_huffman.extend_from_slice(&huffman_headers);
+
+    write_seed("stream_page_request", "seed-headers-raw", &plain_headers);
+    write_seed("stream_page_request", "seed-framed-connect", &framed);
+    write_seed(
+        "stream_page_request",
+        "seed-leading-unknown-frame",
+        &with_leading,
+    );
+    write_seed("stream_page_request", "seed-huffman", &framed_huffman);
+    write_seed(
+        "stream_page_request",
+        "seed-settings",
+        &encode_server_settings_stream(),
+    );
+    write_seed(
+        "stream_page_request",
+        "seed-close-capsule",
+        &encode_close_capsule(7, b"the match is over"),
+    );
+    write_seed(
+        "stream_page_request",
+        "seed-origin",
+        b"http://127.0.0.1:8080",
     );
 }

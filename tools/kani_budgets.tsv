@@ -125,6 +125,10 @@ C11h	night	dotaoss_core	proofs::admission_refuses_casts_at_an_unseen_unit	969056
 C11i	night	dotaoss_core	proofs::admission_refuses_items_at_an_unseen_unit	394197	12800	15859	2191
 C11j	night	dotaoss_core	proofs::admission_refuses_orders_to_a_controlled_unit	805556	12826	28533	3264
 C11k	night	dotaoss_core	proofs::admission_refuses_a_held_unit_its_bag	259413	12794	12537	2223
-D1	gate	dotaoss_delta_stream	proofs::varint_strict	187973	711	3290	797
+D1	gate	dotaoss_delta_stream	proofs::varint_strict	187973	711	3290	796
 D2	gate	dotaoss_delta_stream	proofs::pending_bound	211045	1037	11063	2790
-D3	gate	dotaoss_delta_stream	proofs::log_cap	3294	143	280	53
+D3	gate	dotaoss_delta_stream	proofs::log_cap	3294	143	280	54
+D4	gate	dotaoss_delta_stream	proofs::page_request_bounded	126595	1183	6431	477
+D4b	gate	dotaoss_delta_stream	proofs::huffman_bounded	76557	231	3372	568
+D4c	gate	dotaoss_delta_stream	proofs::headers_frame_and_origin_bounded	52812	595	2041	312
+D4d	gate	dotaoss_delta_stream	proofs::settings_and_close_bounded	116032	692	4451	4417

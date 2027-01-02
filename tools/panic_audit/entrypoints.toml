@@ -38,6 +38,7 @@ entrypoints = [
     "audit_stream_log_open",
     "audit_stream_log_poll",
     "audit_stream_log_seek",
+    "audit_stream_page_request",
     "audit_stream_subscriber_on_bytes",
     "audit_stream_subscriber_poll",
     "audit_unpacker_next_message",

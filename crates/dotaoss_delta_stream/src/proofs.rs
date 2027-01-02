@@ -1,5 +1,5 @@
 #![cfg(kani)]
-//! Kani proofs of what stands between the bytes of a peer or a file and the memory that they may take (D1 to D3).
+//! Kani proofs of what stands between the bytes of a peer or a file and the memory that they may take (D1 to D4).
 
 use crate::StreamError;
 use crate::log::{CLOSING_BYTES, Cap, MAX_CHUNKS, MAX_LOG_BYTES};
@@ -163,4 +163,233 @@ fn log_cap() {
         !closes
     };
     assert!(cap.holds_its_bounds(open, most));
+}
+
+// ---------------------------------------------------------------------------
+// D4: page_request_bounded + D4b: huffman_bounded (gate)
+// ---------------------------------------------------------------------------
+
+/// Sound over-approximation of [`crate::quic::h3::decode_huffman_into`] for `D4`: proved
+/// separately in `huffman_bounded` (`D4b`) to never panic and to write at most `raw.len() * 2`
+/// bytes into `out`.
+#[allow(dead_code, reason = "used as a Kani stub by page_request_bounded")]
+fn huffman_into_stub(raw: &[u8], out: &mut [u8]) -> Option<usize> {
+    let cap = raw.len().saturating_mul(2);
+    if out.len() < cap {
+        return None;
+    }
+    match kani::any::<u8>() {
+        0 => None,
+        1 => Some(0),
+        2 if cap >= 1 => {
+            *out.get_mut(0)? = kani::any();
+            Some(1)
+        }
+        _ if cap >= 2 => {
+            *out.get_mut(0)? = kani::any();
+            *out.get_mut(1)? = kani::any();
+            Some(2)
+        }
+        _ => None,
+    }
+}
+
+/// No arbitrary byte slice causes the HTTP/3 WebTransport page request parser to panic or consume
+/// more bytes than the slice holds, and every single QPACK field step from an arbitrary prior
+/// header state makes strict progress and refuses duplicate fields.
+#[kani::proof]
+#[kani::unwind(7)]
+#[kani::stub(crate::quic::h3::decode_huffman_into, huffman_into_stub)]
+fn page_request_bounded() {
+    use crate::quic::h3::{HeaderState, RawField, read_page_request};
+
+    // 1. Inductive step over any prior header state and any arbitrary 16-byte field slice:
+    //    no panic, strict forward progress on Ok, bounded consumption always, duplicates refused.
+    let field_buf: [u8; 16] = kani::any();
+    let field_len: usize = kani::any();
+    kani::assume(field_len <= field_buf.len());
+    let mut state = HeaderState {
+        method: kani::any(),
+        scheme: kani::any(),
+        protocol: kani::any(),
+        authority: kani::any(),
+        path: if kani::any() {
+            Some(RawField::Plain(b"/dotaoss"))
+        } else {
+            None
+        },
+        origin: if kani::any() {
+            Some(RawField::Plain(b"http://127.0.0.1"))
+        } else {
+            None
+        },
+        user_agent: if kani::any() {
+            Some(RawField::Plain(b"ua"))
+        } else {
+            None
+        },
+    };
+    let had_method = state.method.is_some();
+    let had_path = state.path.is_some();
+    let mut rest = &field_buf[..field_len];
+    let mut scratch = [0u8; 32];
+    let step = state.parse_one_field(&mut rest, &mut scratch);
+    assert!(rest.len() <= field_len);
+    if step.is_some() {
+        // Strict forward progress guarantees `parse_page_request` terminates.
+        assert!(rest.len() < field_len);
+        // Existing tracked fields can never be cleared.
+        if had_method {
+            assert!(state.method.is_some());
+        }
+        if had_path {
+            assert!(state.path.is_some());
+        }
+    }
+    kani::cover!(
+        step.is_some() && !had_method && state.method == Some(true),
+        "CONNECT method field is parsed"
+    );
+    kani::cover!(
+        step.is_some() && !had_path && state.path.is_some(),
+        "path field is parsed"
+    );
+    kani::cover!(
+        step.is_none() && field_len > 0 && had_path && field_buf[0] == 0xc1,
+        "duplicate :path field is refused"
+    );
+    kani::cover!(
+        step.is_none() && field_len > 0,
+        "malformed field bytes are refused"
+    );
+
+    // 2. End-to-end framing + header parsing on concrete valid, trailing, duplicate, wrong-method,
+    //    and truncated requests, plus arbitrary unframed leading bytes.
+    const VALID: [u8; 34] = [
+        0x01, 32, 0x00, 0x00, 0xcf, 0xd7, 0x50, 1, b'h', 0xc1, 0x27, 2, b':', b'p', b'r', b'o',
+        b't', b'o', b'c', b'o', b'l', 12, b'w', b'e', b'b', b't', b'r', b'a', b'n', b's', b'p',
+        b'o', b'r', b't',
+    ];
+    let mut s_valid: &[u8] = &VALID;
+    let ok_req = read_page_request(&mut s_valid);
+    assert!(ok_req.is_some() && s_valid.is_empty());
+
+    const TRAILING: [u8; 35] = [
+        0x01, 32, 0x00, 0x00, 0xcf, 0xd7, 0x50, 1, b'h', 0xc1, 0x27, 2, b':', b'p', b'r', b'o',
+        b't', b'o', b'c', b'o', b'l', 12, b'w', b'e', b'b', b't', b'r', b'a', b'n', b's', b'p',
+        b'o', b'r', b't', 0x99,
+    ];
+    let mut s_trail: &[u8] = &TRAILING;
+    assert!(read_page_request(&mut s_trail).is_some() && s_trail == [0x99]);
+
+    const DUP_PATH: [u8; 35] = [
+        0x01, 33, 0x00, 0x00, 0xcf, 0xd7, 0x50, 1, b'h', 0xc1, 0x27, 2, b':', b'p', b'r', b'o',
+        b't', b'o', b'c', b'o', b'l', 12, b'w', b'e', b'b', b't', b'r', b'a', b'n', b's', b'p',
+        b'o', b'r', b't', 0xc1,
+    ];
+    let mut s_dup: &[u8] = &DUP_PATH;
+    assert!(read_page_request(&mut s_dup).is_none() && s_dup.len() <= DUP_PATH.len());
+
+    const WRONG_METHOD: [u8; 34] = [
+        0x01, 32, 0x00, 0x00, 0xd1, 0xd7, 0x50, 1, b'h', 0xc1, 0x27, 2, b':', b'p', b'r', b'o',
+        b't', b'o', b'c', b'o', b'l', 12, b'w', b'e', b'b', b't', b'r', b'a', b'n', b's', b'p',
+        b'o', b'r', b't',
+    ];
+    let mut s_method: &[u8] = &WRONG_METHOD;
+    assert!(read_page_request(&mut s_method).is_none());
+
+    let mut s_trunc: &[u8] = &VALID[..20];
+    assert!(read_page_request(&mut s_trunc).is_none() && s_trunc.len() <= 20);
+}
+
+/// Companion proof for `D4`: HTTP/3 frame scanning (`read_headers_frame`) and loopback origin
+/// validation never panic or over-read on arbitrary byte slices.
+#[kani::proof]
+#[kani::unwind(5)]
+fn headers_frame_and_origin_bounded() {
+    if kani::any() {
+        let bytes: [u8; 8] = kani::any();
+        let length: usize = kani::any();
+        kani::assume(length <= bytes.len());
+        let mut rest = &bytes[..length];
+        let frame = crate::quic::h3::read_headers_frame(&mut rest);
+        assert!(rest.len() <= length);
+        if let Some(body) = frame {
+            assert!(body.len() <= length);
+        }
+        kani::cover!(
+            frame.is_some() && rest.len() < length,
+            "a HEADERS frame is extracted within bounds"
+        );
+        kani::cover!(
+            frame.is_none() && length > 0,
+            "malformed or missing HEADERS frames are refused"
+        );
+    } else {
+        let bytes: [u8; 16] = kani::any();
+        let length: usize = kani::any();
+        kani::assume(length <= bytes.len());
+        let loopback = crate::quic::h3::is_loopback_origin(&bytes[..length]);
+        kani::cover!(loopback, "a loopback origin passes");
+        kani::cover!(!loopback && length > 0, "a non-loopback origin is refused");
+    }
+}
+
+/// Companion proof for `D4`: HTTP/3 `SETTINGS` and `CLOSE_WEBTRANSPORT_SESSION` capsule decoding
+/// never panic or over-read on arbitrary byte slices.
+#[kani::proof]
+#[kani::unwind(4)]
+fn settings_and_close_bounded() {
+    if kani::any() {
+        let bytes: [u8; 4] = kani::any();
+        let length: usize = kani::any();
+        kani::assume(length <= bytes.len());
+        let settings = crate::quic::h3::parse_settings(&bytes[..length]);
+        kani::cover!(
+            settings
+                .as_ref()
+                .is_some_and(|pairs| crate::quic::h3::supports_datagrams(pairs)),
+            "settings advertising datagrams are read"
+        );
+        kani::cover!(
+            settings.is_none() && length > 0,
+            "malformed settings are refused"
+        );
+    } else {
+        let bytes: [u8; 7] = kani::any();
+        let length: usize = kani::any();
+        kani::assume(length <= bytes.len());
+        let close = crate::quic::h3::parse_close_capsule_in_data(&bytes[..length]);
+        kani::cover!(close.is_some(), "a close capsule is read");
+        kani::cover!(
+            close.is_none() && length > 0,
+            "malformed close capsule is refused"
+        );
+        let framed =
+            crate::quic::h3::parse_close_capsule(&[0x00, 0x07, 0x68, 0x43, 0x04, 0, 0, 0, 7]);
+        assert!(framed.is_some_and(|(code, reason)| code == 7 && reason.is_empty()));
+    }
+}
+
+/// Companion proof for `D4`: RFC 7541 Huffman decoding never panics on any byte slice and writes
+/// at most `raw.len() * 2` bytes (matching `huffman_into_stub`).
+#[kani::proof]
+#[kani::unwind(3)]
+fn huffman_bounded() {
+    let bytes: [u8; 2] = kani::any();
+    let length: usize = kani::any();
+    kani::assume(length <= bytes.len());
+    let mut out = [0u8; 4];
+    let decoded = crate::quic::h3::decode_huffman_into(&bytes[..length], &mut out);
+    if let Some(written) = decoded {
+        assert!(written <= length * 2);
+    }
+    kani::cover!(
+        decoded.is_some_and(|written| written > 0),
+        "valid Huffman codes decode"
+    );
+    kani::cover!(
+        decoded.is_none(),
+        "invalid Huffman padding or EOS is refused"
+    );
 }

@@ -162,3 +162,10 @@ path = "fuzz_targets/stream_log.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "stream_page_request"
+path = "fuzz_targets/stream_page_request.rs"
+test = false
+doc = false
+bench = false

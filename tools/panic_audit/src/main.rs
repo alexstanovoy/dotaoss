@@ -8,6 +8,9 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use dotaoss_delta_stream::quic::h3::{
+    PageRequest, origin_allowed, parse_close_capsule, parse_settings, read_page_request,
+};
 use dotaoss_delta_stream::varint::{Reader, write_u64};
 use dotaoss_delta_stream::{
     Action, Codec, ControlFrame, Delta, Frame, FrameLimits, Listener as StreamListener, LogError,
@@ -295,6 +298,33 @@ entrypoints! {
     fn audit_stream_log_seek(reader: &mut NumberLog, tick: u32) {
         reader.seek(tick);
     }
+
+    fn audit_stream_page_request(
+        input: &mut &[u8],
+        settings: &[u8],
+        capsule: &[u8],
+        allowed: &[String]
+    ) -> PageAuditResult {
+        let request = read_page_request(input);
+        let pairs = parse_settings(settings);
+        let close = parse_close_capsule(capsule);
+        let permitted = request
+            .as_ref()
+            .is_some_and(|req| origin_allowed(&req.origin, allowed));
+        PageAuditResult {
+            request,
+            pairs,
+            close,
+            permitted,
+        }
+    }
+}
+
+pub struct PageAuditResult {
+    pub request: Option<PageRequest>,
+    pub pairs: Option<Vec<(u64, u64)>>,
+    pub close: Option<(u32, Vec<u8>)>,
+    pub permitted: bool,
 }
 
 pub type NumberLog = LogReader<Number, Cursor<&'static [u8]>>;
