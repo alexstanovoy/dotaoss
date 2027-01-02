@@ -950,14 +950,19 @@ fn workshop_callbacks_name_summon_and_illusion_attackers_for_hero_damage() {
             end)
             InstallDamageCallback(lina:GetPlayerID(), function(event)
                 assert(event.unit == lina and event.player_id == lina:GetPlayerID())
+                if GetTeam() == TEAM_RADIANT and event.attacking_unit == nil then
+                    assert(event.attacking_player_id == -1 and event.ability == nil)
+                    illusion_hits = illusion_hits + 1
+                    return
+                end
                 assert(event.attacking_player_id == chen:GetPlayerID())
                 local attacker = assert(event.attacking_unit)
                 if attacker:GetUnitName() == 'npc_dota_neutral_centaur_khan' then
                     assert(event.ability:GetName() == 'centaur_khan_war_stomp')
                     summon_hits = summon_hits + 1
                 else
-                    assert((GetTeam() ~= TEAM_DIRE or attacker ~= chen) and attacker:GetUnitName() == 'npc_dota_hero_chen')
-                    assert(event.ability == nil and attacker:IsIllusion() == (GetTeam() == TEAM_DIRE))
+                    assert(GetTeam() == TEAM_DIRE and attacker ~= chen and attacker:GetUnitName() == 'npc_dota_hero_chen')
+                    assert(event.ability == nil and attacker:IsIllusion())
                     illusion_hits = illusion_hits + 1
                 end
             end)
