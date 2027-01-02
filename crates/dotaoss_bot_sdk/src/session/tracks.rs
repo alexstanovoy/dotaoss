@@ -555,7 +555,7 @@ pub(crate) fn pair_tracked<T: std::ops::Deref<Target = EntityTrack>>(
     })
 }
 
-pub(crate) fn is_illusion(unit: &UnitView) -> bool {
+pub(super) fn is_illusion(unit: &UnitView) -> bool {
     unit.is_illusion
         || unit
             .effects

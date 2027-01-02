@@ -163,21 +163,14 @@ impl TeamMemory {
             viewer,
             session.options().forget_after_ticks,
         );
-        let mut folded_events = false;
         if let Some(prev) = session.previous_arc().cloned() {
-            memory.seed_record(prev, false, &mut folded_events);
+            memory.fold_record(prev, false, false);
         }
         if let Some(current) = session.current_arc().cloned() {
             let viewer_changed = session
                 .previous()
                 .is_some_and(|prev| prev.viewer != current.view.viewer);
-            memory.seed_record(current, viewer_changed, &mut folded_events);
-        }
-        if folded_events {
-            memory.tracks.refresh_activities(
-                map_of(memory.statics.metadata().map),
-                memory.statics.metadata().tick_rate,
-            );
+            memory.fold_record(current, viewer_changed, false);
         }
         memory.recent_events.clear();
         memory
@@ -185,30 +178,6 @@ impl TeamMemory {
             .extend(session.recent_events().iter().cloned());
         memory.sync_from_session(session);
         memory
-    }
-
-    fn seed_record(
-        &mut self,
-        record: Arc<SideRecord>,
-        viewer_changed: bool,
-        folded_events: &mut bool,
-    ) {
-        if viewer_changed {
-            self.reset_for_viewer(record.view.viewer);
-        }
-        let map = map_of(self.statics.metadata().map);
-        let rate = self.statics.metadata().tick_rate;
-        for skipped in &record.view.skipped_ticks {
-            self.tracks
-                .fold_events(skipped.tick.index(), &skipped.events);
-            self.tracks.refresh_activities(map, rate);
-        }
-        self.fold_view(&record.view);
-        if !record.events.is_empty() {
-            self.tracks.fold_events(record.tick.index(), &record.events);
-            *folded_events = true;
-        }
-        self.record = Some(record);
     }
 
     /// Syncs per-side auxiliary caches (`workshop_castability` and `recent_team_lines`) from one

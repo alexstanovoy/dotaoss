@@ -1,21 +1,15 @@
 //! The last body of every seat's hero and courier, kept for as long as the
 //! seat has no other of the kind in view.
 
-use dotaoss_proto::{EffectId, EntityId, SlotId, UnitKind, UnitView, WorldView};
+use dotaoss_proto::{EntityId, SlotId, UnitKind, UnitView, WorldView};
+
+use super::tracks::is_illusion;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum BodyRole {
     PrimaryHero,
     SecondaryHero,
     Kind(UnitKind),
-}
-
-fn is_illusion(unit: &UnitView) -> bool {
-    unit.is_illusion
-        || unit
-            .effects
-            .iter()
-            .any(|effect| effect.id == EffectId::ILLUSION)
 }
 
 fn classify_role(view: &WorldView, unit: &UnitView, prior: Option<BodyRole>) -> BodyRole {
