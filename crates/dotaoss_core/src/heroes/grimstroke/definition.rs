@@ -13,7 +13,8 @@ pub const PHANTOM_UNIT: UnitDef = crate::unit_data::GRIMSTROKE_INK_CREATURE_DEF
     )
     .with_move_speed(data::GRIMSTROKE_INK_CREATURE_V.speed.first().int())
     .with_flies(true)
-    .with_hit_count(Some(HitCount::pips(false)));
+    .with_hit_count(Some(HitCount::pips(false)))
+    .with_takes_orders(false);
 pub const STROKE_OF_FATE: AbilityDef = ability_from_data(
         AbilityId::STROKE_OF_FATE,
         &data::GRIMSTROKE_DARK_ARTISTRY,

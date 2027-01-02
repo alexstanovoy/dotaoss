@@ -37,7 +37,8 @@ pub const HOMING_MISSILE_UNIT: UnitDef = crate::unit_data::GYROCOPTER_HOMING_MIS
     .with_blocks_camp(false)
     .with_max_hp(HOMING_MISSILE_HITS_TO_KILL * QUARTERS_A_PIP)
     .with_hit_count(Some(HitCount::pips(false)))
-    .with_collision(0);
+    .with_collision(0)
+    .with_takes_orders(false);
 
 const _: () = assert!(!DATA.melee, "Gyrocopter is ranged");
 

@@ -1569,6 +1569,8 @@ pub struct RawUnitData {
     pub bound: i32,
     pub ancient: bool,
     pub creep_hero: bool,
+    pub can_be_dominated: bool,
+    pub is_summoned: bool,
     pub bounty_gold: (i32, i32),
     pub bounty_xp: i32,
 }
@@ -1604,6 +1606,8 @@ impl RawUnitData {
         bound: 0,
         ancient: false,
         creep_hero: false,
+        can_be_dominated: true,
+        is_summoned: false,
         bounty_gold: (0, 0),
         bounty_xp: 0,
     };

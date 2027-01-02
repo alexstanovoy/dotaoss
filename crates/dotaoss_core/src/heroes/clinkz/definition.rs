@@ -10,7 +10,8 @@ pub static SKELETON_ARCHER_UNIT: UnitDef = crate::unit_data::CLINKZ_SKELETON_ARC
     .with_attack_range(data::NPC_DOTA_HERO_CLINKZ.attack_range)
     .with_attack_time(data::CLINKZ_WIND_WALK_V.attack_rate.first().0 as u32)
     .with_attack_backswing(500)
-    .with_hit_count(Some(HitCount::pips(false)));
+    .with_hit_count(Some(HitCount::pips(false)))
+    .with_takes_orders(false);
 pub const STRAFE: AbilityDef = ability_from_data(
     AbilityId::STRAFE,
     &data::CLINKZ_STRAFE,

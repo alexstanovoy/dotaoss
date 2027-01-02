@@ -8,6 +8,7 @@ const fn turret_unit(base: UnitDef, level: usize) -> UnitDef {
     base.with_kind(UnitKind::Ward)
         .with_no_attack()
         .with_max_hp(data::TINKER_DEPLOY_TURRETS_V.turret_hp.at(level).int())
+        .with_takes_orders(false)
 }
 pub const TURRET_UNITS: [UnitDef; 4] = [
     turret_unit(crate::unit_data::TINKER_TURRET_1_DEF, 0),

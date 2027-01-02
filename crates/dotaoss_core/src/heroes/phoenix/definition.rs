@@ -5,7 +5,8 @@ pub const PHOENIX_SUN_UNIT: UnitDef = crate::unit_data::PHOENIX_SUN_DEF
     .with_max_hp(
         data::PHOENIX_SUPERNOVA_V.max_hero_attacks.first().int() * crate::QUARTERS_A_PIP,
     )
-    .with_hit_count(Some(HitCount::pips(false)));
+    .with_hit_count(Some(HitCount::pips(false)))
+    .with_takes_orders(false);
 pub const ICARUS_DIVE: AbilityDef = ability_from_data(
     AbilityId::ICARUS_DIVE,
     &data::PHOENIX_ICARUS_DIVE,

@@ -10,7 +10,8 @@ pub static POWER_COG_UNIT: UnitDef = crate::unit_data::RATTLETRAP_COG_DEF
         data::RATTLETRAP_POWER_COGS_V.attacks_to_destroy.first().int()
             * crate::QUARTERS_A_PIP,
     )
-    .with_hit_count(Some(HitCount::pips(false)));
+    .with_hit_count(Some(HitCount::pips(false)))
+    .with_takes_orders(false);
 pub const BATTERY_ASSAULT: AbilityDef = ability_from_data(
     AbilityId::BATTERY_ASSAULT,
     &data::RATTLETRAP_BATTERY_ASSAULT,

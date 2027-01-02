@@ -43,7 +43,8 @@ pub const WARLOCK_IMP_UNIT: UnitDef = crate::unit_data::WARLOCK_MINOR_IMP_DEF
     .with_kind(UnitKind::CreepNeutral)
     .with_max_hp(data::WARLOCK_ELDRITCH_SUMMONING_V.imp_health.first().int())
     .with_move_speed(data::WARLOCK_ELDRITCH_SUMMONING_V.imp_speed.first().int())
-    .with_attack_backswing(300);
+    .with_attack_backswing(300)
+    .with_takes_orders(false);
 pub const FATAL_BONDS: AbilityDef = ability_from_data(
         AbilityId::FATAL_BONDS,
         &data::WARLOCK_FATAL_BONDS,

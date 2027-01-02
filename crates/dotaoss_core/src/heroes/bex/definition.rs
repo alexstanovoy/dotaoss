@@ -45,7 +45,8 @@ pub const BEX_TENDRIL_UNIT: UnitDef = crate::unit_data::BEX_TENDRIL_DEF
     .with_turn_rate(rules::TURN_RATE_BRADS)
     .with_hit_count(Some(crate::HitCount::pips(false)))
     .with_spell_immune(true)
-    .with_blocks_camp(false);
+    .with_blocks_camp(false)
+    .with_takes_orders(false);
 pub const BEX_COSMIC_HORRORS: AbilityDef = ability_from_data(
     AbilityId::BEX_COSMIC_HORRORS,
     &data::BEX_COSMIC_HORRORS,

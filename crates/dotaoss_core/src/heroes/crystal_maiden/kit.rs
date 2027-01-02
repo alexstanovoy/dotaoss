@@ -43,7 +43,8 @@ pub static CRYSTAL_CLONE_UNIT: UnitDef = crate::unit::BARE_UNIT
         crate::engine_constants::HULL_HERO.0,
         crate::engine_constants::HULL_HERO.1,
     )
-    .with_forced_move_immune(true);
+    .with_forced_move_immune(true)
+    .with_takes_orders(false);
 
 const _: () = assert!(!DATA.melee, "Crystal Maiden is ranged");
 

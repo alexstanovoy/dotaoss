@@ -30,6 +30,7 @@ const fn raptor_unit(level: usize) -> UnitDef {
         .with_flies(true)
         .with_bounty_gold(GoldRange::exactly(v.hawk_base_gold_bounty.at(level).int()))
         .with_bounty_xp(v.hawk_base_xp_bounty.at(level).int())
+        .with_takes_orders(false)
 }
 pub const RAPTOR_UNITS: [UnitDef; 4] = [
     raptor_unit(0),

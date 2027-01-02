@@ -17,7 +17,8 @@ pub static TOMBSTONE_ZOMBIE_UNIT: UnitDef = crate::unit_data::UNDYING_TOMBSTONE_
     .with_kind(UnitKind::CreepNeutral)
     .with_attack_backswing(300)
     .with_spell_immune(true)
-    .with_hit_count(Some(HitCount::pips(false)));
+    .with_hit_count(Some(HitCount::pips(false)))
+    .with_takes_orders(false);
 pub const DECAY: AbilityDef = ability_from_data(AbilityId::DECAY, &data::UNDYING_DECAY);
 pub const SOUL_RIP: AbilityDef = ability_from_data(
         AbilityId::SOUL_RIP,

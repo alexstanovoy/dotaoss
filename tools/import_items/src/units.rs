@@ -328,6 +328,8 @@ fn write_unit_def(
 
     let ancient = chain_int(chain, key, "IsAncient")?.unwrap_or(0) != 0;
     let creep_hero = chain_int(chain, key, "ConsideredHero")?.unwrap_or(0) != 0;
+    let can_be_dominated = chain_int(chain, key, "CanBeDominated")?.unwrap_or(1) != 0;
+    let is_summoned = chain_int(chain, key, "IsSummoned")?.unwrap_or(0) != 0;
     let gold_min = chain_int(chain, key, "BountyGoldMin")?.unwrap_or(0);
     let gold_max = chain_int(chain, key, "BountyGoldMax")?.unwrap_or(gold_min);
     let bounty_xp = chain_int(chain, key, "BountyXP")?.unwrap_or(0);
@@ -434,6 +436,12 @@ fn write_unit_def(
     }
     if creep_hero {
         let _ = writeln!(out, "    creep_hero: true,");
+    }
+    if !can_be_dominated {
+        let _ = writeln!(out, "    can_be_dominated: false,");
+    }
+    if is_summoned {
+        let _ = writeln!(out, "    is_summoned: true,");
     }
     if gold_min != 0 || gold_max != 0 {
         let _ = writeln!(out, "    bounty_gold: ({gold_min}, {gold_max}),");
@@ -588,6 +596,8 @@ pub fn core_table(build: &str) -> String {
          \x20       bound: raw.bound,\n\
          \x20       ancient: raw.ancient,\n\
          \x20       creep_hero: raw.creep_hero,\n\
+         \x20       can_be_dominated: raw.can_be_dominated,\n\
+         \x20       is_summoned: raw.is_summoned,\n\
          \x20       bounty_gold: GoldRange::new(raw.bounty_gold.0, raw.bounty_gold.1),\n\
          \x20       bounty_xp: raw.bounty_xp,\n\
          \x20       ..crate::unit::BARE_UNIT\n\
@@ -740,5 +750,59 @@ mod tests {
         let root = kv.get("DOTAUnits").expect("root");
         let err = super::unit_chain(root, "a").expect_err("cycle");
         assert!(err.contains("cycle"), "{err}");
+    }
+
+    #[test]
+    fn write_unit_def_emits_can_be_dominated_and_is_summoned() {
+        let kv = parse_kv(
+            r#""DOTAUnits" {
+                "npc_dota_units_base" {
+                    "BoundsHullName" "DOTA_HULL_SIZE_SMALL"
+                }
+                "plain_creep" {
+                    "StatusHealth" "300"
+                }
+                "base_summon" {
+                    "CanBeDominated" "0"
+                    "IsSummoned" "1"
+                }
+                "derived_summon" {
+                    "include_keys_from" "base_summon"
+                    "StatusHealth" "400"
+                }
+            }"#,
+        )
+        .expect("kv");
+        let root = kv.get("DOTAUnits").expect("root");
+
+        let plain_chain = super::unit_chain(root, "plain_creep").expect("chain");
+        let mut plain_out = String::new();
+        super::write_unit_def(
+            &mut plain_out,
+            "PLAIN_RAW",
+            "plain_creep",
+            None,
+            false,
+            &plain_chain,
+            &NavHulls::default(),
+        )
+        .expect("emit");
+        assert!(!plain_out.contains("can_be_dominated:"), "{plain_out}");
+        assert!(!plain_out.contains("is_summoned:"), "{plain_out}");
+
+        let summon_chain = super::unit_chain(root, "derived_summon").expect("chain");
+        let mut summon_out = String::new();
+        super::write_unit_def(
+            &mut summon_out,
+            "SUMMON_RAW",
+            "derived_summon",
+            None,
+            false,
+            &summon_chain,
+            &NavHulls::default(),
+        )
+        .expect("emit");
+        assert!(summon_out.contains("can_be_dominated: false,"), "{summon_out}");
+        assert!(summon_out.contains("is_summoned: true,"), "{summon_out}");
     }
 }

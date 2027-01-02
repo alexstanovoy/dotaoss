@@ -7,7 +7,8 @@ pub const SWARM_BEETLE_UNIT: UnitDef = crate::unit_data::WEAVER_SWARM_DEF
     .with_max_hp(data::WEAVER_THE_SWARM_V.destroy_attacks.first().int() * 2)
     .with_no_attack()
     .with_turn_rate(crate::rules::TURN_RATE_BRADS)
-    .with_hit_count(Some(HitCount::pips(false)));
+    .with_hit_count(Some(HitCount::pips(false)))
+    .with_takes_orders(false);
 pub const HERO_DEF: HeroDef = HeroDef {
     id: HeroId::WEAVER,
     key: data::NPC_DOTA_HERO_WEAVER.key,

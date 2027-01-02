@@ -1,13 +1,12 @@
-use dotaoss_core::heroes::chen::CHEN_ZEALOT_UNIT;
 use dotaoss_core::heroes::chen::data::{
     CHEN_DIVINE_FAVOR_V, CHEN_HAND_OF_GOD_V, CHEN_HOLY_PERSUASION, CHEN_HOLY_PERSUASION_V,
     CHEN_MARTYRDOM_V, CHEN_PENITENCE_V, CHEN_ZEALOT_V,
 };
+use dotaoss_core::heroes::chen::{CHEN_ZEALOT_UNIT, zealot_button_slot};
 use dotaoss_core::{
     Damage, DeltaModifier, GoldRange, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules,
     ticks_of_ms,
 };
-use dotaoss_data::measured::ZEALOT_BUTTON_SLOT;
 use dotaoss_proto::{
     AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, Target, Team, Vec2,
 };
@@ -294,7 +293,7 @@ impl World {
             }
             let mut hud: HudSlots =
                 std::array::from_fn(|at| book.hud_entry(at).and_then(|e| u8::try_from(e).ok()));
-            let Some(at) = (ZEALOT_BUTTON_SLOT..hud.len()).find(|&at| hud[at].is_none()) else {
+            let Some(at) = zealot_button_slot(&hud) else {
                 return false;
             };
             hud[at] = book.push_entry(button, SlotProvenance::NativeFixed);

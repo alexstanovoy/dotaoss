@@ -105,26 +105,8 @@ pub fn raised_unit_definition(template: UnitTemplateId) -> Option<&'static UnitD
 /// Whether a summoned unit is driven purely by AI or a fixed script and never accepts player
 /// orders (`IsControllableByAnyPlayer() == false` or `IsCommandRestricted() == true`).
 #[must_use]
-pub fn is_uncontrollable_summon(def: &UnitDef) -> bool {
-    matches!(
-        def.template,
-        crate::Template::Unit(
-            "npc_dota_bex_tendril"
-                | "npc_dota_rattletrap_cog"
-                | "npc_dota_tinker_turret1"
-                | "npc_dota_tinker_turret2"
-                | "npc_dota_tinker_turret3"
-                | "npc_dota_tinker_turret4"
-                | "npc_dota_unit_undying_zombie"
-                | "npc_dota_wraith_king_skeleton_warrior"
-                | "npc_dota_clinkz_skeleton_archer"
-                | "npc_dota_weaver_swarm"
-                | "npc_dota_grimstroke_ink_creature"
-                | "npc_dota_lich_ice_spire"
-                | "npc_dota_beastmaster_hawk"
-                | "npc_dota_warlock_minor_imp"
-        )
-    )
+pub const fn is_uncontrollable_summon(def: &UnitDef) -> bool {
+    !def.takes_orders
 }
 
 #[cfg(test)]
@@ -144,6 +126,53 @@ mod tests {
                 let found = raised_unit_definition(template).expect("a raised unit");
                 assert_eq!(found.projectile_speed, unit.projectile_speed, "{key}");
             }
+        }
+    }
+
+    #[test]
+    fn uncontrollable_summons_match_takes_orders_flag() {
+        let uncontrollable: &[&UnitDef] = &[
+            &beastmaster::RAPTOR_UNITS[0],
+            &bex::BEX_TENDRIL_UNIT,
+            &clinkz::SKELETON_ARCHER_UNIT,
+            &crystal_maiden::CRYSTAL_CLONE_UNIT,
+            &grimstroke::PHANTOM_UNIT,
+            &gyrocopter::HOMING_MISSILE_UNIT,
+            &keeper_of_the_light::WILL_O_WISP_UNIT,
+            &lich::ICE_SPIRE_UNIT,
+            &phoenix::PHOENIX_SUN_UNIT,
+            &rattletrap::POWER_COG_UNIT,
+            &tinker::TURRET_UNITS[0],
+            &tinker::TURRET_UNITS[3],
+            &undying::TOMBSTONE_ZOMBIE_UNIT,
+            &warlock::WARLOCK_IMP_UNIT,
+            &weaver::SWARM_BEETLE_UNIT,
+            &wraith_king::SKELETON_WARRIOR_UNIT,
+            &wraith_king::SKELETON_WARRIOR_REINCARNATED_UNIT,
+            &crate::RADIGULL_EGG,
+            &crate::FIRE_REMNANT_UNIT,
+            &crate::REMNANT_UNIT,
+        ];
+        for unit in uncontrollable {
+            assert!(is_uncontrollable_summon(unit), "{:?}", unit.template);
+        }
+
+        let controllable: &[&UnitDef] = &[
+            &zeus::NIMBUS_UNIT,
+            &pugna::NETHER_WARD_UNIT,
+            &techies::PROXIMITY_MINE_UNIT,
+            &undying::TOMBSTONE_UNITS[0],
+            &tidehunter::DEAD_IN_THE_WATER_ANCHOR,
+            &crate::BANNERS[0],
+            &lone_druid::SPIRIT_BEAR_UNIT,
+            &warlock::WARLOCK_GOLEM_UNITS[0],
+            &visage::VISAGE_FAMILIAR_UNITS[0],
+            &lycan::LYCAN_WOLF_UNITS[0],
+            &furion::TREANT_UNIT,
+            &enigma::EIDOLON_UNITS[0],
+        ];
+        for unit in controllable {
+            assert!(!is_uncontrollable_summon(unit), "{:?}", unit.template);
         }
     }
 }

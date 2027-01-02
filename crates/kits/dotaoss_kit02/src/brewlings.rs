@@ -135,8 +135,7 @@ impl World {
                 );
             }
             if !self.is_spell_blocked(enemy, false)
-                && (self.wears_illusion(enemy)
-                    || self.timed_summons.0.iter().any(|s| s.entity == enemy))
+                && (self.wears_illusion(enemy) || self.is_summoned(enemy))
             {
                 let ability = AbilityId::DISPEL_MAGIC;
                 self.magic_hit(caster, ability, enemy, damage);

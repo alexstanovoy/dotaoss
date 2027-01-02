@@ -204,6 +204,8 @@ pub const NECRONOMICON_WARRIOR_3_RAW: RawUnitData = RawUnitData {
     night_vision: 800,
     collision: crate::engine_constants::HULL_REGULAR.0,
     bound: crate::engine_constants::HULL_REGULAR.1,
+    can_be_dominated: false,
+    is_summoned: true,
     bounty_gold: (150, 150),
     bounty_xp: 150,
     ..RawUnitData::DEFAULT
@@ -229,6 +231,8 @@ pub const NECRONOMICON_ARCHER_3_RAW: RawUnitData = RawUnitData {
     night_vision: 800,
     collision: crate::engine_constants::HULL_SMALL.0,
     bound: crate::engine_constants::HULL_SMALL.1,
+    can_be_dominated: false,
+    is_summoned: true,
     bounty_gold: (150, 150),
     bounty_xp: 150,
     ..RawUnitData::DEFAULT
@@ -267,6 +271,7 @@ pub const TWIN_GATE_RAW: RawUnitData = RawUnitData {
     collision: crate::engine_constants::HULL_FILLER.0,
     bound: crate::engine_constants::HULL_FILLER.1,
     ancient: true,
+    is_summoned: true,
     ..RawUnitData::DEFAULT
 };
 pub const LOTUS_POOL_RAW: RawUnitData = RawUnitData {
@@ -290,6 +295,7 @@ pub const MINIBOSS_RAW: RawUnitData = RawUnitData {
     collision: crate::engine_constants::HULL_HERO.0,
     bound: crate::engine_constants::HULL_HERO.1,
     ancient: true,
+    can_be_dominated: false,
     ..RawUnitData::DEFAULT
 };
 pub const ROSHAN_RAW: RawUnitData = RawUnitData {
@@ -326,6 +332,7 @@ pub const ROSHANS_BANNER_RAW: RawUnitData = RawUnitData {
     collision: crate::engine_constants::HULL_REGULAR.0,
     bound: crate::engine_constants::HULL_REGULAR.1,
     ancient: true,
+    is_summoned: true,
     bounty_gold: (200, 200),
     ..RawUnitData::DEFAULT
 };
@@ -346,6 +353,7 @@ pub const BEASTMASTER_BOAR_RAW: RawUnitData = RawUnitData {
     night_vision: 800,
     collision: crate::engine_constants::HULL_HERO.0,
     bound: crate::engine_constants::HULL_HERO.1,
+    is_summoned: true,
     bounty_gold: (26, 38),
     bounty_xp: 60,
     ..RawUnitData::DEFAULT
@@ -361,6 +369,7 @@ pub const BEASTMASTER_HAWK_RAW: RawUnitData = RawUnitData {
     night_vision: 750,
     collision: crate::engine_constants::HULL_HERO.0,
     bound: crate::engine_constants::HULL_HERO.1,
+    is_summoned: true,
     bounty_gold: (30, 30),
     bounty_xp: 77,
     ..RawUnitData::DEFAULT
@@ -390,6 +399,7 @@ pub const BEASTMASTER_THUNDERHIDE_RAW: RawUnitData = RawUnitData {
     bound: crate::engine_constants::HULL_HERO.1,
     ancient: true,
     creep_hero: true,
+    is_summoned: true,
     bounty_gold: (175, 175),
     bounty_xp: 124,
     ..RawUnitData::DEFAULT
@@ -411,6 +421,7 @@ pub const BEX_COSMIC_HORROR_RAW: RawUnitData = RawUnitData {
     night_vision: 600,
     collision: crate::engine_constants::HULL_SMALLEST.0,
     bound: crate::engine_constants::HULL_SMALLEST.1,
+    is_summoned: true,
     ..RawUnitData::DEFAULT
 };
 pub const BEX_COSMIC_HORROR_LESSER_RAW: RawUnitData = RawUnitData {
@@ -430,6 +441,7 @@ pub const BEX_COSMIC_HORROR_LESSER_RAW: RawUnitData = RawUnitData {
     night_vision: 600,
     collision: crate::engine_constants::HULL_SMALLEST.0,
     bound: crate::engine_constants::HULL_SMALLEST.1,
+    is_summoned: true,
     ..RawUnitData::DEFAULT
 };
 pub const BEX_TENDRIL_RAW: RawUnitData = RawUnitData {
@@ -440,6 +452,7 @@ pub const BEX_TENDRIL_RAW: RawUnitData = RawUnitData {
     collision: crate::engine_constants::HULL_HERO.0,
     bound: crate::engine_constants::HULL_HERO.1,
     ancient: true,
+    is_summoned: true,
     bounty_gold: (200, 200),
     ..RawUnitData::DEFAULT
 };
@@ -756,6 +769,7 @@ pub const BROODMOTHER_SPIDERLING_RAW: RawUnitData = RawUnitData {
     night_vision: 400,
     collision: crate::engine_constants::HULL_SMALL.0,
     bound: crate::engine_constants::HULL_SMALL.1,
+    is_summoned: true,
     bounty_gold: (9, 9),
     bounty_xp: 9,
     ..RawUnitData::DEFAULT
@@ -778,6 +792,7 @@ pub const BROODMOTHER_SPIDERITE_RAW: RawUnitData = RawUnitData {
     night_vision: 400,
     collision: crate::engine_constants::HULL_SMALL.0,
     bound: crate::engine_constants::HULL_SMALL.1,
+    is_summoned: true,
     bounty_gold: (3, 3),
     bounty_xp: 3,
     ..RawUnitData::DEFAULT
@@ -858,6 +873,7 @@ pub const LESSER_EIDOLON_RAW: RawUnitData = RawUnitData {
     night_vision: 800,
     collision: crate::engine_constants::HULL_SMALL.0,
     bound: crate::engine_constants::HULL_SMALL.1,
+    is_summoned: true,
     bounty_gold: (14, 20),
     bounty_xp: 10,
     ..RawUnitData::DEFAULT
@@ -879,6 +895,7 @@ pub const EIDOLON_RAW: RawUnitData = RawUnitData {
     night_vision: 800,
     collision: crate::engine_constants::HULL_SMALL.0,
     bound: crate::engine_constants::HULL_SMALL.1,
+    is_summoned: true,
     bounty_gold: (14, 20),
     bounty_xp: 10,
     ..RawUnitData::DEFAULT
@@ -900,6 +917,7 @@ pub const GREATER_EIDOLON_RAW: RawUnitData = RawUnitData {
     night_vision: 800,
     collision: crate::engine_constants::HULL_SMALL.0,
     bound: crate::engine_constants::HULL_SMALL.1,
+    is_summoned: true,
     bounty_gold: (14, 20),
     bounty_xp: 10,
     ..RawUnitData::DEFAULT
@@ -921,6 +939,7 @@ pub const DIRE_EIDOLON_RAW: RawUnitData = RawUnitData {
     night_vision: 800,
     collision: crate::engine_constants::HULL_SMALL.0,
     bound: crate::engine_constants::HULL_SMALL.1,
+    is_summoned: true,
     bounty_gold: (14, 20),
     bounty_xp: 10,
     ..RawUnitData::DEFAULT
@@ -941,6 +960,7 @@ pub const FURION_TREANT_RAW: RawUnitData = RawUnitData {
     turn_rate: crate::turn_rate_brads(Dec(500)),
     collision: crate::engine_constants::HULL_REGULAR.0,
     bound: crate::engine_constants::HULL_REGULAR.1,
+    is_summoned: true,
     bounty_gold: (8, 8),
     bounty_xp: 12,
     ..RawUnitData::DEFAULT
@@ -988,6 +1008,7 @@ pub const INVOKER_FORGED_SPIRIT_RAW: RawUnitData = RawUnitData {
     night_vision: 800,
     collision: crate::engine_constants::HULL_REGULAR.0,
     bound: crate::engine_constants::HULL_REGULAR.1,
+    is_summoned: true,
     bounty_gold: (32, 46),
     bounty_xp: 31,
     ..RawUnitData::DEFAULT
@@ -1022,6 +1043,7 @@ pub const LICH_ICE_SPIRE_RAW: RawUnitData = RawUnitData {
     night_vision: 800,
     collision: crate::engine_constants::HULL_REGULAR.0,
     bound: crate::engine_constants::HULL_REGULAR.1,
+    is_summoned: true,
     bounty_gold: (20, 20),
     bounty_xp: 20,
     ..RawUnitData::DEFAULT
@@ -1067,6 +1089,7 @@ pub const LYCAN_WOLF_1_RAW: RawUnitData = RawUnitData {
     night_vision: 800,
     collision: crate::engine_constants::HULL_SMALL.0,
     bound: crate::engine_constants::HULL_SMALL.1,
+    is_summoned: true,
     bounty_gold: (21, 21),
     bounty_xp: 20,
     ..RawUnitData::DEFAULT
@@ -1089,6 +1112,7 @@ pub const LYCAN_WOLF_2_RAW: RawUnitData = RawUnitData {
     night_vision: 800,
     collision: crate::engine_constants::HULL_SMALL.0,
     bound: crate::engine_constants::HULL_SMALL.1,
+    is_summoned: true,
     bounty_gold: (26, 26),
     bounty_xp: 20,
     ..RawUnitData::DEFAULT
@@ -1111,6 +1135,7 @@ pub const LYCAN_WOLF_3_RAW: RawUnitData = RawUnitData {
     night_vision: 800,
     collision: crate::engine_constants::HULL_SMALL.0,
     bound: crate::engine_constants::HULL_SMALL.1,
+    is_summoned: true,
     bounty_gold: (36, 36),
     bounty_xp: 20,
     ..RawUnitData::DEFAULT
@@ -1133,6 +1158,7 @@ pub const LYCAN_WOLF_4_RAW: RawUnitData = RawUnitData {
     night_vision: 800,
     collision: crate::engine_constants::HULL_SMALL.0,
     bound: crate::engine_constants::HULL_SMALL.1,
+    is_summoned: true,
     bounty_gold: (41, 41),
     bounty_xp: 20,
     ..RawUnitData::DEFAULT
@@ -1230,6 +1256,7 @@ pub const TIDEHUNTER_ANCHOR_RAW: RawUnitData = RawUnitData {
     collision: crate::engine_constants::HULL_REGULAR.0,
     bound: crate::engine_constants::HULL_REGULAR.1,
     ancient: true,
+    is_summoned: true,
     bounty_gold: (50, 50),
     ..RawUnitData::DEFAULT
 };
@@ -1326,6 +1353,7 @@ pub const UNDERLORD_PORTAL_RAW: RawUnitData = RawUnitData {
     collision: crate::engine_constants::HULL_FILLER.0,
     bound: crate::engine_constants::HULL_FILLER.1,
     ancient: true,
+    is_summoned: true,
     ..RawUnitData::DEFAULT
 };
 pub const UNDYING_TOMBSTONE_1_RAW: RawUnitData = RawUnitData {
@@ -1339,6 +1367,7 @@ pub const UNDYING_TOMBSTONE_1_RAW: RawUnitData = RawUnitData {
     collision: crate::engine_constants::HULL_REGULAR.0,
     bound: crate::engine_constants::HULL_REGULAR.1,
     ancient: true,
+    is_summoned: true,
     bounty_gold: (125, 125),
     ..RawUnitData::DEFAULT
 };
@@ -1353,6 +1382,7 @@ pub const UNDYING_TOMBSTONE_2_RAW: RawUnitData = RawUnitData {
     collision: crate::engine_constants::HULL_REGULAR.0,
     bound: crate::engine_constants::HULL_REGULAR.1,
     ancient: true,
+    is_summoned: true,
     bounty_gold: (150, 150),
     ..RawUnitData::DEFAULT
 };
@@ -1367,6 +1397,7 @@ pub const UNDYING_TOMBSTONE_3_RAW: RawUnitData = RawUnitData {
     collision: crate::engine_constants::HULL_REGULAR.0,
     bound: crate::engine_constants::HULL_REGULAR.1,
     ancient: true,
+    is_summoned: true,
     bounty_gold: (175, 175),
     ..RawUnitData::DEFAULT
 };
@@ -1381,6 +1412,7 @@ pub const UNDYING_TOMBSTONE_4_RAW: RawUnitData = RawUnitData {
     collision: crate::engine_constants::HULL_REGULAR.0,
     bound: crate::engine_constants::HULL_REGULAR.1,
     ancient: true,
+    is_summoned: true,
     bounty_gold: (200, 200),
     ..RawUnitData::DEFAULT
 };
@@ -1400,6 +1432,7 @@ pub const UNDYING_TOMBSTONE_ZOMBIE_RAW: RawUnitData = RawUnitData {
     night_vision: 800,
     collision: crate::engine_constants::HULL_SMALLEST.0,
     bound: crate::engine_constants::HULL_SMALLEST.1,
+    can_be_dominated: false,
     ..RawUnitData::DEFAULT
 };
 pub const VENOMANCER_PLAGUE_WARD_RAW: RawUnitData = RawUnitData {
@@ -1442,6 +1475,7 @@ pub const VISAGE_FAMILIAR_1_RAW: RawUnitData = RawUnitData {
     bound: crate::engine_constants::HULL_REGULAR.1,
     ancient: true,
     creep_hero: true,
+    is_summoned: true,
     bounty_gold: (100, 100),
     bounty_xp: 41,
     ..RawUnitData::DEFAULT
@@ -1466,6 +1500,7 @@ pub const VISAGE_FAMILIAR_2_RAW: RawUnitData = RawUnitData {
     bound: crate::engine_constants::HULL_REGULAR.1,
     ancient: true,
     creep_hero: true,
+    is_summoned: true,
     bounty_gold: (100, 100),
     bounty_xp: 41,
     ..RawUnitData::DEFAULT
@@ -1490,6 +1525,7 @@ pub const VISAGE_FAMILIAR_3_RAW: RawUnitData = RawUnitData {
     bound: crate::engine_constants::HULL_REGULAR.1,
     ancient: true,
     creep_hero: true,
+    is_summoned: true,
     bounty_gold: (100, 100),
     bounty_xp: 41,
     ..RawUnitData::DEFAULT
@@ -1513,6 +1549,7 @@ pub const WARLOCK_GOLEM_RAW: RawUnitData = RawUnitData {
     bound: crate::engine_constants::HULL_HERO.1,
     ancient: true,
     creep_hero: true,
+    is_summoned: true,
     bounty_gold: (100, 100),
     bounty_xp: 98,
     ..RawUnitData::DEFAULT
@@ -1536,6 +1573,7 @@ pub const WARLOCK_MINOR_IMP_RAW: RawUnitData = RawUnitData {
     night_vision: 800,
     collision: crate::engine_constants::HULL_SMALL.0,
     bound: crate::engine_constants::HULL_SMALL.1,
+    is_summoned: true,
     bounty_gold: (3, 3),
     bounty_xp: 17,
     ..RawUnitData::DEFAULT
@@ -1570,6 +1608,7 @@ pub const WRAITH_KING_SKELETON_WARRIOR_RAW: RawUnitData = RawUnitData {
     night_vision: 600,
     collision: crate::engine_constants::HULL_SMALLEST.0,
     bound: crate::engine_constants::HULL_SMALLEST.1,
+    is_summoned: true,
     ..RawUnitData::DEFAULT
 };
 pub const ZEUS_CLOUD_RAW: RawUnitData = RawUnitData {

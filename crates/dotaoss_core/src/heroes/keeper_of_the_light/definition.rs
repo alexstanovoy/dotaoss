@@ -12,7 +12,8 @@ pub const WILL_O_WISP_UNIT: UnitDef = crate::unit_data::IGNIS_FATUUS_DEF
     .with_bounty_gold(
         GoldRange::exactly(data::KEEPER_OF_THE_LIGHT_WILL_O_WISP_V.bounty.first().int()),
     )
-    .with_hit_count(Some(HitCount::pips(false)));
+    .with_hit_count(Some(HitCount::pips(false)))
+    .with_takes_orders(false);
 pub const ILLUMINATE: AbilityDef = ability_from_data(
     AbilityId::ILLUMINATE,
     &data::KEEPER_OF_THE_LIGHT_ILLUMINATE,

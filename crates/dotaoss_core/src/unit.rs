@@ -216,6 +216,14 @@ pub struct UnitDef {
     /// Whether it is a Dota creep-hero (`ConsideredHero = 1`: Brewlings, Familiars, Warlock
     /// Golems, Astral Spirit, Spirit Bear).
     pub creep_hero: bool,
+    /// Whether creep conversion spells and items (`Holy Persuasion`, `Helm of the Dominator`)
+    /// may dominate this unit (`CanBeDominated`, defaulting to `true`).
+    pub can_be_dominated: bool,
+    /// Whether this unit is flagged as a summoned unit (`IsSummoned = 1`), taking summon bonus
+    /// damage from effects like Storm Brewling's Dispel Magic.
+    pub is_summoned: bool,
+    /// Whether this unit accepts player orders rather than being purely AI- or script-driven.
+    pub takes_orders: bool,
     /// Whether standing inside a neutral camp's trigger volume blocks the camp from spawning.
     pub blocks_camp: bool,
     /// Attacks only land when launched from one of the map's boss zones.
@@ -325,6 +333,9 @@ impl UnitDef {
         with_hit_count: hit_count: Option<HitCount>,
         with_ancient: ancient: bool,
         with_creep_hero: creep_hero: bool,
+        with_can_be_dominated: can_be_dominated: bool,
+        with_is_summoned: is_summoned: bool,
+        with_takes_orders: takes_orders: bool,
         with_blocks_camp: blocks_camp: bool,
         with_pit_attacked: pit_attacked: bool,
         with_bounty_gold: bounty_gold: GoldRange,
@@ -485,6 +496,9 @@ pub(crate) const BARE_UNIT: UnitDef = UnitDef {
     hit_count: None,
     ancient: false,
     creep_hero: false,
+    can_be_dominated: true,
+    is_summoned: false,
+    takes_orders: true,
     blocks_camp: true,
     pit_attacked: false,
     bounty_gold: GoldRange::ZERO,
@@ -758,6 +772,12 @@ pub const SIEGE_CREEP: UnitDef = MELEE_CREEP
     .with_bounty_gold(rules::SIEGE_CREEP_BOUNTY)
     .with_bounty_xp(rules::SIEGE_CREEP_XP)
     .with_hp_regen(crate::PerSecond::ZERO)
+    .with_can_be_dominated(
+        crate::creep_data::GOODGUYS_SIEGE
+            .first("CanBeDominated")
+            .int()
+            != 0,
+    )
     .with_per_upgrade(NO_GROWTH);
 
 /// Standard hero hull `(collision, bound)` for `DOTA_HULL_SIZE_HERO` (`(27, 24)`).
@@ -1007,7 +1027,8 @@ pub static REMNANT_UNIT: UnitDef = crate::unit_data::EARTH_SPIRIT_STONE_DEF
     .with_max_hp(1)
     .with_hull(0, 0)
     .with_invulnerable(true)
-    .with_forced_move_immune(true);
+    .with_forced_move_immune(true)
+    .with_takes_orders(false);
 
 /// Ember Spirit's Fire Remnant (`npc_dota_ember_spirit_remnant`), which looks and is handled like
 /// the Stone one.
@@ -1016,7 +1037,8 @@ pub static FIRE_REMNANT_UNIT: UnitDef = crate::unit_data::EMBER_SPIRIT_REMNANT_D
     .with_max_hp(1)
     .with_hull(0, 0)
     .with_invulnerable(true)
-    .with_forced_move_immune(true);
+    .with_forced_move_immune(true)
+    .with_takes_orders(false);
 
 /// Whether a definition is one of the projected, non-interactive remnants.
 #[must_use]
@@ -1226,7 +1248,8 @@ pub const UNBREAKABLE_ITEM: UnitDef = GROUND_ITEM.with_invulnerable(true);
 /// The Radigull's one-pip egg (`npc_dota_radigull_egg`). An illusion attack spends a quarter-pip.
 pub const RADIGULL_EGG: UnitDef = crate::unit_data::RADIGULL_EGG_DEF
     .with_kind(UnitKind::Ward)
-    .with_hit_count(Some(HitCount::pips(false)));
+    .with_hit_count(Some(HitCount::pips(false)))
+    .with_takes_orders(false);
 
 // Book of the Dead's summons (`item_demonicon`): the level 3 Necronomicon bodies of the game's
 // `npc_units.txt` (client 7029), at the doubled health (2 * StatusHealth: 1600 for the Warrior,

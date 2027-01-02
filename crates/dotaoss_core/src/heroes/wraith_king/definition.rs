@@ -11,7 +11,8 @@ pub const WRAITH_KING: UnitDef = unit_from_hero_data(
 /// on first death; verified on Dota 7.42a build 7029).
 pub const SKELETON_WARRIOR_UNIT: UnitDef = crate::unit_data::WRAITH_KING_SKELETON_WARRIOR_DEF
     .with_kind(UnitKind::CreepNeutral)
-    .with_attack_backswing(440);
+    .with_attack_backswing(440)
+    .with_takes_orders(false);
 /// The most skeletons one Wraith King has.
 pub const MAX_SKELETONS_PER_OWNER: u16 = 24;
 /// The most Bone Guards that rise at once in a match.

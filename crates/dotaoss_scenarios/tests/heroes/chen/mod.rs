@@ -2360,7 +2360,6 @@ fn foe_from(s: &TestServer, viewer: SeatHandle, key: &str) -> UnitHandle {
 
 /// `npc_dota_unit_undying_zombie` cannot be dominated (`CanBeDominated` 0).
 #[test]
-#[ignore = "pv3 RED: whether a unit can be dominated is not asked"]
 fn holy_persuasion_refuses_a_tombstone_zombie() {
     let (mut s, [chen, undying]) = chen_against(
         Seat::dire(Hero::UNDYING)
@@ -2388,7 +2387,6 @@ fn holy_persuasion_refuses_a_tombstone_zombie() {
 
 /// `npc_dota_necronomicon_warrior_3` takes the same refusal from `npc_dota_necronomicon_warrior_1`.
 #[test]
-#[ignore = "pv3 RED: whether a unit can be dominated is not asked"]
 fn helm_of_the_dominator_refuses_a_book_of_the_dead_warrior() {
     let (mut s, [chen, sven]) = chen_against(
         Seat::dire(Hero::SVEN)

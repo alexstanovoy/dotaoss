@@ -52,6 +52,8 @@ const fn unit_def_from_raw(raw: &dotaoss_data::RawUnitData) -> UnitDef {
         bound: raw.bound,
         ancient: raw.ancient,
         creep_hero: raw.creep_hero,
+        can_be_dominated: raw.can_be_dominated,
+        is_summoned: raw.is_summoned,
         bounty_gold: GoldRange::new(raw.bounty_gold.0, raw.bounty_gold.1),
         bounty_xp: raw.bounty_xp,
         ..crate::unit::BARE_UNIT

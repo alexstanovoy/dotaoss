@@ -163,6 +163,15 @@ impl World {
         self.def.get(entity).is_some_and(|Def(def, _)| def.ancient)
     }
 
+    /// Whether `entity` carries the `IsSummoned` unit flag (summoned creeps that take summon bonus
+    /// damage, excluding the Spirit Bear).
+    #[inline]
+    pub fn is_summoned(&self, entity: Entity) -> bool {
+        self.def
+            .get(entity)
+            .is_some_and(|Def(def, _)| def.is_summoned)
+    }
+
     pub fn is_ancient_or_creep_hero(&self, entity: Entity) -> bool {
         self.is_ancient(entity) || self.is_creep_hero(entity)
     }

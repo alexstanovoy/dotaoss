@@ -1084,7 +1084,7 @@ impl World {
 
     /// Whether `target` is an ordinary creep eligible for creep conversion (`Holy Persuasion`,
     /// `Helm of the Dominator`, `Helm of the Overlord`), excluding heroes, creep-heroes,
-    /// siege creeps, Roshan, Tormentor, and Crystal Clone.
+    /// non-dominatable units (`CanBeDominated = 0`), Roshan, Tormentor, and Crystal Clone.
     pub fn is_capturable_creep(&self, caster: Entity, target: Entity) -> bool {
         if target == caster
             || !self.alive(caster)
@@ -1100,10 +1100,8 @@ impl World {
             return false;
         };
         kind_def(kind).creep
-            && !matches!(
-                kind,
-                UnitKind::CreepSiege | UnitKind::Roshan | UnitKind::Tormentor
-            )
+            && !matches!(kind, UnitKind::Roshan | UnitKind::Tormentor)
+            && self.def.get(target).is_some_and(|d| d.0.can_be_dominated)
     }
 
     /// Whether `target` can be dominated by `user` with Helm of the Dominator (`overlord = false`)

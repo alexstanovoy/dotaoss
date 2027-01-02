@@ -1346,7 +1346,6 @@ fn storm_and_bear() -> (TestServer, UnitHandle, UnitHandle) {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dispel Magic hurts a Spirit Bear as a summoned unit"]
 fn dispel_magic_does_not_hurt_a_spirit_bear() {
     let (mut s, storm, bear) = storm_and_bear();
     let cast = s.checkpoint();
