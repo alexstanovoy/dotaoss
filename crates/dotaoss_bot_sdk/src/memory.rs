@@ -723,16 +723,44 @@ fn capture_units(
     view: &dotaoss_proto::WorldView,
     mut held: Vec<KnownUnit>,
 ) -> Vec<KnownUnit> {
+    let meta = session.statics().metadata();
+    let map = session.map();
+    let catalogue = session.statics().catalogue();
+    let team = session.team();
+    let mut team_facts: [Option<(u16, dotaoss_core::admission::Facts<'_>)>; 5] =
+        [const { None }; 5];
+    let mut fact_count = 0usize;
+    for player in &view.players {
+        if player.team == team
+            && let Some(bit) = 1u16.checked_shl(u32::from(player.slot.index()))
+            && let Some(slot) = team_facts.get_mut(fact_count)
+        {
+            *slot = Some((
+                bit,
+                dotaoss_core::admission::Facts::new(
+                    view,
+                    player,
+                    map,
+                    meta.rules,
+                    catalogue,
+                    meta.cheats,
+                ),
+            ));
+            fact_count += 1;
+        }
+    }
+    let team_facts = &team_facts[..fact_count];
+
     let tracks = session.entities();
     held.truncate(tracks.len());
     let (over, new) = tracks.split_at(held.len());
     for (known, track) in held.iter_mut().zip(over) {
         known.unit.copy_from(&track.unit);
-        known.observe(session, view, track);
+        known.observe(view, team_facts, track);
     }
     held.extend(
         new.iter()
-            .map(|track| KnownUnit::capture(session, view, track)),
+            .map(|track| KnownUnit::capture(view, team_facts, track)),
     );
     assert!(
         held.is_sorted_by_key(|known| known.unit.id),
@@ -741,33 +769,25 @@ fn capture_units(
     held
 }
 
-fn controlled_mask(session: &BotSession, view: &dotaoss_proto::WorldView, unit: &UnitView) -> u16 {
+fn controlled_mask(
+    team_facts: &[Option<(u16, dotaoss_core::admission::Facts<'_>)>],
+    unit: &UnitView,
+) -> u16 {
     let mut mask = 0u16;
-    let meta = session.statics().metadata();
-    let map = session.map();
-    let catalogue = session.statics().catalogue();
-    for player in &view.players {
-        if player.team == session.team() {
-            let facts = dotaoss_core::admission::Facts::new(
-                view,
-                player,
-                map,
-                meta.rules,
-                catalogue,
-                meta.cheats,
-            );
-            if facts.controls(unit)
-                && let Some(bit) = 1u16.checked_shl(u32::from(player.slot.index()))
-            {
-                mask |= bit;
-            }
+    for (bit, facts) in team_facts.iter().flatten() {
+        if facts.controls(unit) {
+            mask |= *bit;
         }
     }
     mask
 }
 
 impl KnownUnit {
-    fn capture(session: &BotSession, view: &dotaoss_proto::WorldView, track: &EntityTrack) -> Self {
+    fn capture(
+        view: &dotaoss_proto::WorldView,
+        team_facts: &[Option<(u16, dotaoss_core::admission::Facts<'_>)>],
+        track: &EntityTrack,
+    ) -> Self {
         let mut known = Self {
             unit: track.unit.clone(),
             visible: false,
@@ -783,15 +803,15 @@ impl KnownUnit {
             offensive_power: 0.0,
             controlled_by: 0,
         };
-        known.observe(session, view, track);
+        known.observe(view, team_facts, track);
         known
     }
 
     /// Writes all that a track tells beside its unit. A field left out is a compile error here.
     fn observe(
         &mut self,
-        session: &BotSession,
         view: &dotaoss_proto::WorldView,
+        team_facts: &[Option<(u16, dotaoss_core::admission::Facts<'_>)>],
         track: &EntityTrack,
     ) {
         let Self {
@@ -813,7 +833,7 @@ impl KnownUnit {
             .units
             .binary_search_by_key(&track.unit.id, |unit| unit.id)
             .is_ok();
-        *controlled_by = controlled_mask(session, view, &track.unit);
+        *controlled_by = controlled_mask(team_facts, &track.unit);
         *last_visible = (track.last_seen_tick, track.unit.pos);
         *velocity = track.velocity;
         *activity = track.activity;
@@ -1107,13 +1127,13 @@ impl Memory {
         Self::default()
     }
 
-    /// Accept one complete baseline followed by contiguous turns. A bad frame leaves the last
+    /// Accept one complete baseline followed by strictly increasing turns. A bad frame leaves the last
     /// accepted observation intact.
     pub fn observe(&mut self, session: &BotSession) -> Result<&Snapshot, MemoryError> {
         self.observe_team(&[session])
     }
 
-    /// Accept one complete baseline followed by contiguous turns for all controlled seats of a team.
+    /// Accept one complete baseline followed by strictly increasing turns for all controlled seats of a team.
     pub fn observe_team(&mut self, sessions: &[&BotSession]) -> Result<&Snapshot, MemoryError> {
         let first = *sessions
             .first()
