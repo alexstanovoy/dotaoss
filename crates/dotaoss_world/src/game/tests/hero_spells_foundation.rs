@@ -1523,15 +1523,26 @@ fn ground_zone_views_bound_only_the_authorized_zones() {
             },
         ),
     );
+    let full = echo_world.view_full().ground_zones;
     let radiant = echo_world.view(Team::Radiant).ground_zones;
     assert_eq!(radiant.len(), 1);
-    let seen_echo = &radiant[0];
+    let full_near = full
+        .iter()
+        .find(|z| z.at == near)
+        .copied()
+        .expect("full view retains sighted Split Earth echo");
     assert_eq!(
-        seen_echo.inflictor,
+        full_near.inflictor,
         dotaoss_proto::Inflictor::Ability(AbilityId::SPLIT_EARTH)
     );
-    assert_eq!(seen_echo.at, near);
-    assert_eq!(seen_echo.remaining, dotaoss_proto::Ticks::ZERO);
+    assert_eq!(full_near.remaining, dotaoss_proto::Ticks::new(50));
+    assert_eq!(
+        radiant[0],
+        dotaoss_proto::GroundZoneView {
+            remaining: dotaoss_proto::Ticks::ZERO,
+            ..full_near
+        }
+    );
 }
 
 #[test]
