@@ -44,11 +44,18 @@ use memory::BodyMemory;
 use missiles::Missiles;
 use tracks::Tracks;
 
+/// Sequence number and tick when a standing order was sent for a body.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct StandingStamp {
+    seq: u32,
+    tick: u32,
+}
+
 /// Tracks when each controlled body last sent a standing move or attack order,
 /// so repeated orders that are no longer being carried out can be re-sent at bounded intervals.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct StandingClock {
-    bodies: Vec<(Option<EntityId>, Option<(u32, u32)>)>,
+    bodies: Vec<(Option<EntityId>, Option<StandingStamp>)>,
     hero: Option<EntityId>,
 }
 
@@ -89,12 +96,12 @@ impl StandingClock {
         }
         let key = self.normalize(*unit);
         let slot = upsert_bounded_body(&mut self.bodies, key, Option::is_none);
-        *slot = Some((seq, tick));
+        *slot = Some(StandingStamp { seq, tick });
     }
 
     fn reject(&mut self, seq: u32) {
         for (_, entry) in &mut self.bodies {
-            if entry.is_some_and(|(recorded, _)| recorded == seq) {
+            if entry.is_some_and(|stamp| stamp.seq == seq) {
                 *entry = None;
             }
         }
@@ -105,7 +112,7 @@ impl StandingClock {
         self.bodies
             .iter()
             .find(|(body, _)| *body == key)
-            .and_then(|(_, entry)| entry.map(|(_, tick)| tick))
+            .and_then(|(_, entry)| entry.map(|stamp| stamp.tick))
     }
 }
 

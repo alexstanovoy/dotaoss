@@ -336,10 +336,6 @@ impl NativeTeam {
     pub fn retired(&self) -> bool {
         self.requests.is_none()
     }
-    #[expect(
-        clippy::disallowed_types,
-        reason = "opt-in live host wall-clock deadline outside deterministic mode"
-    )]
     pub fn think(&mut self, session: &BotSession) -> Result<TeamTurn, NativeError> {
         self.think_team(&[session])
     }

@@ -239,7 +239,7 @@ fn repeated_walk_resends_after_displacement_manta_and_taunt_without_breaking_swi
                     let Some(ServerMsg::MatchStart { info }) = stream.next() else {
                         panic!("expected MatchStart");
                     };
-                    let pick = info.picks[seat].clone();
+                    let pick = info.picks[seat];
                     let mut session = BotSession::seat(
                         MatchStatic::new(&info).expect("statics"),
                         pick.slot,
