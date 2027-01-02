@@ -44,18 +44,11 @@ use memory::BodyMemory;
 use missiles::Missiles;
 use tracks::Tracks;
 
-/// Sequence number and tick when a standing order was sent for a body.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct StandingStamp {
-    seq: u32,
-    tick: u32,
-}
-
 /// Tracks when each controlled body last sent a standing move or attack order,
 /// so repeated orders that are no longer being carried out can be re-sent at bounded intervals.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct StandingClock {
-    bodies: Vec<(Option<EntityId>, Option<StandingStamp>)>,
+    bodies: Vec<(Option<EntityId>, Option<u32>)>,
     hero: Option<EntityId>,
 }
 
@@ -79,7 +72,7 @@ impl StandingClock {
         }
     }
 
-    fn record(&mut self, seq: u32, tick: u32, order: &IssuedOrder) {
+    fn record(&mut self, tick: u32, order: &IssuedOrder) {
         let IssuedOrder::Unit {
             unit,
             order,
@@ -96,15 +89,7 @@ impl StandingClock {
         }
         let key = self.normalize(*unit);
         let slot = upsert_bounded_body(&mut self.bodies, key, Option::is_none);
-        *slot = Some(StandingStamp { seq, tick });
-    }
-
-    fn reject(&mut self, seq: u32) {
-        for (_, entry) in &mut self.bodies {
-            if entry.is_some_and(|stamp| stamp.seq == seq) {
-                *entry = None;
-            }
-        }
+        *slot = Some(tick);
     }
 
     fn sent_at(&self, unit: Option<EntityId>) -> Option<u32> {
@@ -112,7 +97,7 @@ impl StandingClock {
         self.bodies
             .iter()
             .find(|(body, _)| *body == key)
-            .and_then(|(_, entry)| entry.map(|stamp| stamp.tick))
+            .and_then(|(_, entry)| *entry)
     }
 }
 
@@ -169,13 +154,15 @@ impl ReadyBotSeat<'_> {
     ) -> Result<u32, SubmitError<E>> {
         match self.seat.issue(command.clone(), seen, enqueue) {
             Ok(seq) => {
-                self.standing_sent
-                    .record(seq, self.latest().index(), &command);
+                self.standing_sent.record(self.latest().index(), &command);
                 self.item_uses
                     .record_sent(self.slot, seq, seen.index(), command, self.bodies);
                 Ok(seq)
             }
             Err(SubmitError::Issue(IssueError::Refused(reason))) => {
+                if self.seat.ledger().repeats(command.clone()) {
+                    self.standing_sent.record(self.latest().index(), &command);
+                }
                 self.item_uses
                     .record_local(self.slot, seen.index(), command, reason, self.bodies);
                 Err(SubmitError::Issue(IssueError::Refused(reason)))
@@ -192,8 +179,7 @@ impl ReadyBotSeat<'_> {
         enqueue: impl FnOnce(&OutgoingOrder) -> Result<(), E>,
     ) -> Result<u32, SubmitError<E>> {
         let seq = self.seat.issue_unchecked(command.clone(), seen, enqueue)?;
-        self.standing_sent
-            .record(seq, self.latest().index(), &command);
+        self.standing_sent.record(self.latest().index(), &command);
         self.item_uses
             .record_sent(self.slot, seq, seen.index(), command, self.bodies);
         Ok(seq)
@@ -348,7 +334,6 @@ impl BotSession {
                 let ingested = self.session.ingest(other, obs)?;
                 if let Ingested::Rejected { seq, reason } = ingested {
                     self.item_uses.reject(seq, reason);
-                    self.standing_sent.reject(seq);
                 }
                 Ok(ingested)
             }
@@ -462,7 +447,6 @@ impl BotSession {
     /// Rolls back an order the server refused.
     pub fn ingest_rejection(&mut self, seq: u32, reason: RejectReason) -> Ingested {
         self.item_uses.reject(seq, reason);
-        self.standing_sent.reject(seq);
         self.session.ingest_rejection(seq, reason)
     }
 

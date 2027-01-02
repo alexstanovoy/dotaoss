@@ -157,6 +157,12 @@ impl ReadySeat<'_> {
         self.latest
     }
 
+    /// Request ledger of standing orders for this seat.
+    #[must_use]
+    pub const fn ledger(&self) -> &super::OrderLedger {
+        self.session.ledger()
+    }
+
     /// Only a proven refusal prevents issuance. The host settles hidden facts, and
     /// `Verdict::Unknown` preserves its exact [`dotaoss_core::admission::UnknownReason`].
     pub fn check(&self, command: &IssuedOrder) -> Result<Verdict, IssueError> {

@@ -514,6 +514,305 @@ fn repeated_walk_resends_after_displacement_manta_and_taunt_without_breaking_swi
 }
 
 #[test]
+fn repeated_attack_after_target_dies_paces_resends_and_preserves_refusals() {
+    use dotaoss_bot_sdk::orders::{Delivery, delivery};
+    use dotaoss_bot_sdk::{BotSession, MAX_RECENT_REFUSALS};
+    use dotaoss_client_sdk::{IssueError, IssuedOrder, MatchStatic, SessionOptions, SubmitError};
+    use dotaoss_core::{DOTA_ID, map_of};
+    use dotaoss_gym::Game;
+    use dotaoss_proto::{
+        AttackTarget, Cheat, Order, OutgoingOrder, RejectReason, ServerMsg, UnitKind, Vec2,
+    };
+
+    let open = || {
+        let picks = vec![
+            Pick {
+                slot: SlotId::of::<0>(),
+                team: Team::Radiant,
+                hero: HeroId::SNIPER,
+            },
+            Pick {
+                slot: SlotId::of::<1>(),
+                team: Team::Dire,
+                hero: HeroId::AXE,
+            },
+        ];
+        let mut spec = MatchSpec::solo_mid(picks, 7, 20_000);
+        spec.cheats = true;
+        let (game, streams) = Game::<Player>::new(&spec).expect("match");
+        let sessions: Vec<_> = streams
+            .into_iter()
+            .enumerate()
+            .map(|(seat, stream)| {
+                let mut stream = stream.into_iter();
+                let Some(ServerMsg::MatchStart { info }) = stream.next() else {
+                    panic!("expected MatchStart");
+                };
+                let pick = info.picks[seat];
+                let mut session = BotSession::seat(
+                    MatchStatic::new(&info).expect("statics"),
+                    pick.slot,
+                    Some(pick.hero),
+                    SessionOptions::default(),
+                )
+                .expect("session");
+                for message in stream {
+                    session.ingest(message, &mut ()).expect("fold");
+                }
+                session
+            })
+            .collect();
+        (game, sessions)
+    };
+
+    let step = |game: &mut Game<Player>,
+                sessions: &mut [BotSession],
+                outbox: &mut [Vec<OutgoingOrder>]| {
+        for session in sessions.iter_mut() {
+            session.end_turn();
+        }
+        let batches: Vec<&[OutgoingOrder]> = outbox.iter().map(Vec::as_slice).collect();
+        let streams = game.step_batches(&batches).expect("step");
+        outbox.iter_mut().for_each(Vec::clear);
+        for (session, stream) in sessions.iter_mut().zip(streams) {
+            for message in stream {
+                session.ingest(message, &mut ()).expect("fold");
+            }
+        }
+    };
+
+    let send_unchecked = |sessions: &mut [BotSession],
+                          outbox: &mut [Vec<OutgoingOrder>],
+                          seat: usize,
+                          order: IssuedOrder| {
+        let mut ready = sessions[seat].seated().expect("seated");
+        let seen = ready.latest();
+        let out = &mut outbox[seat];
+        ready
+            .issue_unchecked(order, seen, |outgoing| {
+                out.push(outgoing.clone());
+                Ok::<_, core::convert::Infallible>(())
+            })
+            .expect("issued");
+    };
+
+    let [radiant, dire] = map_of(DOTA_ID).fountains;
+    let middle = Vec2::from_ints(
+        (radiant.x.to_int() + dire.x.to_int()) / 2,
+        (radiant.y.to_int() + dire.y.to_int()) / 2,
+    );
+
+    // 1. Gym / unchecked path: server rejects repeated attacks on dead target at most every 8 ticks
+    //    without flooding the refusal ring buffer.
+    {
+        let (mut game, mut sessions) = open();
+        let mut outbox = vec![Vec::new(); 2];
+        send_unchecked(
+            &mut sessions,
+            &mut outbox,
+            0,
+            IssuedOrder::cheat(Cheat::Teleport { at: middle }),
+        );
+        send_unchecked(
+            &mut sessions,
+            &mut outbox,
+            1,
+            IssuedOrder::cheat(Cheat::Teleport {
+                at: middle + Vec2::from_ints(300, 0),
+            }),
+        );
+        for _ in 0..5 {
+            step(&mut game, &mut sessions, &mut outbox);
+        }
+
+        let axe_id = sessions[0]
+            .current()
+            .expect("view")
+            .units
+            .iter()
+            .find(|u| u.team == Team::Dire && u.kind == UnitKind::Hero)
+            .expect("axe visible")
+            .id;
+        let attack = IssuedOrder::hero(Order::Attack {
+            target: AttackTarget::Unit(axe_id),
+        });
+
+        let mut sent_before = 0u32;
+        for _ in 0..60 {
+            if delivery(&sessions[0], attack.clone()) == Delivery::Send {
+                send_unchecked(&mut sessions, &mut outbox, 0, attack.clone());
+                sent_before += 1;
+            }
+            step(&mut game, &mut sessions, &mut outbox);
+        }
+        assert_eq!(
+            sent_before, 1,
+            "live attack repeat should send once while target lives"
+        );
+
+        send_unchecked(
+            &mut sessions,
+            &mut outbox,
+            1,
+            IssuedOrder::cheat(Cheat::Suicide),
+        );
+        for _ in 0..2 {
+            step(&mut game, &mut sessions, &mut outbox);
+        }
+        assert!(
+            sessions[0].current().expect("view").unit(axe_id).is_none(),
+            "axe should be dead and absent from view"
+        );
+
+        let mut sent_after = Vec::new();
+        for _ in 0..80 {
+            let tick = sessions[0].current().expect("view").tick.index();
+            if delivery(&sessions[0], attack.clone()) == Delivery::Send {
+                send_unchecked(&mut sessions, &mut outbox, 0, attack.clone());
+                sent_after.push(tick);
+            }
+            step(&mut game, &mut sessions, &mut outbox);
+        }
+        assert!(
+            (8..=11).contains(&sent_after.len()),
+            "refused repeat after target death must pace to ~10 sends over 80 ticks, got {} ({sent_after:?})",
+            sent_after.len()
+        );
+        for pair in sent_after.windows(2) {
+            assert!(
+                pair[1] - pair[0] >= 8,
+                "refused repeats must be spaced by at least 8 ticks: {sent_after:?}"
+            );
+        }
+        let refusals = sessions[0].refusals();
+        assert_eq!(
+            refusals.len(),
+            sent_after.len(),
+            "refusals retained should match paced sends without flooding"
+        );
+        assert!(
+            refusals.len() < MAX_RECENT_REFUSALS,
+            "refusal ring buffer must not saturate"
+        );
+        assert!(
+            refusals
+                .iter()
+                .all(|r| r.reason == RejectReason::UnknownTarget),
+            "expected UnknownTarget refusals, got: {refusals:?}"
+        );
+    }
+
+    // 2. Live / checked admission path: local refusals on a dead target also pace at 8 ticks
+    //    and do not flood the refusal ring buffer, while a first-time refused order retries immediately.
+    {
+        let (mut game, mut sessions) = open();
+        let mut outbox = vec![Vec::new(); 2];
+        send_unchecked(
+            &mut sessions,
+            &mut outbox,
+            0,
+            IssuedOrder::cheat(Cheat::Teleport { at: middle }),
+        );
+        send_unchecked(
+            &mut sessions,
+            &mut outbox,
+            1,
+            IssuedOrder::cheat(Cheat::Teleport {
+                at: middle + Vec2::from_ints(300, 0),
+            }),
+        );
+        for _ in 0..5 {
+            step(&mut game, &mut sessions, &mut outbox);
+        }
+
+        let axe_id = sessions[0]
+            .current()
+            .expect("view")
+            .units
+            .iter()
+            .find(|u| u.team == Team::Dire && u.kind == UnitKind::Hero)
+            .expect("axe visible")
+            .id;
+        let attack = IssuedOrder::hero(Order::Attack {
+            target: AttackTarget::Unit(axe_id),
+        });
+
+        assert_eq!(delivery(&sessions[0], attack.clone()), Delivery::Send);
+        {
+            let mut ready = sessions[0].seated().expect("seated");
+            let seen = ready.latest();
+            ready
+                .issue(attack.clone(), seen, |outgoing| {
+                    outbox[0].push(outgoing.clone());
+                    Ok::<_, core::convert::Infallible>(())
+                })
+                .expect("live attack admitted");
+        }
+        step(&mut game, &mut sessions, &mut outbox);
+        send_unchecked(
+            &mut sessions,
+            &mut outbox,
+            1,
+            IssuedOrder::cheat(Cheat::Suicide),
+        );
+        for _ in 0..2 {
+            step(&mut game, &mut sessions, &mut outbox);
+        }
+
+        let mut local_attempts = Vec::new();
+        for _ in 0..80 {
+            let tick = sessions[0].current().expect("view").tick.index();
+            if delivery(&sessions[0], attack.clone()) == Delivery::Send {
+                let mut ready = sessions[0].seated().expect("seated");
+                let seen = ready.latest();
+                let res = ready.issue(attack.clone(), seen, |outgoing| {
+                    outbox[0].push(outgoing.clone());
+                    Ok::<_, core::convert::Infallible>(())
+                });
+                assert!(
+                    matches!(
+                        res,
+                        Err(SubmitError::Issue(IssueError::Refused(
+                            RejectReason::UnknownTarget
+                        )))
+                    ),
+                    "expected local UnknownTarget refusal, got {res:?}"
+                );
+                local_attempts.push(tick);
+            }
+            step(&mut game, &mut sessions, &mut outbox);
+        }
+        assert!(
+            (8..=11).contains(&local_attempts.len()),
+            "local refused repeats must pace to ~10 attempts over 80 ticks, got {} ({local_attempts:?})",
+            local_attempts.len()
+        );
+        for pair in local_attempts.windows(2) {
+            assert!(
+                pair[1] - pair[0] >= 8,
+                "local refused repeats must be spaced by at least 8 ticks: {local_attempts:?}"
+            );
+        }
+        assert_eq!(sessions[0].refusals().len(), local_attempts.len());
+        assert!(sessions[0].refusals().len() < MAX_RECENT_REFUSALS);
+
+        // A fresh (non-repeat) order that is refused is not held back on the next tick.
+        let bogus_target = dotaoss_proto::EntityId::new(999_999, 1);
+        let fresh_attack = IssuedOrder::hero(Order::Attack {
+            target: AttackTarget::Unit(bogus_target),
+        });
+        assert_eq!(delivery(&sessions[0], fresh_attack.clone()), Delivery::Send);
+        send_unchecked(&mut sessions, &mut outbox, 0, fresh_attack.clone());
+        step(&mut game, &mut sessions, &mut outbox);
+        assert_eq!(
+            delivery(&sessions[0], fresh_attack),
+            Delivery::Send,
+            "a first refused order rolled out of the ledger must not be delayed"
+        );
+    }
+}
+
+#[test]
 fn match_spec_matches_lobby_seed_enables_default_neutral_items_and_hides_seed() {
     use dotaoss_core::DOTA_ID;
     use dotaoss_gym::{Game, LocalLobby};
