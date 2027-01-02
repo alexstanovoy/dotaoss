@@ -7,7 +7,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use proc_macro2::{Delimiter, Group, Ident, TokenStream, TokenTree};
+use proc_macro2::{Delimiter, Group, Ident, Spacing, TokenStream, TokenTree};
 use syn::parse::{Parse, ParseStream, Parser};
 
 /// Count associated constants, constructors, aliases, and macro references to kit IDs.
@@ -48,6 +48,12 @@ const CEILINGS: [(&str, usize, usize); 30] = [
 /// Exact shrink-only ceiling on generated `KitCalls` dispatch rows across
 /// `crates/dotaoss_sim/src/game/systems/kit_calls/*.rs` so cross-kit hooks cannot silently grow.
 const KIT_CALLS_ROW_CEILING: usize = 1514;
+
+/// Exact shrink-only ceiling on direct `== UnitKind::Hero` / `!= UnitKind::Hero` comparisons
+/// across `crates/dotaoss_sim/src` and `crates/kits/*/src`.
+/// Prefer explicit predicates (`World::is_hero`, `is_real_hero`, `is_hero_or_creep_hero`,
+/// or `matches_hero`) instead of raw `UnitKind::Hero` equality checks.
+const DIRECT_UNIT_KIND_HERO_CEILING: usize = 103;
 
 fn crates_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -160,6 +166,173 @@ fn generic_files_stay_within_their_kit_id_ceilings() {
         check_ceiling(path, "AbilityId", ability, actual_ability.len());
         check_ceiling(path, "EffectId", effect, actual_effect.len());
     }
+}
+
+#[test]
+fn direct_unit_kind_hero_comparisons_stay_within_ceiling() {
+    let mut files = Vec::new();
+    rust_files(&crates_root().join("dotaoss_sim/src"), true, &mut files).unwrap();
+    let kits_dir = crates_root().join("kits");
+    let mut kit_crates: Vec<PathBuf> = fs::read_dir(&kits_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_dir())
+        .collect();
+    kit_crates.sort_unstable();
+    for kit_crate in kit_crates {
+        rust_files(&kit_crate.join("src"), true, &mut files).unwrap();
+    }
+    files.sort_unstable();
+    let mut total = 0usize;
+    for file in files {
+        let source =
+            fs::read_to_string(&file).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
+        let hits = scan_direct_unit_kind_hero(&source)
+            .unwrap_or_else(|error| panic!("{}: {error}", file.display()));
+        total += hits.len();
+    }
+    check_ceiling(
+        "dotaoss_sim + kits",
+        "direct UnitKind::Hero comparison",
+        DIRECT_UNIT_KIND_HERO_CEILING,
+        total,
+    );
+}
+
+fn scan_direct_unit_kind_hero(source: &str) -> Result<Vec<usize>, proc_macro2::LexError> {
+    let mut lines = Vec::new();
+    scan_direct_unit_kind_hero_stream(source.parse()?, &mut lines);
+    Ok(lines)
+}
+
+fn scan_direct_unit_kind_hero_stream(stream: TokenStream, lines: &mut Vec<usize>) {
+    let tokens: Vec<_> = stream.into_iter().collect();
+    let mut idx = 0;
+    while idx < tokens.len() {
+        let rest = &tokens[idx..];
+        if let Some((inner, attr, remainder)) = attribute(rest) {
+            idx = tokens.len() - remainder.len();
+            if test_only(attr) {
+                if inner {
+                    return;
+                }
+                let after = after_test_node(&tokens[idx..]);
+                idx = tokens.len() - after.len();
+            } else {
+                scan_direct_unit_kind_hero_stream(attr.stream(), lines);
+            }
+            continue;
+        }
+        if is_eq_or_ne(rest) {
+            if starts_with_unit_kind_hero_expr(&rest[2..])
+                || ends_with_unit_kind_hero_expr(&tokens[..idx])
+            {
+                lines.push(tokens[idx].span().start().line);
+            }
+            idx += 2;
+            continue;
+        }
+        if let TokenTree::Group(group) = &tokens[idx] {
+            scan_direct_unit_kind_hero_stream(group.stream(), lines);
+        }
+        idx += 1;
+    }
+}
+
+fn is_eq_or_ne(tokens: &[TokenTree]) -> bool {
+    matches!(
+        tokens,
+        [TokenTree::Punct(first), second, ..]
+            if first.spacing() == Spacing::Joint
+                && matches!(first.as_char(), '=' | '!')
+                && punct(second, '=')
+    )
+}
+
+fn strip_unit_kind_hero_path(mut tokens: &[TokenTree]) -> Option<&[TokenTree]> {
+    if tokens.first().is_some_and(|token| punct(token, '&')) {
+        tokens = &tokens[1..];
+    }
+    tokens = after_colons(tokens).unwrap_or(tokens);
+    loop {
+        match tokens {
+            [TokenTree::Ident(ty), rest @ ..] if ty == "UnitKind" => {
+                let after = after_colons(rest)?;
+                if let [TokenTree::Ident(variant), tail @ ..] = after
+                    && variant == "Hero"
+                {
+                    return Some(tail);
+                }
+                return None;
+            }
+            [TokenTree::Ident(_), rest @ ..] => {
+                tokens = after_colons(rest)?;
+            }
+            _ => return None,
+        }
+    }
+}
+
+fn starts_with_unit_kind_hero_expr(tokens: &[TokenTree]) -> bool {
+    if let Some(tail) = strip_unit_kind_hero_path(tokens) {
+        return after_colons(tail).is_none();
+    }
+    let mut cur = after_colons(tokens).unwrap_or(tokens);
+    while let [TokenTree::Ident(id), rest @ ..] = cur {
+        if let Some(next) = after_colons(rest) {
+            cur = next;
+        } else if id == "Some"
+            && let [TokenTree::Group(group), ..] = rest
+            && group.delimiter() == Delimiter::Parenthesis
+        {
+            let inner: Vec<_> = group.stream().into_iter().collect();
+            return strip_unit_kind_hero_path(&inner).is_some_and(|tail| tail.is_empty());
+        } else {
+            return false;
+        }
+    }
+    false
+}
+
+fn ends_with_unit_kind_hero_expr(tokens: &[TokenTree]) -> bool {
+    match tokens {
+        [.., TokenTree::Ident(ty), c1, c2, TokenTree::Ident(variant)]
+            if ty == "UnitKind" && punct(c1, ':') && punct(c2, ':') && variant == "Hero" =>
+        {
+            true
+        }
+        [.., TokenTree::Ident(some), TokenTree::Group(group)]
+            if some == "Some" && group.delimiter() == Delimiter::Parenthesis =>
+        {
+            let inner: Vec<_> = group.stream().into_iter().collect();
+            strip_unit_kind_hero_path(&inner).is_some_and(|tail| tail.is_empty())
+        }
+        _ => false,
+    }
+}
+
+#[test]
+fn direct_unit_kind_hero_scanner_counts_eq_ne_and_skips_matches_and_tests() {
+    let source = r#"
+        fn runtime(kind: Option<&UnitKind>, raw: UnitKind) -> bool {
+            let a = raw == UnitKind::Hero;
+            let b = raw != dotaoss_proto::UnitKind::Hero;
+            let c = kind == Some(&UnitKind::Hero);
+            let d = Some(UnitKind::Hero) != kind.copied();
+            let e = UnitKind::Hero == raw;
+            let f = matches!(raw, UnitKind::Hero | UnitKind::CreepHero);
+            let g = match raw {
+                UnitKind::Hero => a == b,
+                _ => false,
+            };
+            a && b && c && d && e && f && g
+        }
+        #[cfg(test)]
+        mod tests {
+            fn check(k: UnitKind) -> bool { k == UnitKind::Hero }
+        }
+    "#;
+    assert_eq!(scan_direct_unit_kind_hero(source).unwrap().len(), 5);
 }
 
 fn check_ceiling(path: &str, kind: &str, ceiling: usize, actual: usize) {
