@@ -794,7 +794,6 @@ fn rolling_boulder_rolls_on_through_an_illusion() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Rolling Boulder rolls through a Spirit Bear"]
 fn rolling_boulder_stops_behind_a_spirit_bear() {
     let (mut s, [spirit, druid]) = TestServer::arena([
         Seat::rad(HeroId::EARTH_SPIRIT)

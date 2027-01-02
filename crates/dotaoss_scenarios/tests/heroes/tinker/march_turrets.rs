@@ -241,7 +241,6 @@ fn deploy_turrets_first_volley_on_a_revealed_target_keeps_the_spawn_interval() {
 
 /// The Turrets take a Spirit Bear for a hero.
 #[test]
-#[ignore = "pv3 RED: the Turrets of Tinker pass a Spirit Bear by (live they fire at it)"]
 fn turrets_fire_at_a_spirit_bear() {
     let (mut s, [tinker, druid]) = TestServer::arena([
         Seat::rad(HeroId::TINKER)

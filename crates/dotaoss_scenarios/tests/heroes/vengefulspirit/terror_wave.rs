@@ -408,7 +408,6 @@ fn stealing_vengeful_spirit() -> Seat {
 }
 
 #[test]
-#[ignore = "pv3 RED: Wave of Terror steals nothing from a Spirit Bear"]
 fn wave_of_terror_steals_from_a_spirit_bear() {
     let (mut s, [vengeful, _, _], bear) = with_spirit_bear(
         [

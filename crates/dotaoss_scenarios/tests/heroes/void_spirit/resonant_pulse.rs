@@ -281,7 +281,6 @@ fn with_spirit_bear(seats: [Seat; 2], bear_at: i32) -> (TestServer, [SeatHandle;
 }
 
 #[test]
-#[ignore = "pv3 RED: Resonant Pulse gains no barrier from a Spirit Bear"]
 fn resonant_pulse_barrier_grows_from_a_spirit_bear() {
     let (mut s, [void, _, _], bear) = with_spirit_bear(
         [

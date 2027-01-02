@@ -594,7 +594,6 @@ fn elder_titan_return_spirit_preserves_shadow_blade_invisibility() {
 
 /// Astral Spirit brings 80 damage back for a hero and 15 for a creep at rank 4.
 #[test]
-#[ignore = "pv3 RED: Astral Spirit counts a Spirit Bear as a hero (live +80 damage; dotaoss +15)"]
 fn astral_spirit_counts_a_spirit_bear_as_a_hero() {
     let (mut s, [et, druid]) = TestServer::arena([
         Seat::rad(HeroId::ELDER_TITAN)

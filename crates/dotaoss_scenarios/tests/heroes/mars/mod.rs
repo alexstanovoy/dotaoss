@@ -1917,7 +1917,6 @@ fn bulwark_draws_a_missile_aimed_at_an_allied_lane_creep() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dauntless does not count a Spirit Bear among the enemy heroes"]
 fn dauntless_counts_a_spirit_bear_as_an_enemy_hero() {
     let (mut s, [mars, druid], _bear) = against_a_bear(Seat::rad(HeroId::MARS).level(5), 300);
     s.hero(druid).at(arena_east(500)).hold();

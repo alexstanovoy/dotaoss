@@ -810,7 +810,6 @@ fn against_a_spirit_bear(
 
 /// A Spirit Bear is turned into a zombie as a hero is.
 #[test]
-#[ignore = "pv3 RED: a bitten Spirit Bear wears the zombie debuff for 3 s (dotaoss: heroes only)"]
 fn zombie_bite_turns_a_spirit_bear_into_a_zombie() {
     let (mut s, [und, _druid], bear) = against_a_spirit_bear(undying(), 200);
     let mark = s.checkpoint();

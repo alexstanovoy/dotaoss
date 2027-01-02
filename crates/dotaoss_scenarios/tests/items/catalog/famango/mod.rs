@@ -244,7 +244,6 @@ fn bear_at(s: &mut TestServer, druid: SeatHandle, at: dotaoss_proto::Vec2) -> Un
 
 /// Dota's Healing Lotus can be fed to an allied Spirit Bear, whom its script takes for a hero.
 #[test]
-#[ignore = "pv3 RED: a Healing Lotus cannot be fed to a Spirit Bear"]
 fn healing_lotus_can_be_fed_to_a_spirit_bear() {
     let (mut s, [feeder, druid]) = TestServer::arena([
         Seat::rad(HeroId::OMNIKNIGHT).level(10).item("item_famango"),

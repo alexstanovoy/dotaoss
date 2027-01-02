@@ -2495,7 +2495,6 @@ fn chen_beside_a_bear() -> (TestServer, SeatHandle, UnitHandle) {
 
 /// Live, an ally's Spirit Bear is one of the "allied heroes" the spell heals.
 #[test]
-#[ignore = "pv3 RED: Hand of God passes over an ally's Spirit Bear"]
 fn hand_of_god_heals_an_allys_spirit_bear() {
     let (mut s, chen, bear) = chen_beside_a_bear();
     s.set_hp(bear, 100);

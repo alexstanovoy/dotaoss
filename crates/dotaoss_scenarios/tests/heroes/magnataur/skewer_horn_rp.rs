@@ -621,7 +621,6 @@ fn against_a_bear(mine: Seat, dx: i32) -> (TestServer, [SeatHandle; 2], UnitHand
 }
 
 #[test]
-#[ignore = "pv3 RED: Skewer passes a Spirit Bear by"]
 fn skewer_drags_and_hurts_a_spirit_bear() {
     let magnus = Seat::rad(HeroId::MAGNATAUR).level(18).learn(Ab::SKEWER, 4);
     let (mut s, [magnus, _druid], bear) = against_a_bear(magnus, 200);
@@ -637,7 +636,6 @@ fn skewer_drags_and_hurts_a_spirit_bear() {
 }
 
 #[test]
-#[ignore = "pv3 RED: The attributes of Reverse Polarity leave a Spirit Bear out of the count"]
 fn reverse_polarity_attributes_count_a_spirit_bear() {
     let magnus = Seat::rad(HeroId::MAGNATAUR)
         .level(25)

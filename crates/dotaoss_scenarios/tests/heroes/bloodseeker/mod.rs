@@ -499,7 +499,6 @@ fn hero_and_bear(hero: SeatSpec) -> (TestServer, SeatHandle, UnitHandle) {
 }
 
 #[test]
-#[ignore = "pv3 RED: Sanguivore heals for a Spirit Bear as for a creep"]
 fn sanguivore_heals_for_a_spirit_bear_as_for_a_hero() {
     let (mut s, bloodseeker, bear) = hero_and_bear(Seat::rad(HeroId::BLOODSEEKER).level(18));
     s.hero(bloodseeker).set_vitals(Some(500), None);

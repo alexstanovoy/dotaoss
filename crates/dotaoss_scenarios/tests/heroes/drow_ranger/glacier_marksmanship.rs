@@ -386,7 +386,6 @@ fn glacier_grants_attack_range_bonus_to_allied_ranged_hero() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Spirit Bear beside Drow Ranger leaves Marksmanship on"]
 fn marksmanship_is_off_with_an_enemy_spirit_bear_beside_drow() {
     let (mut s, [drow, runner, druid]) = TestServer::arena([
         Seat::rad(HeroId::DROW_RANGER)

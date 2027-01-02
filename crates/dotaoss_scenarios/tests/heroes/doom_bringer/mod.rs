@@ -1441,7 +1441,6 @@ fn scorched_earth_goes_on_after_doom_dies() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Lvl ? Pain does not curse a Spirit Bear"]
 fn lvl_pain_curses_a_spirit_bear() {
     let (mut s, [doom, druid]) = TestServer::arena([
         Seat::rad(HeroId::DOOM_BRINGER).level(18),

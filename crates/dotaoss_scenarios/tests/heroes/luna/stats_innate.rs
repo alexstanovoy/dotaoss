@@ -186,7 +186,6 @@ fn lunar_blessing_stays_on_luna_in_astral_imprisonment() {
 
 /// The blessing is an aura for heroes, and a Spirit Bear is taken for one.
 #[test]
-#[ignore = "pv3 RED: Lunar Blessing leaves out an allied Spirit Bear"]
 fn lunar_blessing_reaches_an_allied_spirit_bear() {
     let (mut s, [druid, luna, sven]) = arena_passive([
         Seat::rad(HeroId::LONE_DRUID).level(18),

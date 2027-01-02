@@ -328,7 +328,6 @@ fn spirit_bear(s: &mut TestServer, druid: SeatHandle) -> UnitHandle {
 
 /// Live: the third hit leaves a counter of 3 on the bear and the fourth gives the four charges.
 #[test]
-#[ignore = "pv3 RED: hits on a Spirit Bear do not build Jingu Mastery"]
 fn jingu_mastery_counts_hits_on_a_spirit_bear() {
     let (mut s, [king, druid]) = TestServer::arena([
         rad(HeroId::MONKEY_KING)

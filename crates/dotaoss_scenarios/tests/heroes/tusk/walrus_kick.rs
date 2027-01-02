@@ -362,7 +362,6 @@ fn spirit_bear(s: &mut TestServer, druid: SeatHandle, at: Vec2) -> UnitHandle {
 
 /// Kicking a Spirit Bear costs the whole cooldown, as kicking a hero does.
 #[test]
-#[ignore = "pv3 RED: a kick at a Spirit Bear costs the whole 12 s (dotaoss 6 s)"]
 fn walrus_kick_on_a_spirit_bear_is_not_refunded_like_a_creep() {
     let (mut s, [tusk, druid]) = TestServer::arena([
         quiet_rad(HeroId::TUSK).level(18).scepter(),

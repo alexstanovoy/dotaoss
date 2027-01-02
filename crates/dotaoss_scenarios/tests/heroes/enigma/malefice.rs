@@ -388,7 +388,6 @@ fn malefice_shard_continues_spawning_eidolons_after_enigma_dies() {
 
 /// The Shard "creates an Eidolon next to enemy Hero targets every instance of Malefice stun".
 #[test]
-#[ignore = "pv3 RED: Malefice's Shard calls its Eidolons for a Spirit Bear (live they strike it for 90 to 106; dotaoss 0)"]
 fn malefice_shard_calls_an_eidolon_beside_a_spirit_bear() {
     let (mut s, [enigma, druid]) = TestServer::arena([
         Seat::rad(HeroId::ENIGMA)

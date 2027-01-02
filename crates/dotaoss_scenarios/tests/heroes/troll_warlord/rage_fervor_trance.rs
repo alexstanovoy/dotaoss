@@ -753,7 +753,6 @@ fn spirit_bear(s: &mut TestServer, druid: SeatHandle, at: Vec2) -> UnitHandle {
 
 /// Battle Trance goes for the closest hero, and a Spirit Bear counts as one.
 #[test]
-#[ignore = "pv3 RED: Battle Trance takes a Spirit Bear for a hero (dotaoss passes it by)"]
 fn battle_trance_attacks_a_spirit_bear_nearer_than_a_hero() {
     let (mut s, [troll, druid]) = TestServer::arena([
         rad(HeroId::TROLL_WARLORD)

@@ -508,7 +508,6 @@ fn bear_at(s: &mut TestServer, druid: SeatHandle, east: i32) -> UnitHandle {
 
 /// Live: a Spirit Bear 400 away ends Blur; a golem or a Manta image does not.
 #[test]
-#[ignore = "pv3 RED: a Spirit Bear's nearness ends Blur (dotaoss passes it by)"]
 fn blur_ends_as_a_spirit_bear_comes_near() {
     let (mut s, [assassin, druid]) = TestServer::arena([
         Seat::rad(HeroId::PHANTOM_ASSASSIN).level(20),

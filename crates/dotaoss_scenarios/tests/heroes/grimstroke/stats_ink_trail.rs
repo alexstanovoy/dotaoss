@@ -357,7 +357,6 @@ fn druid(east: i32) -> Seat {
 
 /// Ink Trail lies on a Spirit Bear as on any enemy hero.
 #[test]
-#[ignore = "pv3 RED: a Spirit Bear gets no Ink Trail"]
 fn ink_trail_is_laid_on_a_spirit_bear() {
     let (mut s, [grimstroke, druid]) = duel(
         Seat::rad(HeroId::GRIMSTROKE)

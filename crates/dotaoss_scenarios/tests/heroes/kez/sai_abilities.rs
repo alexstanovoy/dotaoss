@@ -906,7 +906,6 @@ fn ravens_veil_marks_an_illusion() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Raven's Veil passes a Spirit Bear by"]
 fn ravens_veil_marks_a_spirit_bear() {
     let druid = Seat::dire(HeroId::LONE_DRUID).east(600).level(20);
     let (mut s, [kez, druid]) = kez_before_ravens_veil(druid);

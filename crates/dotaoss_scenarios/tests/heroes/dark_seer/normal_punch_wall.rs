@@ -640,7 +640,6 @@ fn bear_at(s: &mut TestServer, druid: SeatHandle, at: dotaoss_proto::Vec2) -> Un
 
 /// Dota's punch lands on a Spirit Bear, which its script counts among heroes.
 #[test]
-#[ignore = "pv3 RED: Normal Punch passes a Spirit Bear by"]
 fn normal_punch_strikes_a_spirit_bear() {
     let (mut s, [seer, druid]) = TestServer::arena([
         Seat::rad(HeroId::DARK_SEER)

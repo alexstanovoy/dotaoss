@@ -598,7 +598,6 @@ fn with_spirit_bear(seats: [Seat; 2], bear_at: i32) -> (TestServer, [SeatHandle;
 }
 
 #[test]
-#[ignore = "pv3 RED: Soul Assumption gathers nothing from damage dealt to a Spirit Bear"]
 fn soul_assumption_gathers_damage_dealt_to_a_spirit_bear() {
     let (mut s, [visage, ally, _], bear) = with_spirit_bear(
         [

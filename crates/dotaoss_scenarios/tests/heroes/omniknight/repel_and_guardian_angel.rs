@@ -326,7 +326,6 @@ fn guardian_angel_protects_friendly_summons() {
 
 /// Repel takes whatever counts as a hero, a Spirit Bear among them.
 #[test]
-#[ignore = "pv3 RED: Repel may be cast on an allied Spirit Bear (dotaoss refuses)"]
 fn repel_protects_an_allied_spirit_bear() {
     let (mut s, [omni, druid]) = TestServer::arena([
         Seat::rad(HeroId::OMNIKNIGHT)

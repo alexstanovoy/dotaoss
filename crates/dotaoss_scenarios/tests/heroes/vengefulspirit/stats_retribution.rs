@@ -739,7 +739,6 @@ fn retribution_goes_over_to_the_images_of_the_killer() {
 
 /// Her aura reaches the Spirit Bear of an ally.
 #[test]
-#[ignore = "pv3 RED: Vengeance Aura passes an allied Spirit Bear by (live the bear wears it)"]
 fn vengeance_aura_reaches_an_allied_spirit_bear() {
     let (mut s, [_venge, druid, _foe]) = TestServer::arena([
         Seat::rad(HeroId::VENGEFUL_SPIRIT)

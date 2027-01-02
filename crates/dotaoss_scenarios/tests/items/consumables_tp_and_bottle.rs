@@ -1555,7 +1555,6 @@ fn beside_a_wounded_bear(item: &str) -> (TestServer, dotaoss_testkit::SeatHandle
 /// The Bottle is used on an allied hero. Live a creep-hero is one: it costs a charge and restores
 /// the whole 110.
 #[test]
-#[ignore = "pv3 RED: a Bottle is refused on an allied creep-hero"]
 fn bottle_restores_an_allied_spirit_bear() {
     let (mut s, kunkka, bear) = beside_a_wounded_bear("item_bottle");
     s.hero(kunkka)

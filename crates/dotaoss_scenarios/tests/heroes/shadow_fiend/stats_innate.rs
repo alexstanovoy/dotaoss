@@ -296,7 +296,6 @@ fn necromastery_aegis_death_preserves_souls_and_releases_requiem() {
 /// A hero's fall is worth four souls, and the fall of a Spirit Bear as much: 20 damage at level 30,
 /// where no experience can raise Shadow Fiend's own.
 #[test]
-#[ignore = "pv3 RED: the fall of a Spirit Bear is worth four souls (live 4; dotaoss 1)"]
 fn necromastery_takes_four_souls_from_a_spirit_bear() {
     let fiend = Seat::rad(HeroId::SHADOW_FIEND)
         .level(30)

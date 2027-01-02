@@ -226,7 +226,6 @@ fn largo_encore_shard_repeats_healing_salve_and_clarity_onto_largo() {
 /// "Whenever Largo applies a Unit Target buff to a friendly hero, he also gets the buff." Live a
 /// creep-hero is a friendly hero to it.
 #[test]
-#[ignore = "pv3 RED: Encore does not repeat a buff laid on an allied creep-hero"]
 fn encore_shard_repeats_a_buff_laid_on_a_spirit_bear() {
     let (mut s, [largo, druid, _]) = TestServer::arena([
         Seat::rad(HeroId::LARGO)

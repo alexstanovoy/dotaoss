@@ -1789,7 +1789,6 @@ fn a_resisting_hero_is_held_by_a_thread_of_fate_for_its_whole_six_seconds() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Weaver ties no thread to a Spirit Bear"]
 fn a_thread_of_fate_is_tied_to_a_spirit_bear_as_to_a_hero() {
     let bear_ability = dotaoss_core::ABILITIES
         .iter()

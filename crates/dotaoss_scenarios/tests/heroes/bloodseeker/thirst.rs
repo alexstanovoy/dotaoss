@@ -282,7 +282,6 @@ fn hero_and_bear(hero: SeatSpec) -> (TestServer, SeatHandle, UnitHandle) {
 }
 
 #[test]
-#[ignore = "pv3 RED: Thirst passes the wounds of a Spirit Bear by"]
 fn thirst_quickens_bloodseeker_for_the_wounds_of_a_spirit_bear() {
     let (mut s, bloodseeker, bear) = hero_and_bear(
         Seat::rad(HeroId::BLOODSEEKER)

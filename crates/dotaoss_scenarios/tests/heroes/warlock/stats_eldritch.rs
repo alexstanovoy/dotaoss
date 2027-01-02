@@ -357,7 +357,6 @@ fn a_minor_imp_with_no_prey_marches_on_an_enemy_tower() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Spirit Bear takes a creep's half of the blast"]
 fn a_minor_imp_hurts_a_spirit_bear_as_much_as_a_hero() {
     let bear_ability = dotaoss_core::ABILITIES
         .iter()

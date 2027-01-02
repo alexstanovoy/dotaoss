@@ -1221,7 +1221,6 @@ fn druid(east: i32) -> Seat {
 
 /// A Spirit Bear is a hero: tendrils that reached him charge the burst and the stun of Ink Swell.
 #[test]
-#[ignore = "pv3 RED: a Spirit Bear does not charge the burst and the stun of Ink Swell"]
 fn ink_swell_is_charged_by_a_spirit_bear() {
     let (mut s, [grimstroke, druid]) = duel(
         Seat::rad(HeroId::GRIMSTROKE)
@@ -1240,7 +1239,6 @@ fn ink_swell_is_charged_by_a_spirit_bear() {
 
 /// Soulbind binds its target to a Spirit Bear nearby: he is an allied hero.
 #[test]
-#[ignore = "pv3 RED: Soulbind does not take a Spirit Bear for the second hero"]
 fn soulbind_binds_a_hero_to_a_spirit_bear() {
     let (mut s, [grimstroke, druid]) = duel(
         Seat::rad(HeroId::GRIMSTROKE)
@@ -1259,7 +1257,6 @@ fn soulbind_binds_a_hero_to_a_spirit_bear() {
 
 /// Soulbind can be cast on a Spirit Bear, and binds him to his druid.
 #[test]
-#[ignore = "pv3 RED: Soulbind cannot be cast on a Spirit Bear"]
 fn soulbind_can_be_cast_on_a_spirit_bear() {
     let (mut s, [grimstroke, druid]) = duel(
         Seat::rad(HeroId::GRIMSTROKE)

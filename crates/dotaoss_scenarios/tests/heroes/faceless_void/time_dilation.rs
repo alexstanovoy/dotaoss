@@ -388,7 +388,6 @@ fn void_with_dilation() -> Seat {
 
 /// One stack of the Shard's buff is 12% movement speed at rank 4: 300 becomes 336.
 #[test]
-#[ignore = "pv3 RED: the Time Dilation Shard buff counts a Spirit Bear (live 336 speed; dotaoss 300)"]
 fn time_dilation_shard_buff_counts_a_spirit_bear() {
     let (mut s, [void, druid]) = TestServer::arena([
         void_with_dilation().shard(),

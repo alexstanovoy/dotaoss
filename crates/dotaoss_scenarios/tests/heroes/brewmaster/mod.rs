@@ -1360,7 +1360,6 @@ fn dispel_magic_does_not_hurt_a_spirit_bear() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Storm Cyclone lifts a Spirit Bear for as long as a creep"]
 fn storm_cyclone_holds_a_spirit_bear_no_longer_than_a_hero() {
     let (mut s, storm, bear) = storm_and_bear();
     s.unit(storm).cast_on(Ab::STORM_CYCLONE, bear).until_cast();

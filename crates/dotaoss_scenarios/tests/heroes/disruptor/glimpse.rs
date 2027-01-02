@@ -458,7 +458,6 @@ fn bear_at(s: &mut TestServer, druid: SeatHandle, at: dotaoss_proto::Vec2) -> Un
 
 /// Dota remembers where a Spirit Bear was four seconds ago as it does a hero.
 #[test]
-#[ignore = "pv3 RED: Glimpse leaves a Spirit Bear where it stands"]
 fn glimpse_sends_a_spirit_bear_back() {
     let (mut s, [disruptor, druid]) = TestServer::arena([
         Seat::rad(HeroId::DISRUPTOR).level(10).learn(Ab::GLIMPSE, 4),

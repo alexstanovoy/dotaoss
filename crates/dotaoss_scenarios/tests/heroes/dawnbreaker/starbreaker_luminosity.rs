@@ -695,7 +695,6 @@ fn bear_at(s: &mut TestServer, druid: SeatHandle, at: dotaoss_proto::Vec2) -> Un
 /// Dota takes the creeps' share off Luminosity's heal for creeps alone: a Spirit Bear mends her
 /// as a hero does, by half of the crit's 119 to 134 and not by three tenths of it.
 #[test]
-#[ignore = "pv3 RED: a Spirit Bear mends Dawnbreaker as little as a creep"]
 fn luminosity_heals_in_full_from_a_spirit_bear() {
     let (mut s, [dawn, druid]) = TestServer::arena([
         Seat::rad(HeroId::DAWNBREAKER)
@@ -726,7 +725,6 @@ fn luminosity_heals_in_full_from_a_spirit_bear() {
 /// Luminosity mends a Spirit Bear near Dawnbreaker as it mends the heroes there: by half of what
 /// it heals her for. A lane creep beside them gets nothing.
 #[test]
-#[ignore = "pv3 RED: Luminosity passes an allied Spirit Bear by"]
 fn luminosity_heals_an_allied_spirit_bear() {
     let (mut s, [dawn, druid, foe]) = TestServer::arena([
         Seat::rad(HeroId::DAWNBREAKER)

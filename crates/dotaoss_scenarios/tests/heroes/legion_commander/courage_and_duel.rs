@@ -816,7 +816,6 @@ fn duel_sent_back_by_lotus_orb_silences_and_taunts_its_caster() {
 /// Lifesteal is whole from heroes and 60% from creeps, and live a creep-hero is a hero to it. Seven
 /// swings of Lina, each broken off before it lands, draw one counterattack on the Spirit Bear.
 #[test]
-#[ignore = "pv3 RED: Moment of Courage leeches from a creep-hero as from a creep"]
 fn moment_of_courage_leeches_in_full_from_a_spirit_bear() {
     let (mut s, [legion, druid, lina]) = TestServer::arena([
         Seat::rad(HeroId::LEGION_COMMANDER)

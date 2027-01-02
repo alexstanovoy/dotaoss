@@ -1888,7 +1888,6 @@ fn a_second_shield_rune_makes_the_barrier_whole_again() {
 
 /// Live: ordered to a rune, the bear takes it and wears the haste.
 #[test]
-#[ignore = "pv3 RED: a Spirit Bear is refused a rune"]
 fn a_spirit_bear_takes_a_rune() {
     let (mut s, [druid, _]) = TestServer::arena([
         rad(HeroId::LONE_DRUID).level(10),

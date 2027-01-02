@@ -5485,7 +5485,6 @@ fn neutral_beside_a_bear(kind: NeutralKind) -> (TestServer, UnitHandle, UnitHand
 
 /// 1.6 seconds for a hero and 3 for anything else.
 #[test]
-#[ignore = "pv3 RED: War Stomp stuns a Spirit Bear for as long as a creep"]
 fn war_stomp_stuns_a_spirit_bear_as_briefly_as_a_hero() {
     let (mut s, conqueror, bear) = neutral_beside_a_bear(NeutralKind::CentaurKhan);
     s.unit(conqueror)
@@ -5499,7 +5498,6 @@ fn war_stomp_stuns_a_spirit_bear_as_briefly_as_a_hero() {
 
 /// 75 damage to a hero and 150 to a creep, before magic resistance.
 #[test]
-#[ignore = "pv3 RED: Hurl Boulder hits a Spirit Bear as hard as a creep"]
 fn a_shard_golems_boulder_hits_a_spirit_bear_as_softly_as_a_hero() {
     let (mut s, shard, bear) = neutral_beside_a_bear(NeutralKind::MudGolemSplit);
     let mark = s.checkpoint();

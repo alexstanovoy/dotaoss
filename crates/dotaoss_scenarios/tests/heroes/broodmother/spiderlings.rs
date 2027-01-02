@@ -541,7 +541,6 @@ fn brood_beside_a_bear() -> (TestServer, [SeatHandle; 2], UnitHandle) {
 
 /// The bite stays 2 seconds on a hero and 6 on anything else, and live a Spirit Bear is a hero.
 #[test]
-#[ignore = "pv3 RED: a Spiderling's poison stays on a Spirit Bear as long as on a creep"]
 fn a_spiderlings_poison_leaves_a_spirit_bear_as_soon_as_a_hero() {
     let (mut s, [brood, druid], bear) = brood_beside_a_bear();
     let creep = s.spawn_demo_melee_creep(brood, Team::Dire, arena_offset(200, 200));
@@ -566,7 +565,6 @@ fn a_spiderlings_poison_leaves_a_spirit_bear_as_soon_as_a_hero() {
 /// "Healing from creeps is reduced by 40%": a creep-hero is no creep, and its death heals her
 /// in full, 4.6% of its health at level 18 on each of 6 beats.
 #[test]
-#[ignore = "pv3 RED: Spider's Milk takes the creep's cut off a creep-hero"]
 fn spiders_milk_heals_in_full_off_a_spirit_bear() {
     let (mut s, [brood, _], bear) = brood_beside_a_bear();
     let health = s.unit_view(bear).max_hp;

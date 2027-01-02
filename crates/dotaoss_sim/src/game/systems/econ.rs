@@ -1242,10 +1242,13 @@ impl World {
         }
     }
 
+    /// Dota's `IsHero`: any hero body, illusions included, and Lone Druid's Spirit Bear.
+    /// No other creep-hero counts as a hero here.
     pub fn is_hero(&self, entity: Entity) -> bool {
-        self.kind.get(entity).is_some_and(|kind| {
-            dotaoss_core::kind_def(*kind).target_class == dotaoss_core::TargetClass::Hero
-        })
+        self.is_spirit_bear(entity)
+            || self.kind.get(entity).is_some_and(|kind| {
+                dotaoss_core::kind_def(*kind).target_class == dotaoss_core::TargetClass::Hero
+            })
     }
 
     /// Keeps a risen hero's fountain invulnerability active while standing in its own fountain

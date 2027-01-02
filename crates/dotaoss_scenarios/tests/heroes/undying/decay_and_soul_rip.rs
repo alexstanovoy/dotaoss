@@ -376,7 +376,6 @@ fn decay_takes_the_health_of_the_strength_it_steals_whole() {
 
 /// A Spirit Bear is a hero to Decay.
 #[test]
-#[ignore = "pv3 RED: Decay takes a Spirit Bear for a creep (live steals 4 strength and deals the damage for a hero)"]
 fn decay_steals_strength_from_a_spirit_bear() {
     let (mut s, [undying, druid]) = TestServer::arena([
         Seat::rad(HeroId::UNDYING).level(12).learn(Ab::DECAY, 4),

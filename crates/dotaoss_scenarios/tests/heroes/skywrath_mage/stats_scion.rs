@@ -423,7 +423,6 @@ fn shield_of_the_scion_keeps_fractional_barrier_at_even_level() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shield of the Scion counts a bolt that lands on a Spirit Bear (live the barrier; dotaoss none)"]
 fn shield_of_the_scion_counts_a_bolt_that_lands_on_a_spirit_bear() {
     // Live: a bolt on the Spirit Bear gives the barrier and the intelligence, one on a Golem or a
     // Familiar gives neither.

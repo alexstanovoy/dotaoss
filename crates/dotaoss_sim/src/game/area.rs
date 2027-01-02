@@ -498,6 +498,11 @@ impl World {
     }
 
     fn admits_kind_and_filter(&self, query: AreaQuery, entity: Entity, kind: UnitKind) -> bool {
+        let kind = if self.is_spirit_bear(entity) {
+            UnitKind::Hero
+        } else {
+            kind
+        };
         let filter = query.filter;
         if filter.has(UnitFilter::EXCLUDE_ROSHAN) && kind == UnitKind::Roshan {
             return false;

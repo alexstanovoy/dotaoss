@@ -2,13 +2,14 @@
 //! and Shard Fetch (`lone_druid_spirit_bear_fetch`).
 
 use dotaoss_proto::{
-    AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, StatusFlags as Sf, Team, fixed,
+    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, StatusFlags as Sf, Team,
+    fixed,
 };
 use dotaoss_scenarios::Build as _;
 use dotaoss_scenarios::helpers::{arena_passive, dire, rad};
 use dotaoss_testkit::{
-    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
-    arena_offset,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, SeatSpec, TestServer, UnitHandle,
+    arena_east, arena_offset,
 };
 
 use super::{fx, ld_passive_vs_pudge, summon_bear_bound};
@@ -880,4 +881,118 @@ fn a_druid_who_walks_off_disarms_his_spirit_bear() {
         .pos
         .assert_outside(arena_east(0), dotaoss_proto::Fixed::from_int(600));
     s.observe(bear).disarmed.assert_true();
+}
+
+/// `hero`, an enemy Spirit Bear 150 east of them, and an enemy Sven 250 east of them.
+fn beside_a_bear(hero: SeatSpec) -> (TestServer, SeatHandle, SeatHandle, UnitHandle) {
+    let (mut s, [hero, sven, druid]) = TestServer::arena([
+        hero,
+        Seat::dire(HeroId::SVEN).east(250).level(10),
+        Seat::dire(HeroId::LONE_DRUID).east(1400).level(10),
+    ])
+    .passive()
+    .build();
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(150)).hold();
+    s.advance(300.ms());
+    (s, hero, sven, bear)
+}
+
+/// What the count read by `count` gains by the death of the bear, and then by that of Sven.
+fn bear_death_gains(hero: SeatSpec, count: impl Fn(&TestServer, SeatHandle) -> i64) -> (i64, i64) {
+    let (mut s, hero, sven, bear) = beside_a_bear(hero);
+    let start = count(&s, hero);
+    s.hero(hero).hit(bear, 30_000, DamageKind::Pure);
+    s.advance(500.ms());
+    s.observe(bear).alive.assert_false();
+    let by_the_bear = count(&s, hero);
+    s.hero(hero).hit(sven, 30_000, DamageKind::Pure);
+    s.advance(500.ms());
+    (by_the_bear - start, count(&s, hero) - by_the_bear)
+}
+
+fn bear_effect_stacks(effect: Ef) -> impl Fn(&TestServer, SeatHandle) -> i64 {
+    move |s, hero| s.view(hero).effect_stacks(effect).map_or(0, i64::from)
+}
+
+#[test]
+fn flesh_heap_gains_by_a_hero_and_not_by_a_spirit_bear() {
+    let (bear, hero) = bear_death_gains(
+        Seat::rad(HeroId::PUDGE).level(10),
+        bear_effect_stacks(Ef::FLESH_HEAP),
+    );
+    assert_eq!((bear, hero), (0, 1));
+}
+
+#[test]
+fn brain_drain_gains_by_a_hero_and_not_by_a_spirit_bear() {
+    let (bear, hero) = bear_death_gains(
+        Seat::rad(HeroId::SILENCER).level(10),
+        bear_effect_stacks(Ef::BRAIN_DRAIN_GAIN),
+    );
+    assert_eq!(bear, 0);
+    assert!(hero > 0);
+}
+
+#[test]
+fn galvanized_gains_by_a_hero_and_not_by_a_spirit_bear() {
+    let (bear, hero) = bear_death_gains(
+        Seat::rad(HeroId::STORM_SPIRIT).level(10),
+        bear_effect_stacks(Ef::GALVANIZED),
+    );
+    assert_eq!(bear, 0);
+    assert!(hero > 0);
+}
+
+#[test]
+fn urn_of_shadows_gains_by_a_hero_and_not_by_a_spirit_bear() {
+    let (bear, hero) = bear_death_gains(
+        Seat::rad(HeroId::SHADOW_FIEND).item(ItemId::URN_OF_SHADOWS),
+        |s, fiend| i64::from(s.view(fiend).item_charges(ItemId::URN_OF_SHADOWS)),
+    );
+    assert_eq!(bear, 0);
+    assert!(hero > 0);
+}
+
+#[test]
+fn essence_shift_keeps_agility_for_good_by_a_hero_and_not_by_a_spirit_bear() {
+    let (mut s, slark, sven, bear) = beside_a_bear(Seat::rad(HeroId::SLARK).level(10));
+    let kept = bear_effect_stacks(Ef::ESSENCE_SHIFT_PERMANENT);
+    s.hero(slark).attack(bear).until_hit_on(bear);
+    s.hero(slark).stop();
+    s.hero(slark).hit(bear, 30_000, DamageKind::Pure);
+    s.advance(500.ms());
+    s.observe(bear).alive.assert_false();
+    assert_eq!(kept(&s, slark), 0);
+    s.hero(slark).attack(sven).until_hit_on(sven);
+    s.hero(slark).stop();
+    s.hero(slark).hit(sven, 30_000, DamageKind::Pure);
+    s.advance(500.ms());
+    assert_eq!(kept(&s, slark), 1);
+}
+
+#[test]
+fn jinada_steals_gold_off_a_hero_and_not_off_a_spirit_bear() {
+    let hunter = Seat::rad(HeroId::BOUNTY_HUNTER)
+        .level(10)
+        .learn(Ab::JINADA, 4);
+    let (mut s, hunter, sven, bear) = beside_a_bear(hunter);
+    let stolen = |s: &mut TestServer, strike: &dyn Fn(&mut TestServer)| {
+        let before = s.player(hunter).gold();
+        strike(s);
+        s.advance(200.ms());
+        s.player(hunter).gold() - before
+    };
+    let off_the_bear = stolen(&mut s, &|s| {
+        s.hero(hunter).attack(bear).until_hit_on(bear);
+        s.hero(hunter).stop();
+    });
+    s.advance(10.s());
+    let off_sven = stolen(&mut s, &|s| {
+        s.hero(hunter).attack(sven).until_hit_on(sven);
+        s.hero(hunter).stop();
+    });
+    assert!(off_sven >= 20, "off Sven {off_sven}");
+    assert!(off_the_bear < 20, "off the bear {off_the_bear}");
 }

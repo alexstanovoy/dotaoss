@@ -1068,7 +1068,6 @@ fn glaives_of_wisdom_give_back_intelligence_sooner_under_status_resistance() {
 /// A Glaive of rank four takes five intelligence, and so gives Silencer 60 mana, from a Spirit
 /// Bear too.
 #[test]
-#[ignore = "pv3 RED: Glaives of Wisdom steal from a Spirit Bear (live 5 intelligence; dotaoss 0)"]
 fn glaives_of_wisdom_steal_intelligence_from_a_spirit_bear() {
     let silencer = Seat::rad(HeroId::SILENCER)
         .level(20)

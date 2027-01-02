@@ -1477,7 +1477,6 @@ fn whirling_death_takes_the_health_of_the_strength_it_cuts_whole() {
 /// The attack of a Spirit Bear is worth the four stacks of a hero's, 0.7 of armor each at rank
 /// four, on the 47.2 agility Timbersaw has at level 20.
 #[test]
-#[ignore = "pv3 RED: the attack of a Spirit Bear gives Reactive Armor four stacks (live 2.8 armor; dotaoss 0.7)"]
 fn reactive_armor_takes_four_stacks_from_the_attack_of_a_spirit_bear() {
     let saw = Seat::rad(Hero::SHREDDER)
         .level(20)
@@ -1492,7 +1491,6 @@ fn reactive_armor_takes_four_stacks_from_the_attack_of_a_spirit_bear() {
 
 /// The blast that ends the barrier of Reactive Armor strikes a Spirit Bear as it does a hero.
 #[test]
-#[ignore = "pv3 RED: the blast of Reactive Armor strikes a Spirit Bear (live; dotaoss 0)"]
 fn reactive_armor_blast_strikes_a_spirit_bear() {
     let saw = Seat::rad(Hero::SHREDDER)
         .level(20)

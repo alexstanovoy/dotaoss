@@ -748,7 +748,6 @@ fn against_a_bear(me: Seat, spot: Vec2) -> (TestServer, SeatHandle, UnitHandle) 
 
 /// A Death Ward shoots at a Spirit Bear in its reach, as at any hero.
 #[test]
-#[ignore = "pv3 RED: a Death Ward passes a Spirit Bear by"]
 fn death_ward_shoots_at_a_spirit_bear() {
     let doctor = Seat::rad(HeroId::WITCH_DOCTOR)
         .level(20)

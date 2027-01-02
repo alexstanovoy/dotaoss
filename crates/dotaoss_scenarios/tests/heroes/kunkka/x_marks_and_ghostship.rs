@@ -486,7 +486,6 @@ fn kunkka_tidal_wave_half_width_does_not_double_add_aoe_bonus() {
 /// The ship passes over Sven and an allied Spirit Bear alike. Live both are given the rum: a
 /// creep-hero is a hero to it.
 #[test]
-#[ignore = "pv3 RED: Ghostship's rum passes an allied creep-hero by"]
 fn ghostship_rum_reaches_an_allied_spirit_bear() {
     let (mut s, [kunkka, sven, druid, _]) = TestServer::arena([
         Seat::rad(HeroId::KUNKKA).level(18).learn(Ab::GHOSTSHIP, 1),

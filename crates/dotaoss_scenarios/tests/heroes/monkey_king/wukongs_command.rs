@@ -666,7 +666,6 @@ fn spirit_bear(s: &mut TestServer, druid: SeatHandle) -> UnitHandle {
 
 /// Live: soldiers of the inner ring strike a Spirit Bear and a Familiar as they strike heroes.
 #[test]
-#[ignore = "pv3 RED: the soldiers of Wukong's Command leave a Spirit Bear alone"]
 fn wukongs_command_soldiers_attack_a_spirit_bear() {
     let (mut s, [king, druid]) = TestServer::arena([
         rad(HeroId::MONKEY_KING)

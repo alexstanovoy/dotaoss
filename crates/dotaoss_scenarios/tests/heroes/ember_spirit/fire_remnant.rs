@@ -463,7 +463,6 @@ fn ember_fire_remnant_dash_path_radius_does_not_double_add_aoe_bonus() {
 
 /// The Shard gives a charge back for an enemy hero that dies near Ember Spirit.
 #[test]
-#[ignore = "pv3 RED: the Shard restores a Fire Remnant charge when a Spirit Bear dies (live 1; dotaoss 0)"]
 fn ember_shard_restores_a_charge_when_a_spirit_bear_dies_nearby() {
     let (mut s, [ember, druid]) = TestServer::arena([
         Seat::rad(HeroId::EMBER_SPIRIT)
