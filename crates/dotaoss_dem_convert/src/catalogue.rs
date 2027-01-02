@@ -31,7 +31,7 @@ impl CatalogueIndex {
         let mut effects_by_key = FxHashMap::default();
         let mut hidden_effects_by_key = FxHashMap::default();
         for effect in dotaoss_core::EFFECTS.iter().filter(|def| !def.retired) {
-            let by_key = if effect.hidden {
+            let by_key = if effect.hidden && !effect.shown_in_world {
                 &mut hidden_effects_by_key
             } else {
                 &mut effects_by_key

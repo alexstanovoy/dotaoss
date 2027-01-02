@@ -3521,17 +3521,15 @@ mod tests {
             Vec::new(),
         );
         assert_eq!(zones.len(), dotaoss_proto::limits::MAX_GROUND_ZONES_VIEW);
-        let split_pos = zones
-            .iter()
-            .position(|z| z.inflictor == Inflictor::Ability(AbilityId::SPLIT_EARTH))
-            .expect("public Split Earth zone must survive MAX_GROUND_ZONES_VIEW cap");
         let arena_pos = zones
             .iter()
             .position(|z| z.inflictor == Inflictor::Ability(AbilityId::ARENA_OF_BLOOD))
-            .expect("Arena of Blood must be emitted");
+            .expect("Arena of Blood must survive MAX_GROUND_ZONES_VIEW cap");
         assert!(
-            split_pos < arena_pos,
-            "public Split Earth must sort before non-public Arena of Blood"
+            zones
+                .iter()
+                .all(|z| z.inflictor != Inflictor::Ability(AbilityId::SPLIT_EARTH)),
+            "short-lived Split Earth has no fog-public priority over longer-lived zones"
         );
         let arena = &zones[arena_pos];
         assert!(

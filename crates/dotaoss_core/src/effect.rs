@@ -5531,7 +5531,7 @@ const EFFECT_VISIBILITY_BY_KEY: &[(&str, EffectVisibilitySpec)] = &[
     ),
     (
         "modifier_mud_golem_rock_destroy",
-        EffectVisibilitySpec::Hidden,
+        EffectVisibilitySpec::Public,
     ),
     (
         "modifier_centaur_khan_endurance_aura_bonus",
@@ -6047,7 +6047,7 @@ const EFFECT_VISIBILITY_BY_KEY: &[(&str, EffectVisibilitySpec)] = &[
     ),
     (
         "modifier_earthshaker_aftershock",
-        EffectVisibilitySpec::Hidden,
+        EffectVisibilitySpec::Public,
     ),
     ("modifier_earthshaker_slugger", EffectVisibilitySpec::Public),
     (
@@ -8046,7 +8046,7 @@ const EFFECT_VISIBILITY_BY_KEY: &[(&str, EffectVisibilitySpec)] = &[
     ),
     (
         "modifier_lycan_summon_wolves_critical_strike",
-        EffectVisibilitySpec::HiddenWearerSide,
+        EffectVisibilitySpec::Public,
     ),
     (
         "modifier_beastmaster_axe_stack_counter",
@@ -8469,7 +8469,7 @@ const EFFECT_VISIBILITY_BY_KEY: &[(&str, EffectVisibilitySpec)] = &[
     ),
     (
         "modifier_chen_divine_favor_aura",
-        EffectVisibilitySpec::Hidden,
+        EffectVisibilitySpec::Public,
     ),
     (
         "modifier_chen_divine_favor_armor",
@@ -8800,7 +8800,7 @@ const EFFECT_VISIBILITY_BY_KEY: &[(&str, EffectVisibilitySpec)] = &[
     ),
     (
         "modifier_drow_ranger_glacier_hilltop",
-        EffectVisibilitySpec::Hidden,
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
     ),
     (
         "modifier_drow_ranger_marksmanship",
@@ -8819,7 +8819,7 @@ const EFFECT_VISIBILITY_BY_KEY: &[(&str, EffectVisibilitySpec)] = &[
     ("modifier_leshrac_decrepify", EffectVisibilitySpec::Public),
     (
         "modifier_bristleback_active_conical_quill_spray",
-        EffectVisibilitySpec::Hidden,
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
     ),
     (
         "modifier_alchemist_scepter_bonus_damage",
