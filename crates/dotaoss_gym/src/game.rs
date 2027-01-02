@@ -608,6 +608,10 @@ impl<A: Access> Game<A> {
         self.result.as_ref().map(|(winner, stats)| (*winner, stats))
     }
 
+    pub(crate) fn stats(&self) -> MatchStats {
+        self.local.stats()
+    }
+
     fn record(&mut self) {
         if !self.recorded {
             return;

@@ -47,7 +47,7 @@ pub enum MatchOutcome {
 #[derive(Debug)]
 pub struct MatchResult {
     pub outcome: MatchOutcome,
-    pub stats: Option<MatchStats>,
+    pub stats: MatchStats,
     pub ticks: u32,
 }
 
@@ -532,8 +532,11 @@ pub fn play_match(spec: &MatchSpec, bots: &mut [&mut dyn Bot]) -> Result<MatchRe
     game.run(|game| game.decide(bots), |_| {}, false)?;
     let ticks = game.tick();
     let (outcome, stats) = match game.game.result() {
-        Some((team, stats)) => (outcome_from_winner(Some(team), false), Some(stats.clone())),
-        None => (outcome_from_winner(None, game.is_paused()), None),
+        Some((team, stats)) => (outcome_from_winner(Some(team), false), stats.clone()),
+        None => (
+            outcome_from_winner(None, game.is_paused()),
+            game.game.stats(),
+        ),
     };
     Ok(MatchResult {
         outcome,

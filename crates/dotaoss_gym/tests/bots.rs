@@ -105,8 +105,18 @@ fn a_match_cap_has_no_fictitious_draw() {
     let result = play_match(&match_spec(), &mut [&mut left, &mut right]).expect("cut match");
     assert_eq!(result.outcome, MatchOutcome::Cut);
     assert_ne!(result.outcome, MatchOutcome::Draw);
-    assert!(result.stats.is_none());
     assert_eq!(result.ticks, 12);
+    assert_eq!(result.stats.duration.count(), result.ticks);
+    assert_eq!(result.stats.slots.len(), 2);
+    assert_eq!(result.stats.slots[0].slot, SlotId::of::<0>());
+    assert_eq!(result.stats.slots[1].slot, SlotId::of::<1>());
+    assert!(
+        result
+            .stats
+            .slots
+            .iter()
+            .all(|slot| slot.current_net_worth > 0)
+    );
 }
 
 #[test]
@@ -1375,8 +1385,18 @@ fn debug_pause_action_pauses_seated_match_and_stops_play_match() {
     let mut other = Probe::single(1);
     let stopped = play_match(&match_spec(), &mut [&mut pauser, &mut other]).expect("stopped");
     assert_eq!(stopped.outcome, MatchOutcome::Stopped);
-    assert!(stopped.stats.is_none());
     assert_eq!(stopped.ticks, 4);
+    assert_eq!(stopped.stats.duration.count(), stopped.ticks);
+    assert_eq!(stopped.stats.slots.len(), 2);
+    assert_eq!(stopped.stats.slots[0].slot, SlotId::of::<0>());
+    assert_eq!(stopped.stats.slots[1].slot, SlotId::of::<1>());
+    assert!(
+        stopped
+            .stats
+            .slots
+            .iter()
+            .all(|slot| slot.current_net_worth > 0)
+    );
 
     // play_match returns MatchOutcome::Won with stats when a side wins.
     struct Suicider([SlotId; 1]);
@@ -1400,7 +1420,9 @@ fn debug_pause_action_pauses_seated_match_and_stops_play_match() {
     let mut winner = Probe::single(1);
     let won = play_match(&win_spec, &mut [&mut loser, &mut winner]).expect("won");
     assert_eq!(won.outcome, MatchOutcome::Won(Team::Dire));
-    assert!(won.stats.is_some());
+    assert_eq!(won.stats.duration.count(), won.ticks);
+    assert_eq!(won.stats.slots.len(), 2);
+    assert_eq!(won.stats.slots[0].deaths, 1);
 
     // A Workshop Lua script calling DebugPause() reaches the gym and stops play_match cleanly.
     use dotaoss_lua::{BotSeat, Keys, LuaTeam, ModuleBank, SCRIPT_LIMITS};
@@ -1429,8 +1451,16 @@ fn debug_pause_action_pauses_seated_match_and_stops_play_match() {
     let mut dire = Probe::single(1);
     let lua_stopped = play_match(&match_spec(), &mut [&mut lua, &mut dire]).expect("lua stop");
     assert_eq!(lua_stopped.outcome, MatchOutcome::Stopped);
-    assert!(lua_stopped.stats.is_none());
     assert_eq!(lua_stopped.ticks, 3);
+    assert_eq!(lua_stopped.stats.duration.count(), lua_stopped.ticks);
+    assert_eq!(lua_stopped.stats.slots.len(), 2);
+    assert!(
+        lua_stopped
+            .stats
+            .slots
+            .iter()
+            .all(|slot| slot.current_net_worth > 0)
+    );
 }
 
 #[test]
