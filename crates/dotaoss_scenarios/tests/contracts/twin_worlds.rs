@@ -21,12 +21,7 @@ const FOG_SPOT: Vec2 = Vec2::from_ints(2_000, 2_000);
 
 /// Narrow explicit allowlist for lone-body comparisons (scoreboard hero-seat linkage and talents
 /// when a single body stands in sight; pending owner-based scoreboard identity separation).
-const LONE_BODY_ALLOWLIST: &[&str] = &[
-    "PlayerView.unit",
-    "PlayerView.seen_at",
-    "PlayerView.level",
-    "WorldView.talents",
-];
+const LONE_BODY_ALLOWLIST: &[&str] = &["PlayerView.unit", "WorldView.talents"];
 
 fn text(value: &impl Debug) -> String {
     format!("{value:?}").chars().take(120).collect()
@@ -590,6 +585,7 @@ fn twin_worlds_split_in_sight_hides_body_effect_keys_casters_and_jumps_live_and_
     // effect key may survive on the hero, and across seeds the hero's effect keys must not always
     // rank below its illusions' keys.
     let mut hero_had_non_lowest_key = false;
+    let mut replay_hero_had_non_lowest_key = false;
     for seed in 1u64..=12 {
         let near = offset(ARENA_EAST, -320, 0);
         let (mut s, [rad, dire]) = stage(HeroId::LUNA, &[ItemId::MANTA], seed);
@@ -688,11 +684,17 @@ fn twin_worlds_split_in_sight_hides_body_effect_keys_casters_and_jumps_live_and_
             .values()
             .find(|v| v.tick == live_after.tick)
             .expect("replayed post-split view");
-        let _ = check_split_view("replay", replay_after, &replay_before);
+        if check_split_view("replay", replay_after, &replay_before) {
+            replay_hero_had_non_lowest_key = true;
+        }
     }
     assert!(
         hero_had_non_lowest_key,
         "across 12 seeds, the real hero's effect keys were always strictly lower than every illusion's"
+    );
+    assert!(
+        replay_hero_had_non_lowest_key,
+        "across 12 seeds, the real hero's replayed effect keys were always strictly lower than every illusion's"
     );
 
     // 2. Phantom Lancer Doppelganger in plain sight must not emit a PositionDiscontinuity naming

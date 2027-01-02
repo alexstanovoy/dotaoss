@@ -135,19 +135,6 @@ pub fn project_later_facts(
     }
 }
 
-/// Shared [`PortalView`] visibility check used by both live projection and replay projection.
-///
-/// A portal pair is disclosed to `viewer` only when `viewer` is fogless, owns the portal, sees
-/// either endpoint's ground spot, or carries either portal endpoint entity.
-pub fn portal_visible_to(
-    viewer: Option<Team>,
-    portal: &PortalView,
-    sees_point: impl FnMut(Vec2) -> bool,
-    sees_endpoint: impl FnMut(EntityId) -> bool,
-) -> bool {
-    project_portal_for_viewer(viewer, *portal, sees_point, sees_endpoint).is_some()
-}
-
 /// Projects one [`PortalView`] for `viewer`, withholding any opposing endpoint whose ground spot
 /// and entity are unseen by replacing the unseen endpoint's coordinates with the seen endpoint's
 /// coordinates and clearing its endpoint handle.
