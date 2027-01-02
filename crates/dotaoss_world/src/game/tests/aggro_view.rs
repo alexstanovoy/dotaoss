@@ -134,14 +134,21 @@ fn phase_observations_ignore_hidden_target_properties_for_every_stage() {
         bag.slots[0] = Some(fresh_stack(dotaoss_proto::ItemId::HEALING_SALVE, 1));
         bag.slots[1] = Some(fresh_stack(dotaoss_proto::ItemId::TOWN_PORTAL_SCROLL, 1));
     }
-    // Choosing a different item may not change the newly added observation.
+    // Choosing a different item may not enter animation progress; channelled items name
+    // themselves on enemy views while cast-point and backswing keep the item withheld.
     for phase in [
         ActionPhase::Before { progress: 1000 },
         ActionPhase::During { progress: 1000 },
         ActionPhase::After { progress: 1000 },
     ] {
         let mut observed = None;
-        for slot in [ItemSlot::of::<0>(), ItemSlot::of::<1>()] {
+        for (slot, item_id) in [
+            (ItemSlot::of::<0>(), dotaoss_proto::ItemId::HEALING_SALVE),
+            (
+                ItemSlot::of::<1>(),
+                dotaoss_proto::ItemId::TOWN_PORTAL_SCROLL,
+            ),
+        ] {
             world.action.insert(
                 actor,
                 Action {
@@ -156,9 +163,26 @@ fn phase_observations_ignore_hidden_target_properties_for_every_stage() {
             );
             let view = world.view(Team::Dire);
             let now = view.unit(wire_id(actor)).expect("actor").action;
-            if let Some(previous) = observed {
+            if matches!(phase, ActionPhase::During { .. }) {
                 assert_eq!(
-                    previous, now,
+                    now.and_then(|a| a.inflictor),
+                    Some(dotaoss_proto::Inflictor::Item(item_id)),
+                    "enemy channel in sight must name the channelled item"
+                );
+            } else {
+                assert_eq!(
+                    now.and_then(|a| a.inflictor),
+                    None,
+                    "enemy cast-point and backswing must withhold the item inflictor"
+                );
+            }
+            if let Some(previous) = observed {
+                let timing = |a: Option<dotaoss_proto::UnitActionView>| {
+                    a.map(|a| (a.began, a.phase, a.phase_zero))
+                };
+                assert_eq!(
+                    timing(previous),
+                    timing(now),
                     "item choice must not enter animation progress"
                 );
             } else {
