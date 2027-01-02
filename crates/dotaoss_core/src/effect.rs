@@ -5254,7 +5254,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         },
     )
     .with_states(StateRow::always(State::BROKEN)),
-    hidden(
+    buff(
         EffectId::CADUCEUS_ENEMY_COOLDOWN.0,
         "modifier_item_caduceus_enemy_cooldown",
         EffectPolicy {
@@ -5268,7 +5268,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             beat: TickSchedule::AfterInterval,
         },
     ),
-    hidden(
+    buff(
         EffectId::CADUCEUS_ALLY_COOLDOWN.0,
         "modifier_item_caduceus_ally_cooldown",
         EffectPolicy {
@@ -8714,7 +8714,7 @@ const EFFECT_VISIBILITY_BY_KEY: &[(&str, EffectVisibilitySpec)] = &[
     ),
     (
         "modifier_obsidian_destroyer_objurgation_cd",
-        EffectVisibilitySpec::Hidden,
+        EffectVisibilitySpec::WearerSide,
     ),
     (
         "modifier_necronomicon_archer_purge",
@@ -8929,7 +8929,7 @@ const EFFECT_VISIBILITY_BY_KEY: &[(&str, EffectVisibilitySpec)] = &[
     ),
     (
         "modifier_item_foragers_nuts_consumed",
-        EffectVisibilitySpec::Hidden,
+        EffectVisibilitySpec::Public,
     ),
     (
         "modifier_item_berserkers_sabatons_active",
@@ -8949,6 +8949,14 @@ const EFFECT_VISIBILITY_BY_KEY: &[(&str, EffectVisibilitySpec)] = &[
         EffectVisibilitySpec::Public,
     ),
     ("modifier_silver_edge_debuff", EffectVisibilitySpec::Public),
+    (
+        "modifier_item_caduceus_enemy_cooldown",
+        EffectVisibilitySpec::WearerSide,
+    ),
+    (
+        "modifier_item_caduceus_ally_cooldown",
+        EffectVisibilitySpec::WearerSide,
+    ),
     ("modifier_item_harmonizer", EffectVisibilitySpec::Public),
     (
         "modifier_spellslinger_restore",
@@ -9049,7 +9057,7 @@ const EFFECT_VISIBILITY_BY_KEY: &[(&str, EffectVisibilitySpec)] = &[
     ("modifier_slark_depth_shroud", EffectVisibilitySpec::Public),
     (
         "modifier_slark_essence_shift_permanent_debuff",
-        EffectVisibilitySpec::Hidden,
+        EffectVisibilitySpec::Public,
     ),
     ("modifier_tusk_tag_team_aura", EffectVisibilitySpec::Public),
     (
@@ -9426,7 +9434,23 @@ mod tests {
             EffectId::OBJURGATION_CD,
         ] {
             let def = effect_def(cooldown).expect("cooldown effect exists");
-            assert!(def.hidden && !def.shown_in_world && def.audience == EffectAudience::Hidden);
+            assert!(
+                !def.hidden
+                    && !def.shown_in_world
+                    && def.audience == EffectAudience::WearerSide
+                    && !def
+                        .audience
+                        .includes(Team::Dire, Some(Team::Radiant), || Some(Team::Radiant)),
+                "{} must show on its wearer's HUD without disclosing cooldowns to opponents",
+                def.key
+            );
+        }
+        for public_stack in [
+            EffectId::FORAGERS_NUTS_CONSUMED,
+            EffectId::ESSENCE_SHIFT_PERMANENT_DEBUFF,
+        ] {
+            let def = effect_def(public_stack).expect("visible stack effect exists");
+            assert!(!def.hidden && def.audience == EffectAudience::Public);
         }
     }
 
