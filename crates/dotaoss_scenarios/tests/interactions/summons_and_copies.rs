@@ -473,6 +473,64 @@ fn ai_only_summons_project_no_player_control_and_refuse_orders() {
         check_ai_only("warlock_minor_imp", &mut s, wl, imp, move_west);
     }
 
+    // 10. Gyrocopter Homing Missile.
+    {
+        let (mut s, [gyro, foe]) = TestServer::arena([
+            Seat::rad(HeroId::GYROCOPTER)
+                .level(7)
+                .at(ARENA_WEST)
+                .learn(Ab::HOMING_MISSILE, 4),
+            Seat::dire(HeroId::AXE).east(500),
+        ])
+        .passive()
+        .build();
+        s.hero(gyro).cast_on(Ab::HOMING_MISSILE, foe).until_cast();
+        let missile = s.summoned(
+            gyro,
+            Ab::HOMING_MISSILE,
+            "npc_dota_gyrocopter_homing_missile",
+            0,
+        );
+        check_ai_only(
+            "gyrocopter_homing_missile",
+            &mut s,
+            gyro,
+            missile,
+            move_west,
+        );
+    }
+
+    // 11. Phoenix Supernova Sun.
+    {
+        let (mut s, [phoenix, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::PHOENIX)
+                .level(6)
+                .at(ARENA_WEST)
+                .learn(Ab::SUPERNOVA, 1),
+            Seat::dire(HeroId::AXE).east(600),
+        ])
+        .passive()
+        .build();
+        s.hero(phoenix).cast(Ab::SUPERNOVA).until_cast();
+        let sun = s.summoned(phoenix, Ab::SUPERNOVA, "npc_dota_phoenix_sun", 0);
+        check_ai_only("phoenix_sun", &mut s, phoenix, sun, move_west);
+    }
+
+    // 12. Earth Spirit Stone Remnant.
+    {
+        let (mut s, [spirit, _foe]) = TestServer::arena([
+            Seat::rad(HeroId::EARTH_SPIRIT).level(7).at(ARENA_WEST),
+            Seat::dire(HeroId::AXE).east(600),
+        ])
+        .passive()
+        .build();
+        s.hero(spirit)
+            .cast_on(Ab::STONE_CALLER, arena_east(250))
+            .until_cast();
+        let stone = s.summoned(spirit, Ab::STONE_CALLER, "npc_dota_earth_spirit_stone", 0);
+        check_ai_only("earth_spirit_stone", &mut s, spirit, stone, move_west);
+    }
+
     assert_eq!(
         bad,
         Vec::<&str>::new(),
