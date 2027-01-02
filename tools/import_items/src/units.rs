@@ -802,7 +802,10 @@ mod tests {
             &NavHulls::default(),
         )
         .expect("emit");
-        assert!(summon_out.contains("can_be_dominated: false,"), "{summon_out}");
+        assert!(
+            summon_out.contains("can_be_dominated: false,"),
+            "{summon_out}"
+        );
         assert!(summon_out.contains("is_summoned: true,"), "{summon_out}");
     }
 }
