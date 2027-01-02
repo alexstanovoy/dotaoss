@@ -412,18 +412,15 @@ impl ProjectScratch {
     }
 
     /// Pops reusable `(abilities, items, effects, barriers)` buffers for a cached hero sheet.
-    pub(crate) fn take_sheet_buffers(
-        &mut self,
-    ) -> (
-        Vec<AbilityView>,
-        Vec<Option<dotaoss_proto::ItemView>>,
-        Vec<EffectView>,
-        Vec<dotaoss_proto::BarrierView>,
-    ) {
-        self.units.pop().map_or_else(
-            || (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
-            |b| (b.abilities, b.items, b.effects, b.barriers),
-        )
+    pub(crate) fn take_sheet_buffers(&mut self) -> dotaoss_core::disclosure::SheetBuffers {
+        self.units
+            .pop()
+            .map_or_default(|b| dotaoss_core::disclosure::SheetBuffers {
+                abilities: b.abilities,
+                items: b.items,
+                effects: b.effects,
+                barriers: b.barriers,
+            })
     }
 }
 

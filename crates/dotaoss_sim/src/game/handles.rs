@@ -238,14 +238,10 @@ impl Handles {
                             sheet.advance_mana(ill_mana, ill_regen, tick, tick_rate);
                         }
                     } else {
-                        let (abilities, items, effects, barriers) =
-                            self.sheet_scratch.0.take_sheet_buffers();
+                        let buffers = self.sheet_scratch.0.take_sheet_buffers();
                         let fresh = CachedHeroSheet::from_template_with_buffers(
                             &template,
-                            abilities,
-                            items,
-                            effects,
-                            barriers,
+                            buffers,
                             ill_mana,
                             ill_evasion,
                             tick,

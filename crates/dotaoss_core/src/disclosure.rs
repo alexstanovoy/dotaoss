@@ -733,6 +733,15 @@ pub fn wear_disguise_activity(
     }
 }
 
+/// Reusable `Vec` allocations backing a [`CachedHeroSheet`]'s [`UnitView`].
+#[derive(Clone, Debug, Default)]
+pub struct SheetBuffers {
+    pub abilities: Vec<dotaoss_proto::AbilityView>,
+    pub items: Vec<Option<dotaoss_proto::ItemView>>,
+    pub effects: Vec<EffectView>,
+    pub barriers: Vec<dotaoss_proto::BarrierView>,
+}
+
 /// Cached enemy-redacted hero sheet worn by a disguising illusion when its real hero is hidden.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CachedHeroSheet {
@@ -813,16 +822,18 @@ impl CachedHeroSheet {
     #[must_use]
     pub fn from_template_with_buffers(
         template: &Self,
-        abilities: Vec<dotaoss_proto::AbilityView>,
-        items: Vec<Option<dotaoss_proto::ItemView>>,
-        effects: Vec<EffectView>,
-        barriers: Vec<dotaoss_proto::BarrierView>,
+        buffers: SheetBuffers,
         illusion_mana: i32,
         illusion_evasion: Fixed,
         tick: Tick,
     ) -> Self {
-        let body =
-            clone_sheet_body_with_buffers(&template.body, abilities, items, effects, barriers);
+        let body = clone_sheet_body_with_buffers(
+            &template.body,
+            buffers.abilities,
+            buffers.items,
+            buffers.effects,
+            buffers.barriers,
+        );
         let override_evasion = body.evasion != illusion_evasion;
         let mana_offset_fp = (i64::from(body.mana.clamp(0, body.max_mana))
             - i64::from(illusion_mana.clamp(0, body.max_mana)))
