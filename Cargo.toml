@@ -2,6 +2,7 @@
 resolver = "3"
 exclude = ["fuzz", "crates/dotaoss_lua/fuzz"]
 members = [
+    "crates/dotaoss_arena",
     "crates/dotaoss_bot",
     "crates/dotaoss_bot_sdk",
     "crates/dotaoss_bridge",
@@ -27,6 +28,7 @@ members = [
 # dotaoss_dem_convert, dotaoss_gym and dotaoss_lua are helpers and hosts for client and bot writers and stay out of a plain cargo build and
 # test: they are built by `-p` and `--workspace`.
 default-members = [
+    "crates/dotaoss_arena",
     "crates/dotaoss_bot",
     "crates/dotaoss_bot_sdk",
     "crates/dotaoss_bridge",
@@ -85,6 +87,7 @@ dotaoss_client_sdk = { path = "crates/dotaoss_client_sdk", version = "=0.1.0", d
 dotaoss_core = { path = "crates/dotaoss_core", version = "=0.1.0", default-features = false }
 dotaoss_data = { path = "crates/dotaoss_data", version = "=0.1.0", default-features = false }
 dotaoss_derive = { path = "crates/dotaoss_derive", version = "=0.1.0", default-features = false }
+dotaoss_gym = { path = "crates/dotaoss_gym", version = "=0.1.0", default-features = false }
 dotaoss_lua = { path = "crates/dotaoss_lua", version = "=0.1.0", default-features = false }
 dotaoss_proto = { path = "crates/dotaoss_proto", version = "=0.1.0", default-features = false }
 dotaoss_replay = { path = "crates/dotaoss_replay", version = "=0.1.0", default-features = false }

@@ -33,7 +33,7 @@ tracing = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Pins worker threads to a cache domain without unsafe code.
-rustix = { version = "1", default-features = false, features = ["thread"] }
+rustix = { workspace = true, features = ["thread"] }
 
 [[example]]
 name = "random_duel"
@@ -41,11 +41,6 @@ required-features = ["world"]
 
 [[example]]
 name = "privileged_read"
-required-features = ["world"]
-
-[[example]]
-name = "dotaoss_arena"
-test = true
 required-features = ["world"]
 
 [[test]]
@@ -60,10 +55,6 @@ required-features = ["world"]
 name = "bots"
 required-features = ["world"]
 
-[[test]]
-name = "lua_sessions"
-required-features = ["world"]
-
 [lints]
 workspace = true
 
@@ -72,6 +63,3 @@ workspace = true
 dotaoss_bot.workspace = true
 dotaoss_client_sdk = { workspace = true, features = ["replay", "websocket"] }
 dotaoss_dev_features.workspace = true
-dotaoss_lua = { workspace = true, features = ["native"] }
-serde = { workspace = true, features = ["derive"] }
-serde_json.workspace = true

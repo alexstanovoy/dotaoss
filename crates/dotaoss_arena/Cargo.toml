@@ -1,0 +1,32 @@
+[package]
+name = "dotaoss_arena"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Local Lua vs Lua arena binary running filtered teams against DotaOSS in-process."
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+dotaoss_bot_sdk.workspace = true
+dotaoss_client_sdk.workspace = true
+dotaoss_core.workspace = true
+dotaoss_gym = { workspace = true, features = ["world"] }
+dotaoss_lua = { workspace = true, features = ["native"] }
+dotaoss_proto.workspace = true
+dotaoss_world.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+dotaoss_dev_features.workspace = true
+
+[[bin]]
+name = "dotaoss_arena"
+path = "src/main.rs"
+
+[lints]
+workspace = true

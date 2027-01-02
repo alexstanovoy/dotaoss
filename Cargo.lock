@@ -387,6 +387,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "dotaoss_arena"
+version = "0.1.0"
+dependencies = [
+ "dotaoss_bot_sdk",
+ "dotaoss_client_sdk",
+ "dotaoss_core",
+ "dotaoss_dev_features",
+ "dotaoss_gym",
+ "dotaoss_lua",
+ "dotaoss_proto",
+ "dotaoss_world",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "dotaoss_bot"
 version = "0.1.0"
 dependencies = [
@@ -573,13 +589,10 @@ dependencies = [
  "dotaoss_client_sdk",
  "dotaoss_core",
  "dotaoss_dev_features",
- "dotaoss_lua",
  "dotaoss_proto",
  "dotaoss_replay",
  "dotaoss_world",
  "rustix",
- "serde",
- "serde_json",
  "tracing",
 ]
 
@@ -733,6 +746,7 @@ dependencies = [
  "dotaoss_client_sdk",
  "dotaoss_core",
  "dotaoss_dev_features",
+ "dotaoss_gym",
  "dotaoss_proto",
  "dotaoss_server",
  "dotaoss_testkit",

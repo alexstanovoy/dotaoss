@@ -37,6 +37,7 @@ NORMAL = {
     # `gym` depends optionally on `replay` solely for in-memory `replay::meta` recording
     # (no file/stream I/O; `zstd` and `ruzstd` remain unconditionally banned below).
     "gym": {"bot_sdk", "client_sdk", "core", "world", "proto", "replay"},
+    "arena": {"bot_sdk", "client_sdk", "core", "gym", "lua", "proto", "world"},
     "dem_convert": {"bridge", "core", "proto", "replay"},
     "testkit": {"bridge", "sim", "core", "proto", "client_sdk", "replay", "server", "wire"},
     "scenarios": {"core", "proto", "testkit", "world"},
@@ -55,8 +56,8 @@ DEV = {
     "bot_sdk": {"client_sdk", "replay", "world"},
     "bot": {"bot_sdk", "client_sdk", "replay", "server", "world"},
     "dem_convert": {"client_sdk", "replay"},
-    "gym": {"bot", "client_sdk", "lua"},
-    "lua": {"client_sdk", "server", "testkit", "world"},
+    "gym": {"bot", "client_sdk"},
+    "lua": {"client_sdk", "gym", "server", "testkit", "world"},
     "scenarios": {"bot_sdk", "client_sdk", "replay"},
     "server": {"bot_sdk", "client_sdk", "replay", "wire"},
     "testkit": {"world"},
@@ -64,19 +65,20 @@ DEV = {
 }
 CLIENT_DRIVERS = {"socket2", "mio", "getrandom", "rustls", "tungstenite", "quinn", "webpki-roots", "js-sys", "wasm-bindgen", "web-sys"}
 FORBIDDEN = {
-    "data": {"bridge", "core", "sim", *KITS, "world", "wire", "server", "client_sdk", "bot", "bot_sdk", "gym", "lua", "replay", "testkit", "dem_convert"},
-    "bridge": {"core", "sim", *KITS, "world", "wire", "server", "client_sdk", "bot", "bot_sdk", "gym", "lua", "replay", "testkit", "dem_convert"},
+    "data": {"bridge", "core", "sim", *KITS, "world", "wire", "server", "client_sdk", "bot", "bot_sdk", "gym", "lua", "arena", "replay", "testkit", "dem_convert"},
+    "bridge": {"core", "sim", *KITS, "world", "wire", "server", "client_sdk", "bot", "bot_sdk", "gym", "lua", "arena", "replay", "testkit", "dem_convert"},
     "wire": {"data", "bridge", "core", "sim", *KITS, "world", "client_sdk", "replay", "server"},
     "replay": {"bridge", "sim", *KITS, "world", "wire", "client_sdk", "server"},
-    "core": {"bridge", "sim", *KITS, "world", "wire", "server", "client_sdk", "bot", "bot_sdk", "gym", "lua", "replay", "testkit"},
+    "core": {"bridge", "sim", *KITS, "world", "wire", "server", "client_sdk", "bot", "bot_sdk", "gym", "lua", "arena", "replay", "testkit"},
     "sim": {"bridge", "world", *KITS, "wire", "server", "client_sdk", "bot", "bot_sdk", "replay", "testkit"},
     **{kit: {"bridge", "world", *(KIT_SET - {kit}), "wire", "server", "client_sdk", "bot", "bot_sdk", "replay", "testkit"} for kit in KITS},
     "world": {"bridge", "wire", "server", "client_sdk", "bot", "bot_sdk", "replay", "testkit"},
     "client_sdk": {"sim", *KITS, "world", "server"},
-    "bot_sdk": {"bot", "lua", "gym", "sim", *KITS, "world", "server"},
-    "bot": {"lua", "gym", "sim", *KITS, "world", "server"},
-    "gym": {"wire", "server", "lua", "bot"},
-    "testkit": {"bot", "bot_sdk", "gym"},
+    "bot_sdk": {"bot", "lua", "gym", "arena", "sim", *KITS, "world", "server"},
+    "bot": {"lua", "gym", "arena", "sim", *KITS, "world", "server"},
+    "gym": {"wire", "server", "lua", "arena", "bot"},
+    "arena": {"server"},
+    "testkit": {"bot", "bot_sdk", "gym", "arena"},
     "delta_stream": NORMAL.keys() - {"delta_stream"},
 }
 
@@ -164,7 +166,7 @@ def declarations(package: dict) -> list[str]:
 def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
     banned = {PREFIX + name for name in FORBIDDEN.get(root, ())}
     banned.update({PREFIX + "dev_features", PREFIX + "scenarios"})
-    if root not in {"server", "testkit", "lua", "dem_convert", "bot_sdk", "bot"}:
+    if root not in {"server", "testkit", "lua", "dem_convert", "bot_sdk", "bot", "arena"}:
         banned.add("tracing-subscriber")
     if root != "testkit":
         banned.add(PREFIX + "testkit")

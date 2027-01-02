@@ -40,6 +40,7 @@ features = ["replay", "tokio", "websocket", "test-support"]
 wasm_only_features = ["web"]
 
 [crate.dotaoss_gym]
+[crate.dotaoss_arena]
 [crate.dotaoss_bot_sdk]
 features = ["cli", "test-support"]
 
@@ -204,6 +205,11 @@ tests = [{ crate = "dotaoss_bot", features = ["cli"] }]
 name = "gym"
 about = "in-process training and evaluation: real matches through the drivers, determinism over worker counts"
 tests = [{ crate = "dotaoss_gym" }]
+
+[[group]]
+name = "arena"
+about = "local Lua-vs-Lua arena runner: drafting, options, summary JSON, fuel limits, and parallel parity"
+tests = [{ crate = "dotaoss_arena" }]
 
 [[group]]
 name = "dem_convert"
