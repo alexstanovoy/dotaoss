@@ -5424,119 +5424,3659 @@ const fn hero_effect_count() -> usize {
 /// included: every table indexed by [`EffectId`] is this long.
 pub const EFFECT_COUNT: usize = COMMON_EFFECT_ROWS.len() + hero_effect_count();
 
-/// Visible effects explicitly declared public to both sides.
-const PUBLIC_EFFECT_IDS: &[u16] = &[
-    1, 2, 3, 4, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 27, 28,
-    29, 30, 31, 32, 33, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53,
-    54, 55, 56, 57, 58, 59, 64, 66, 67, 68, 69, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 86,
-    87, 90, 91, 92, 93, 94, 95, 96, 98, 101, 103, 104, 105, 106, 107, 108, 109, 110, 111, 114, 115,
-    116, 117, 118, 119, 120, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 134, 135, 137, 138,
-    140, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 157, 158, 159, 160, 161,
-    162, 163, 164, 165, 167, 168, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184,
-    185, 186, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 200, 201, 202, 203, 204, 205, 206,
-    207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 223, 224, 225, 226,
-    229, 230, 233, 234, 235, 236, 238, 241, 242, 243, 244, 245, 247, 254, 255, 256, 257, 258, 259,
-    261, 262, 263, 264, 266, 267, 268, 269, 270, 272, 273, 275, 280, 281, 282, 284, 285, 286, 287,
-    288, 290, 291, 292, 293, 294, 295, 296, 297, 298, 300, 301, 302, 303, 304, 305, 307, 308, 309,
-    310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 327, 330, 331,
-    332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350,
-    351, 354, 355, 356, 357, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 373, 374,
-    375, 376, 378, 379, 380, 381, 382, 383, 385, 386, 387, 388, 389, 390, 391, 392, 393, 394, 395,
-    396, 397, 401, 402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 417, 419, 420,
-    421, 422, 423, 424, 425, 426, 427, 428, 429, 430, 431, 433, 434, 435, 436, 437, 438, 439, 440,
-    441, 442, 443, 444, 445, 448, 449, 450, 451, 452, 453, 454, 455, 457, 458, 459, 460, 461, 462,
-    463, 464, 465, 466, 467, 468, 469, 470, 471, 472, 473, 474, 477, 478, 479, 480, 481, 482, 483,
-    484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 497, 498, 499, 500, 501, 502, 503,
-    504, 505, 506, 507, 509, 510, 511, 512, 513, 514, 515, 516, 517, 518, 519, 520, 522, 523, 524,
-    525, 526, 527, 528, 529, 530, 533, 534, 535, 536, 537, 538, 539, 540, 541, 542, 543, 546, 547,
-    548, 550, 551, 552, 553, 554, 555, 556, 557, 558, 559, 560, 561, 562, 563, 565, 566, 567, 568,
-    569, 570, 571, 572, 573, 575, 576, 577, 578, 579, 580, 582, 583, 584, 585, 586, 587, 588, 589,
-    590, 591, 592, 593, 594, 595, 596, 597, 598, 600, 601, 603, 604, 605, 606, 607, 608, 611, 612,
-    614, 615, 616, 617, 618, 619, 620, 621, 622, 623, 624, 625, 626, 627, 628, 629, 631, 632, 633,
-    634, 635, 636, 637, 638, 640, 641, 642, 643, 644, 645, 646, 647, 648, 649, 650, 651, 653, 654,
-    656, 657, 658, 659, 660, 661, 662, 664, 665, 666, 667, 668, 669, 670, 671, 672, 673, 674, 676,
-    677, 678, 679, 680, 681, 682, 683, 684, 685, 686, 687, 689, 690, 691, 692, 693, 694, 695, 696,
-    697, 698, 699, 701, 702, 703, 704, 705, 706, 707, 708, 709, 710, 712, 713, 714, 715, 716, 718,
-    720, 721, 722, 724, 725, 727, 728, 729, 730, 731, 732, 733, 734, 735, 736, 738, 739, 740, 741,
-    743, 744, 745, 746, 747, 748, 749, 750, 751, 752, 753, 754, 755, 756, 757, 758, 759, 760, 761,
-    762, 763, 765, 766, 767, 768, 769, 770, 771, 772, 773, 774, 775, 776, 777, 778, 779, 780, 781,
-    783, 784, 786, 788, 789, 790, 791, 792, 793, 794, 795, 796, 798, 799, 800, 801, 802, 803, 805,
-    806, 807, 808, 809, 810, 811, 812, 813, 814, 815, 816, 818, 819, 820, 822, 823, 824, 825, 826,
-    827, 830, 831, 832, 833, 835, 836, 837, 839, 840, 842, 844, 845, 846, 850, 851, 852, 853, 854,
-    855, 856, 857, 858, 859, 860, 861, 862, 863, 864, 868, 869, 870, 871, 872, 873, 874, 875, 876,
-    877, 878, 879, 880, 881, 882, 883, 884, 885, 886, 887, 888, 891, 892, 893, 894, 895, 896, 897,
-    898, 899, 900, 902, 903, 905, 906, 907, 908, 910, 911, 912, 913, 914, 915, 916, 917, 918, 919,
-    920, 921, 922, 923, 924, 925, 926, 927, 928, 929, 930, 931, 932, 933, 934, 936, 937, 938, 939,
-    940, 948, 949, 951, 953, 954, 955, 956, 957, 958, 959, 960, 961, 962, 963, 964, 966, 967, 968,
-    969, 985, 989, 990, 991, 992, 993, 994, 996, 997, 998, 999, 1000, 1001, 1002, 1004, 1005, 1007,
-    1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1019, 1020, 1021, 1022, 1023, 1024,
-    1025, 1026, 1027, 1028, 1029, 1032, 1033, 1035, 1036, 1037, 1038, 1039, 1040, 1041, 1043, 1046,
-    1047, 1050, 1051, 1052, 1053, 1054, 1055, 1056, 1057, 1058, 1059, 1060, 1061, 1062, 1063, 1064,
-    1065, 1067, 1068, 1072, 1074, 1075, 1076, 1077, 1080, 1081, 1082, 1089, 1090, 1091, 1093, 1094,
-    1095, 1096, 1099, 1101, 1102, 1103, 1105, 1106, 1107, 1108, 1110, 1112, 1113, 1114, 1115, 1116,
-    1117, 1118, 1119, 1121, 1122, 1123, 1124, 1125, 1126, 1127, 1128, 1129, 1130, 1131, 1132, 1133,
-    1136, 1138, 1139, 1140, 1142, 1144, 1145, 1147, 1148, 1149, 1150, 1153, 1154, 1155, 1156, 1158,
-    1159, 1160, 1161, 1162, 1163, 1164, 1165, 1167, 1168, 1169, 1171, 1172, 1173, 1174, 1175, 1176,
-    1179, 1180, 1182, 1183, 1186, 1187, 1189, 1190, 1191, 1192, 1193, 1195, 1196, 1197, 1203, 1204,
-    1205, 1206, 1207, 1209, 1212, 1213, 1214, 1215,
-];
-
-/// Visible effects explicitly restricted to the wearer side.
-const WEARER_SIDE_EFFECT_IDS: &[u16] = &[60, 133, 170, 847, 935, 1198, 1199, 1200, 1201, 1202];
-
-/// Visible effects explicitly restricted to the caster side.
-const CASTER_SIDE_EFFECT_IDS: &[u16] = &[377, 432];
-
-/// Modifiers hidden from both sides on the wire.
-const HIDDEN_EFFECT_IDS: &[u16] = &[
-    34, 237, 240, 260, 276, 328, 456, 1018, 1045, 1049, 1069, 1078, 1079, 1111, 1134, 1135, 1141,
-    1170, 1208,
-];
-
-/// Hidden non-visual modifiers restricted strictly to the wearer side.
-const HIDDEN_OWN_SIDE_EFFECT_IDS: &[u16] = &[299, 508, 711, 848, 865, 1044, 1048, 1070, 1146];
-
-/// Modifiers hidden from the buff bar but rendered in the world for both sides.
-const HIDDEN_SHOWN_IN_WORLD_PUBLIC_IDS: &[u16] = &[
-    61, 63, 99, 139, 142, 166, 228, 231, 239, 265, 274, 278, 279, 306, 326, 329, 352, 353, 372,
-    384, 415, 416, 476, 496, 521, 581, 602, 609, 613, 630, 652, 655, 700, 717, 719, 742, 764, 782,
-    787, 797, 804, 821, 828, 829, 841, 843, 889, 890, 909, 950, 995, 1031, 1066, 1083, 1097, 1098,
-    1109, 1120, 1137, 1143, 1151, 1152, 1157, 1166, 1181, 1184, 1185, 1188, 1194, 1210, 1211,
-];
-
-/// Modifiers hidden from the buff bar but rendered in the world for the caster side.
-const HIDDEN_SHOWN_IN_WORLD_CASTER_SIDE_IDS: &[u16] = &[289];
-
-/// Modifiers hidden from the buff bar but rendered in the world for wearer or caster side.
-const HIDDEN_SHOWN_IN_WORLD_WEARER_OR_CASTER_SIDE_IDS: &[u16] = &[574];
-
-const fn apply_effect_visibility(
-    table: &mut [EffectDef; EFFECT_COUNT],
-    placed: &[bool; EFFECT_COUNT],
-    ids: &[u16],
-    audience: EffectAudience,
-    hidden: bool,
-    shown_in_world: bool,
-) {
-    let mut i = 0;
-    while i < ids.len() {
-        let id = ids[i] as usize;
-        assert!(id < EFFECT_COUNT, "visibility table id runs past EFFECTS");
-        assert!(
-            placed[id] && !table[id].retired,
-            "visibility table must reference only live effects"
-        );
-        assert!(
-            !table[id].audience_declared,
-            "duplicate or conflicting visibility declaration for live effect"
-        );
-        table[id].audience = audience;
-        table[id].hidden = hidden;
-        table[id].shown_in_world = shown_in_world;
-        table[id].audience_declared = true;
-        i += 1;
-    }
+/// Explicit per-effect visibility classification (no silent default audience).
+#[derive(Clone, Copy)]
+enum EffectVisibilitySpec {
+    /// Visible on the buff bar to both sides.
+    Public,
+    /// Visible on the buff bar only to the wearer's side.
+    WearerSide,
+    /// Visible on the buff bar only to the caster's side.
+    CasterSide,
+    /// Hidden from both sides on the wire.
+    Hidden,
+    /// Hidden non-visual modifier restricted strictly to the wearer's side.
+    HiddenWearerSide,
+    /// Hidden from the buff bar but rendered in the world for both sides.
+    HiddenShownInWorldPublic,
+    /// Hidden from the buff bar but rendered in the world for the caster's side.
+    HiddenShownInWorldCasterSide,
+    /// Hidden from the buff bar but rendered in the world for the wearer's or caster's side.
+    HiddenShownInWorldWearerOrCasterSide,
 }
+
+/// Explicit visibility table for every live effect that does not set `.with_audience(...)`
+/// directly on its row, ordered by ascending [`EffectId`].
+const EFFECT_VISIBILITY_BY_KEY: &[(&str, EffectVisibilitySpec)] = &[
+    ("modifier_flask_healing", EffectVisibilitySpec::Public),
+    ("modifier_clarity_potion", EffectVisibilitySpec::Public),
+    ("modifier_fountain_aura_buff", EffectVisibilitySpec::Public),
+    ("modifier_stunned", EffectVisibilitySpec::Public),
+    ("modifier_courier_burst", EffectVisibilitySpec::Public),
+    ("modifier_courier_shield", EffectVisibilitySpec::Public),
+    (
+        "modifier_item_phase_boots_active",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_pudge_innate_graft_flesh",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_nevermore_necromastery",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_nevermore_presence", EffectVisibilitySpec::Public),
+    ("modifier_tower_armor_bonus", EffectVisibilitySpec::Public),
+    (
+        "modifier_flagbearer_creep_aura_effect",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_nevermore_shadowraze_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_pudge_rot", EffectVisibilitySpec::Public),
+    (
+        "modifier_nevermore_requiem_fear",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_nevermore_requiem_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_nevermore_frenzy", EffectVisibilitySpec::Public),
+    (
+        "modifier_nevermore_feast_of_souls_linger",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_blood_grenade_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_rooted", EffectVisibilitySpec::Public),
+    ("modifier_disarmed", EffectVisibilitySpec::Public),
+    ("modifier_break", EffectVisibilitySpec::Public),
+    (
+        "modifier_kobold_taskmaster_speed_aura_bonus",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_gnoll_assassin_envenomed_weapon_poison",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_ghost_frost_attack_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_mudgolem_cloak_aura_bonus",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_giant_wolf_intimidate",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_alpha_wolf_command_aura_bonus",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_forest_troll_high_priest_mana_aura_bonus",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_satyr_hellcaller_unholy_aura_bonus",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_mud_golem_rock_destroy",
+        EffectVisibilitySpec::Hidden,
+    ),
+    (
+        "modifier_centaur_khan_endurance_aura_bonus",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_furbolg_enrage_attack_speed",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_polar_furbolg_ursa_warrior_thunder_clap",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_furbolg_enrage_damage",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_enraged_wildkin_toughness_aura_bonus",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_black_drake_magic_amplification",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_black_dragon_dragonhide_aura_bonus",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_ancient_rock_golem_weakening",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_granite_golem_hp_aura_bonus",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_big_thunder_lizard_wardrums_aura",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_big_thunder_lizard_slam",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_big_thunder_lizard_frenzy",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_frostbitten_golem_time_warp_aura_bonus",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_spawnlord_aura_bonus",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_spawnlord_master_stomp",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_spawnlord_master_freeze_root",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_frogmen_riverborn_aura_bonus",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_hill_troll_rally", EffectVisibilitySpec::Public),
+    (
+        "modifier_tornado_tempest_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_frogmen_water_bubble",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_satyr_trickster_purge",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_fountain_glyph", EffectVisibilitySpec::Public),
+    (
+        "modifier_pudge_flesh_heap_block",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_pudge_dismember", EffectVisibilitySpec::Public),
+    (
+        "modifier_backdoor_protection_active",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_illusion", EffectVisibilitySpec::WearerSide),
+    (
+        "modifier_kill",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_courier_flying",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_fountain_invulnerability",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_fountain_fury_swipes_damage_increase",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_lamp_on", EffectVisibilitySpec::Public),
+    ("modifier_lamp_off", EffectVisibilitySpec::Public),
+    (
+        "modifier_watch_tower_invulnerable",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_rune_haste", EffectVisibilitySpec::Public),
+    ("modifier_rune_doubledamage", EffectVisibilitySpec::Public),
+    ("modifier_rune_arcane", EffectVisibilitySpec::Public),
+    ("modifier_rune_regen", EffectVisibilitySpec::Public),
+    ("modifier_rune_invis", EffectVisibilitySpec::Public),
+    ("modifier_rune_shield", EffectVisibilitySpec::Public),
+    ("modifier_bottle_regeneration", EffectVisibilitySpec::Public),
+    ("modifier_blight_stone_buff", EffectVisibilitySpec::Public),
+    (
+        "modifier_item_orb_of_venom_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_orb_of_frost_debuff", EffectVisibilitySpec::Public),
+    ("modifier_aegis_regen", EffectVisibilitySpec::Public),
+    ("modifier_roshan_devotion", EffectVisibilitySpec::Public),
+    ("modifier_roshan_slam", EffectVisibilitySpec::Public),
+    ("modifier_bashed", EffectVisibilitySpec::Public),
+    (
+        "modifier_roshan_revengeroar_disarm",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_roshan_revengeroar", EffectVisibilitySpec::Public),
+    ("modifier_silence", EffectVisibilitySpec::Public),
+    ("modifier_roshan_grab", EffectVisibilitySpec::Public),
+    ("modifier_roshan_grab_thrown", EffectVisibilitySpec::Public),
+    ("modifier_roshan_moving", EffectVisibilitySpec::Public),
+    ("modifier_knockback", EffectVisibilitySpec::Public),
+    ("modifier_ghost_state", EffectVisibilitySpec::Public),
+    (
+        "modifier_twin_gate_fx",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    ("modifier_item_headdress_aura", EffectVisibilitySpec::Public),
+    ("modifier_item_buckler_effect", EffectVisibilitySpec::Public),
+    ("modifier_item_mekansm_aura", EffectVisibilitySpec::Public),
+    ("modifier_item_mekansm_noheal", EffectVisibilitySpec::Public),
+    (
+        "modifier_item_ancient_janggo_aura",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_ancient_janggo_active",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_item_pipe_aura", EffectVisibilitySpec::Public),
+    ("modifier_item_pipe_barrier", EffectVisibilitySpec::Public),
+    ("modifier_item_pipe_debuff", EffectVisibilitySpec::Public),
+    (
+        "modifier_item_guardian_greaves_aura",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_assault_negative_armor",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_item_vladmir_aura", EffectVisibilitySpec::Public),
+    (
+        "modifier_item_radiance_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_shivas_guard_aura",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_shivas_guard_blast",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_boots_of_bearing_aura",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_boots_of_bearing_active",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_crellas_crozier_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_crellas_crozier_active",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_crellas_crozier_movespeed_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_crellas_crozier_movespeed_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_odobenus_blight_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_eimermole_miners", EffectVisibilitySpec::Public),
+    (
+        "modifier_ogre_seal_pup_disapproval",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_eimermole_miners_slam_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_warpine_raider_seed_shot_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_ogre_seal_flop_slow", EffectVisibilitySpec::Public),
+    ("modifier_smoke_of_deceit", EffectVisibilitySpec::WearerSide),
+    ("modifier_item_kobold_cup", EffectVisibilitySpec::Public),
+    (
+        "modifier_item_ash_legion_shield",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_pudge_swallow_hide", EffectVisibilitySpec::Public),
+    ("modifier_sven_warcry", EffectVisibilitySpec::Public),
+    (
+        "modifier_sven_warcry_barrier",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    ("modifier_sven_gods_strength", EffectVisibilitySpec::Public),
+    (
+        "modifier_sven_stormbolt_hide",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    ("modifier_lion_impale", EffectVisibilitySpec::Public),
+    ("modifier_lion_voodoo", EffectVisibilitySpec::Public),
+    ("modifier_lion_mana_drain", EffectVisibilitySpec::Public),
+    (
+        "modifier_lion_mana_drain_immunity",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_lion_finger_of_death",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_lion_finger_of_death_delay",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_lion_finger_of_death_kill_counter",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_lion_finger_punch", EffectVisibilitySpec::Public),
+    (
+        "modifier_lion_to_hell_and_back_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_lion_to_hell_and_back_respawn_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_queenofpain_shadow_strike",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_queenofpain_sonic_wave_damage",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_queenofpain_sonic_wave_knockback",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_axe_berserkers_call", EffectVisibilitySpec::Public),
+    (
+        "modifier_axe_berserkers_call_armor",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_axe_battle_hunger", EffectVisibilitySpec::Public),
+    (
+        "modifier_axe_battle_hunger_self_movespeed",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_axe_counter_helix", EffectVisibilitySpec::Public),
+    (
+        "modifier_axe_counter_helix_damage_reduction",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_axe_culling_blade_boost",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_axe_culling_blade_permanent",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_axe_one_man_army", EffectVisibilitySpec::Public),
+    (
+        "modifier_voodoo_restoration_aura",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_voodoo_restoration_heal",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_maledict", EffectVisibilitySpec::Public),
+    (
+        "modifier_item_grisgris_counter",
+        EffectVisibilitySpec::WearerSide,
+    ),
+    ("modifier_item_satanic_unholy", EffectVisibilitySpec::Public),
+    (
+        "modifier_black_king_bar_immune",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_blade_mail_reflect",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_bloodstone_active",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_bloodstone_aura",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_ristuls_devotion_aura",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_veil_of_discord_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_mask_of_madness_berserk",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_crimson_guard_extra",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_crimson_guard_nostack",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_item_pavise_shield", EffectVisibilitySpec::Public),
+    (
+        "modifier_item_solar_crest_armor_addition",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_heavens_halberd_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_rod_of_atos_debuff", EffectVisibilitySpec::Public),
+    ("modifier_sheepstick_debuff", EffectVisibilitySpec::Public),
+    (
+        "modifier_orchid_malevolence_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_bloodthorn_debuff", EffectVisibilitySpec::Public),
+    (
+        "modifier_item_ethereal_blade_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_item_nullifier_mute", EffectVisibilitySpec::Public),
+    ("modifier_item_soul_ring_buff", EffectVisibilitySpec::Public),
+    ("modifier_item_skadi_slow", EffectVisibilitySpec::Public),
+    ("modifier_desolator_buff", EffectVisibilitySpec::Public),
+    (
+        "modifier_item_desolator_soul_stealer",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_mage_slayer_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_witch_blade_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_hydras_breath_poison",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_diffusal_blade_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_disperser_movespeed_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_echo_sabre_debuff", EffectVisibilitySpec::Public),
+    (
+        "modifier_item_swift_blink_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_overwhelming_blink_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_hurricane_pike_range",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_eul_cyclone", EffectVisibilitySpec::Public),
+    ("modifier_wind_waker", EffectVisibilitySpec::Public),
+    ("modifier_item_sphere_target", EffectVisibilitySpec::Public),
+    (
+        "modifier_item_lotus_orb_active",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_shadow_amulet_fade",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_glimmer_cape_fade",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_invisibility_edge_windwalk",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_silver_edge_windwalk",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_dustofappearance",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_item_caduceus_slow", EffectVisibilitySpec::Public),
+    ("modifier_item_caduceus_haste", EffectVisibilitySpec::Public),
+    ("modifier_item_urn_heal", EffectVisibilitySpec::Public),
+    ("modifier_item_urn_damage", EffectVisibilitySpec::Public),
+    (
+        "modifier_item_spirit_vessel_heal",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_spirit_vessel_damage",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_phylactery_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_bloodslinger_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_essence_distiller_heal",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_essence_distiller_damage",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_manta_phase",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_item_armlet_unholy_strength",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_item_aeon_disk_buff", EffectVisibilitySpec::Public),
+    (
+        "modifier_dominated",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_item_mjollnir_static",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_consecrated_wraps_speed_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_starforge_frostfire_burn",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_earthshaker_fissure_stun",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_earthshaker_fissure_shard_pathing",
+        EffectVisibilitySpec::Hidden,
+    ),
+    (
+        "modifier_earthshaker_enchant_totem",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_earthshaker_enchant_totem_leap",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_earthshaker_aftershock",
+        EffectVisibilitySpec::Hidden,
+    ),
+    ("modifier_earthshaker_slugger", EffectVisibilitySpec::Public),
+    (
+        "modifier_necrolyte_ghost_shroud_active",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_necrolyte_ghost_shroud_aura_effect",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_necrolyte_heartstopper_aura_effect",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_necrolyte_reapers_scythe",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_necrolyte_sadist_counter",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_tidehunter_gush", EffectVisibilitySpec::Public),
+    (
+        "modifier_tidehunter_kraken_shell",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_tidehunter_kraken_shell_boost",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_tidehunter_anchor_smash",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_tidehunter_ravage", EffectVisibilitySpec::Public),
+    (
+        "modifier_tidehunter_dead_in_the_water",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_tidehunter_leviathans_catch",
+        EffectVisibilitySpec::Hidden,
+    ),
+    (
+        "modifier_viper_poison_attack_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_viper_nethertoxin", EffectVisibilitySpec::Public),
+    (
+        "modifier_viper_corrosive_skin_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_viper_viper_strike_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_viper_nose_dive",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_death_prophet_crypt_swarm_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_death_prophet_silence",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_death_prophet_spirit_siphon",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_death_prophet_spirit_siphon_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_death_prophet_exorcism",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_riki_smoke_screen", EffectVisibilitySpec::Public),
+    (
+        "modifier_riki_blinkstrike_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_riki_tricks_of_the_trade_phase",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_riki_tricks_of_the_trade_ally",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_riki_backstab", EffectVisibilitySpec::Hidden),
+    (
+        "modifier_slark_dark_pact",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_slark_pounce",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    ("modifier_slark_pounce_leash", EffectVisibilitySpec::Public),
+    (
+        "modifier_slark_saltwater_shiv_effect",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_slark_saltwater_shiv_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_slark_essence_shift_debuff_counter",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_slark_essence_shift_permanent_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_slark_shadow_dance", EffectVisibilitySpec::Public),
+    (
+        "modifier_slark_shadow_dance_passive_regen",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_gyrocopter_rocket_barrage",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_gyrocopter_homing_missile",
+        EffectVisibilitySpec::HiddenShownInWorldCasterSide,
+    ),
+    (
+        "modifier_gyrocopter_flak_cannon",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_gyrocopter_call_down_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_gyrocopter_afterburner",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_razor_plasma_field_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_razor_static_link_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_razor_static_link_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_razor_storm_surge_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_razor_eye_of_the_storm",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_razor_eye_of_the_storm_armor",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_razor_unstable_current",
+        EffectVisibilitySpec::HiddenWearerSide,
+    ),
+    (
+        "modifier_crystal_maiden_crystal_nova",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_crystal_maiden_crystal_nova_barrier",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_crystal_maiden_frostbite",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_crystal_maiden_brilliance_aura_effect",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_crystal_maiden_freezing_field",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_crystal_maiden_freezing_field_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_crystal_maiden_crystal_clone_statue",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_skywrath_mage_concussive_shot_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_skywrath_mage_ancient_seal",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_skywrath_mage_shield_barrier",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_skywrath_mage_shard_bonus_counter",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_luna_moon_glaive_shield",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_luna_lunar_blessing_aura",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_luna_eclipse", EffectVisibilitySpec::Public),
+    (
+        "modifier_skeleton_king_hellfire_blast",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_skeleton_king_bone_guard",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_skeleton_king_bone_guard_summon",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_skeleton_king_hellfire_blast_skeleton_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_skeleton_king_curse", EffectVisibilitySpec::Public),
+    (
+        "modifier_skeleton_king_reincarnate_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_skeleton_king_reincarnation_scepter_active",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_juggernaut_blade_fury",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_juggernaut_healing_ward_heal",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_juggernaut_bladeform",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_juggernaut_bladeform_linger",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_juggernaut_omnislash",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_zuus_heavenly_jump",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_zuus_static_field_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_zuus_lightning_hands",
+        EffectVisibilitySpec::Hidden,
+    ),
+    (
+        "modifier_zuus_cloud",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    ("modifier_lich_frostnova_slow", EffectVisibilitySpec::Public),
+    ("modifier_lich_frost_shield", EffectVisibilitySpec::Public),
+    (
+        "modifier_lich_frost_shield_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_lich_sinister_gaze", EffectVisibilitySpec::Public),
+    (
+        "modifier_lich_chainfrost_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_lich_ice_spire", EffectVisibilitySpec::Public),
+    (
+        "modifier_lich_ice_spire_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_antimage_counterspell",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_antimage_empowered_mana_break",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_antimage_empowered_mana_break_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_antimage_persectur_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_phantom_assassin_stiflingdagger",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_phantom_assassin_phantom_strike",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_phantom_assassin_blur_active",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_phantom_assassin_blurred",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_phantom_assassin_fan_of_knives",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_phantom_assassin_mark_of_death",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_shadow_shaman_voodoo",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_shadow_shaman_shackles",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_shadow_shaman_chicken_speed",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_shadow_shaman_fowl_play_damage_reduction",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_shadow_shaman_fowl_play_invuln",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_shadow_shaman_serpent_ward",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_mars_spear_impale",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    ("modifier_mars_spear_stun", EffectVisibilitySpec::Public),
+    (
+        "modifier_special_mars_spear_burning_trail_burn",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_mars_gods_rebuke_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_mars_bulwark_active", EffectVisibilitySpec::Public),
+    (
+        "modifier_mars_arena_of_blood_scepter_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_legion_commander_overwhelming_odds",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_legion_commander_overwhelming_odds_shield",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_legion_commander_intimidate_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_legion_commander_press_the_attack",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_legion_commander_press_the_attack_immunity",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_legion_commander_moment_of_courage",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_legion_commander_moment_of_courage_lifesteal",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_legion_commander_outfight_them_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_legion_commander_duel",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_legion_commander_duel_damage_boost",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_ursa_earthshock", EffectVisibilitySpec::Public),
+    (
+        "modifier_ursa_earthshock_move",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    ("modifier_ursa_overpower", EffectVisibilitySpec::Public),
+    (
+        "modifier_ursa_fury_swipes_damage_increase",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_ursa_enrage", EffectVisibilitySpec::Public),
+    (
+        "modifier_spirit_breaker_charge_of_darkness",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_spirit_breaker_charge_of_darkness_target",
+        EffectVisibilitySpec::CasterSide,
+    ),
+    (
+        "modifier_spirit_breaker_bulldoze",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_spirit_breaker_bulldoze_barrier",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_spiritbreaker_greater_bash_knockback",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_spirit_breaker_greater_bash_speed",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_spirit_breaker_planar_pocket",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_spirit_breaker_planar_pocket_aura",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_spirit_breaker_bull_rush",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    ("modifier_dazzle_poison_touch", EffectVisibilitySpec::Public),
+    ("modifier_hexxed", EffectVisibilitySpec::Public),
+    (
+        "modifier_dazzle_shallow_grave",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_dazzle_innate_weave_armor_counter",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_dazzle_nothl_projection_soul_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_dazzle_nothl_projection_physical_body_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_dragonknight_breathefire_reduction",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_dragon_knight_fireball_burn",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_dragon_knight_dragon_form",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_dragon_knight_corrosive_breath_dot",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_dragon_knight_frost_breath_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_undying_decay_debuff_counter",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_undying_decay_buff_counter",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_undying_flesh_golem", EffectVisibilitySpec::Public),
+    (
+        "modifier_undying_flesh_golem_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_undying_ceaseless_dirge_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_night_stalker_void", EffectVisibilitySpec::Public),
+    (
+        "modifier_night_stalker_crippling_fear_aura",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_night_stalker_crippling_fear",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_night_stalker_darkness",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_warlock_fatal_bonds", EffectVisibilitySpec::Public),
+    ("modifier_warlock_shadow_word", EffectVisibilitySpec::Public),
+    ("modifier_warlock_upheaval", EffectVisibilitySpec::Public),
+    (
+        "modifier_warlock_upheaval_ally",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_warlock_golem_permanent_immolation",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_warlock_imp_speed", EffectVisibilitySpec::Public),
+    (
+        "modifier_chaos_knight_reality_rift_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_chaos_knight_phantasm",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_chaos_knight_armageddon_windup",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_chaos_knight_armageddon_charge",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_ogre_magi_ignite", EffectVisibilitySpec::Public),
+    ("modifier_ogre_magi_bloodlust", EffectVisibilitySpec::Public),
+    (
+        "modifier_ogre_magi_smash_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_venomancer_venomous_gale",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_venomancer_snakebite",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_venomancer_poison_sting",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_venomancer_poison_sting_ward",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_venomancer_plague_ward",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_venomancer_noxious_plague_primary",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_venomancer_noxious_plague_contagious",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_venomancer_noxious_plague_secondary",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_bounty_hunter_wind_walk",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_bounty_hunter_wind_walk_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_bounty_hunter_track",
+        EffectVisibilitySpec::CasterSide,
+    ),
+    (
+        "modifier_abaddon_mist_coil_effect",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_abaddon_mist_coil_ally_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_abaddon_aphotic_shield",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_abaddon_frostmourne_debuff_bonus",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_abaddon_frostmourne_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_abaddon_withering_mist_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_abaddon_borrowed_time",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_drow_ranger_frost_arrows_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_drow_ranger_frost_arrows_hypothermia",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_drow_ranger_frost_arrows_shard_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_drowranger_wave_of_silence",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_drow_ranger_wave_of_silence_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_drow_ranger_multishot",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_drow_ranger_marksmanship_aura_bonus",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_lina_fiery_soul", EffectVisibilitySpec::Public),
+    ("modifier_lina_flame_cloak", EffectVisibilitySpec::Public),
+    ("modifier_lina_slow_burn", EffectVisibilitySpec::Public),
+    ("modifier_lina_laguna_blade", EffectVisibilitySpec::Public),
+    ("modifier_lina_super_charged", EffectVisibilitySpec::Public),
+    ("modifier_omniknight_martyr", EffectVisibilitySpec::Public),
+    (
+        "modifier_omniknight_hammer_of_purity_bomb",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_omniknight_hammer_of_purity_heal",
+        EffectVisibilitySpec::Hidden,
+    ),
+    (
+        "modifier_omniknight_degen_aura_effect",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_omninight_guardian_angel_self_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_omninight_guardian_angel",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_omniknight_purification_recast",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_vengefulspirit_wave_of_terror",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_vengefulspirit_wave_of_terror_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_vengefulspirit_command_aura_effect",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_vengefulspirit_retribution_tracker",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_vengefulspirit_nether_swap_damage_reduction",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_vengefulspirit_hybrid_xp_earn",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_jakiro_dual_breath_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_jakiro_dual_breath_burn",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_jakiro_ice_path_stun",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_jakiro_liquid_fire_burn",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_jakiro_liquid_ice_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_jakiro_macropyre_burn",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_jakiro_macropyre_ice_edge_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_tusk_tag_team_attack_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_tusk_snowball_movement",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    ("modifier_tusk_tag_team", EffectVisibilitySpec::Public),
+    ("modifier_tusk_tag_team_slow", EffectVisibilitySpec::Public),
+    (
+        "modifier_tusk_drinking_buddies_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_tusk_walrus_kick_air_time",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_tusk_walrus_kick_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_tusk_walrus_punch_air_time",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_tusk_walrus_punch_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_snapfire_scatterblast_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_snapfire_lil_shredder_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_snapfire_lil_shredder_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_snapfire_gobble_up_creep",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_snapfire_gobble_up_belly_has_unit",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_snapfire_mortimer_kisses",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_snapfire_magma_burn_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_dawnbreaker_fire_wreath_caster",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_dawnbreaker_fire_wreath_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_dawnbreaker_fire_wreath_smash_stun",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_dawnbreaker_converge",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_dawnbreaker_luminosity_attack_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_dawnbreaker_break_of_dawn",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_dawnbreaker_solar_guardian_air_time",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_dawnbreaker_solar_guardian_disable",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_primal_beast_onslaught_windup",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_primal_beast_onslaught_movement_adjustable",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_primal_beast_trample",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_primal_beast_uproar", EffectVisibilitySpec::Public),
+    (
+        "modifier_primal_beast_roared_self",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_primal_beast_uproar_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_primal_beast_uproar_break",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_primal_beast_pulverize_self",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_primal_beast_pulverize",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_primal_beast_colossal",
+        EffectVisibilitySpec::HiddenWearerSide,
+    ),
+    ("modifier_dark_seer_vacuum", EffectVisibilitySpec::Public),
+    ("modifier_dark_seer_ion_shell", EffectVisibilitySpec::Public),
+    ("modifier_dark_seer_surge", EffectVisibilitySpec::Public),
+    (
+        "modifier_dark_seer_surge_trail",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_dark_seer_normal_punch_stun",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_dark_seer_wall_slow", EffectVisibilitySpec::Public),
+    (
+        "modifier_huskar_inner_fire_disarm",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_huskar_burning_spear_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_huskar_berserkers_blood_shard",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_huskar_life_break_charge",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_huskar_life_break_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_huskar_life_break_taunt",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_medusa_split_shot",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_medusa_gorgon_grasp_root",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_medusa_stone_gaze", EffectVisibilitySpec::Public),
+    (
+        "modifier_medusa_stone_gaze_facing",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_medusa_stone_gaze_stone",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_centaur_hoof_stomp_windup",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_centaur_doubleedge_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_centaur_doubleedge_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_centaur_stampede", EffectVisibilitySpec::Public),
+    (
+        "modifier_centaur_stampede_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_bloodseeker_bloodrage",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_bloodseeker_thirst_speed",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_bloodseeker_thirst_vision",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_bloodseeker_rupture", EffectVisibilitySpec::Public),
+    ("modifier_slardar_sprint", EffectVisibilitySpec::Public),
+    ("modifier_slithereen_crush", EffectVisibilitySpec::Public),
+    ("modifier_slardar_bash_active", EffectVisibilitySpec::Public),
+    (
+        "modifier_slardar_seaborn_sentinel_river",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_slardar_amplify_damage",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_leshrac_diabolic_edict",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_leshrac_lightning_storm_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_leshrac_pulse_nova", EffectVisibilitySpec::Public),
+    (
+        "modifier_bristleback_viscous_nasal_goo",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_bristleback_quill_spray",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_bristleback_warpath", EffectVisibilitySpec::Public),
+    (
+        "modifier_muerta_dead_shot_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_muerta_dead_shot_fear",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_muerta_the_calling_aura_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_muerta_the_calling_silence",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_muerta_spectral_slug_ethereal",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_muerta_pierce_the_veil_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_muerta_supernatural", EffectVisibilitySpec::Public),
+    (
+        "modifier_alchemist_acid_spray",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_alchemist_unstable_concoction",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_alchemist_corrosive_weaponry_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_alchemist_berserk_potion",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_alchemist_goblins_greed",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_alchemist_chemical_rage",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_windrunner_shackle_shot",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_windrunner_powershot_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_windrunner_windrun", EffectVisibilitySpec::Public),
+    (
+        "modifier_windrunner_focusfire",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_windrunner_tailwind_counter",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_life_stealer_rage", EffectVisibilitySpec::Public),
+    (
+        "modifier_life_stealer_open_wounds",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_life_stealer_feast", EffectVisibilitySpec::Public),
+    ("modifier_life_stealer_infest", EffectVisibilitySpec::Public),
+    (
+        "modifier_life_stealer_infest_effect",
+        EffectVisibilitySpec::HiddenShownInWorldWearerOrCasterSide,
+    ),
+    (
+        "modifier_life_stealer_infest_dot",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_magnataur_shockwave", EffectVisibilitySpec::Public),
+    (
+        "modifier_magnataur_shockwave_pull",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_magnataur_empower", EffectVisibilitySpec::Public),
+    (
+        "modifier_magnataur_skewer_impact",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_magnataur_skewer_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_magnataur_horn_toss",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_magnataur_horn_toss_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_magnataur_reverse_polarity_stun",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_magnataur_reverse_polarity_stats",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_nyx_assassin_impale", EffectVisibilitySpec::Public),
+    (
+        "modifier_nyx_assassin_spiked_carapace",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_nyx_assassin_burrow", EffectVisibilitySpec::Public),
+    (
+        "modifier_nyx_assassin_vendetta",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_nyx_assassin_vendetta_fast",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_nyx_assassin_vendetta_break",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_nyx_assassin_scarab_metabolism",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_ancient_apparition_bone_chill_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_cold_feet", EffectVisibilitySpec::Public),
+    (
+        "modifier_ancientapparition_coldfeet_freeze",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_ice_vortex", EffectVisibilitySpec::Public),
+    (
+        "modifier_chilling_touch_super_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_ice_blast", EffectVisibilitySpec::Public),
+    (
+        "modifier_disruptor_thunder_strike",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_disruptor_static_storm",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_tiny_avalanche_stun", EffectVisibilitySpec::Public),
+    (
+        "modifier_tiny_toss",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    ("modifier_tiny_tree_grab", EffectVisibilitySpec::Public),
+    ("modifier_tiny_grow_land_slow", EffectVisibilitySpec::Public),
+    (
+        "modifier_hoodwink_acorn_shot_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_hoodwink_bushwhack_trap",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_hoodwink_scurry_active",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_hoodwink_decoy_invisibility",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_hoodwink_decoy_illusion",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_hoodwink_sharpshooter_windup",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_hoodwink_sharpshooter_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_hoodwink_sharpshooter_recoil",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    ("modifier_kunkka_torrent", EffectVisibilitySpec::Public),
+    ("modifier_kunkka_torrent_slow", EffectVisibilitySpec::Public),
+    (
+        "modifier_kunkka_tidebringer_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_kunkka_tidebringer_armor_pierce",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_kunkka_x_marks_the_spot",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_kunkka_ghost_ship_damage_absorb",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_kunkka_ghost_ship_damage_delay",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_kunkka_tidal_wave_knockback",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_sandking_impale", EffectVisibilitySpec::Public),
+    ("modifier_sandking_sand_storm", EffectVisibilitySpec::Public),
+    (
+        "modifier_sandking_sand_storm_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_sand_king_scorpion_strike_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_sand_king_caustic_finale_orb",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_sand_king_epicenter", EffectVisibilitySpec::Public),
+    (
+        "modifier_sand_king_epicenter_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_pugna_decrepify", EffectVisibilitySpec::Public),
+    (
+        "modifier_pugna_nether_ward",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_pugna_nether_ward_aura",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_pugna_life_drain_caster",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_pugna_life_drain", EffectVisibilitySpec::Public),
+    (
+        "modifier_dark_willow_bramble_maze",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_dark_willow_shadow_realm_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_dark_willow_cursed_crown",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_dark_willow_bedlam", EffectVisibilitySpec::Public),
+    (
+        "modifier_dark_willow_debuff_fear",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_storm_spirit_galvanized",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_storm_spirit_electric_vortex_pull",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_storm_spirit_overload",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_storm_spirit_overload_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_storm_spirit_electric_rave",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_storm_spirit_ball_lightning",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_doom_bringer_devour", EffectVisibilitySpec::Public),
+    (
+        "modifier_doom_bringer_scorched_earth_effect",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_doom_bringer_infernal_blade_burn",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_doom_bringer_doom", EffectVisibilitySpec::Public),
+    (
+        "modifier_doom_bringer_doom_aura_self",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_doom_bringer_lvl_pain_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_mirana_leap",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    ("modifier_mirana_leap_buff", EffectVisibilitySpec::Public),
+    (
+        "modifier_mirana_moonlight_shadow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_mirana_celestial_quiver",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    ("modifier_enigma_malefice", EffectVisibilitySpec::Public),
+    ("modifier_demonic_conversion", EffectVisibilitySpec::Public),
+    (
+        "modifier_enigma_midnight_pulse_damage",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_enigma_event_horizon_aura_effect",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_enigma_black_hole_pull",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_shredder_whirling_death_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_shredder_timber_chain",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_shredder_reactive_armor_bomb",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_shredder_flamethrower",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_shredder_flamethrower_damage",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_shredder_chakram_disarm",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_shredder_chakram_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_silencer_curse_of_the_silent",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_silencer_glaives_of_wisdom_buff_counter",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_silencer_glaives_of_wisdom_debuff_counter",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_silencer_last_word", EffectVisibilitySpec::Public),
+    (
+        "modifier_silencer_last_word_disarm",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_silencer_brain_drain",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_silencer_global_silence",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_obsidian_destroyer_astral_imprisonment_prison",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_obsidian_destroyer_equilibrium_debuff_counter",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_obsidian_destroyer_equilibrium_buff_counter",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_obsidian_destroyer_equilibrium_barrier",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_winter_wyvern_arctic_burn_flight",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_winter_wyvern_arctic_burn_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_winter_wyvern_splinter_blast_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_winter_wyvern_cold_embrace",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_winter_wyvern_cold_embrace_damage_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_winter_wyvern_winters_curse_aura",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_winter_wyvern_winters_curse",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_weaver_swarm_debuff", EffectVisibilitySpec::Public),
+    ("modifier_weaver_shukuchi", EffectVisibilitySpec::Public),
+    (
+        "modifier_shukuchi_geminate_attack_mark",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_weaver_threads_of_fate_established",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_shukuchi_slow", EffectVisibilitySpec::Public),
+    (
+        "modifier_shadow_demon_disruption",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_shadow_demon_disseminate",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_shadow_demon_shadow_poison",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_shadow_demon_demonic_cleanse",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_shadow_demon_purge_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_shadow_demon_menace_crushed",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_faceless_void_time_walk",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_faceless_void_time_walk_shardbuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_faceless_void_time_dilation_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_faceless_void_time_dilation_selfbuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_faceless_void_timelock_freeze",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_faceless_void_chronosphere_freeze",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_faceless_void_chronosphere_selfbuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_furion_teleport_shield",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_furion_curse_of_the_forest",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_furion_sprout_entangle",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_furion_wrathofnature_buff_counter",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_furion_spirit_of_the_forest",
+        EffectVisibilitySpec::HiddenWearerSide,
+    ),
+    ("modifier_clinkz_strafe", EffectVisibilitySpec::Public),
+    ("modifier_clinkz_death_pact", EffectVisibilitySpec::Public),
+    ("modifier_clinkz_wind_walk", EffectVisibilitySpec::Public),
+    (
+        "modifier_clinkz_infernal_shred_armor_piercing",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_clinkz_burning_barrage",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_clinkz_burning_army",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_rattletrap_battery_assault",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_rattletrap_cog",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    ("modifier_rattletrap_cog_push", EffectVisibilitySpec::Public),
+    (
+        "modifier_rattletrap_rocket_flare_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_rattletrap_overclocking",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_rattletrap_jetpack", EffectVisibilitySpec::Public),
+    ("modifier_rattletrap_hookshot", EffectVisibilitySpec::Public),
+    (
+        "modifier_bane_enfeeble_effect",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_bane_nightmare_invulnerable",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_bane_nightmare", EffectVisibilitySpec::Public),
+    ("modifier_bane_fiends_grip", EffectVisibilitySpec::Public),
+    (
+        "modifier_bane_ichor_of_nyctasha_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_spectre_spectral_dagger",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_spectre_spectral_dagger_in_path",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_spectre_dispersion_boost",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_spectre_haunt_fear", EffectVisibilitySpec::Public),
+    (
+        "modifier_spectre_spectral_dagger_haste",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_templar_assassin_refraction_absorb",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_templar_assassin_refraction_damage",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_templar_assassin_meld",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_templar_assassin_meld_armor",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_templar_assassin_trap",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_templar_assassin_trap_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_templar_assassin_inner_peace",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_puck_phase_shift", EffectVisibilitySpec::Public),
+    ("modifier_puck_coiled", EffectVisibilitySpec::Public),
+    (
+        "modifier_puck_coil_break_stun",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_batrider_sticky_napalm",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_batrider_smoldering_resin_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_flamebreak_damage", EffectVisibilitySpec::Public),
+    ("modifier_batrider_firefly", EffectVisibilitySpec::Public),
+    (
+        "modifier_batrider_flaming_lasso",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_batrider_flaming_lasso_self",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_treant_natures_guise_invis",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_treant_natures_guise_damage_cooldown",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_treant_natures_grasp_damage",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_treant_leech_seed_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_treant_living_armor", EffectVisibilitySpec::Public),
+    ("modifier_treant_overgrowth", EffectVisibilitySpec::Public),
+    ("modifier_treant_super_bloom", EffectVisibilitySpec::Public),
+    ("modifier_enchantress_enchant", EffectVisibilitySpec::Public),
+    (
+        "modifier_enchantress_enchant_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_enchantress_natures_attendants",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_enchantress_bunny_hop",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_enchantress_little_friends",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_enchantress_little_friends_aura",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_enchantress_untouchable_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_enchantress_rabblerouser",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_abyssal_underlord_firestorm_burn",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_abyssal_underlord_pit_of_malice_ensare",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_abyssal_underlord_pit_of_malice_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_abyssal_underlord_atrophy_aura_effect",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_abyssal_underlord_atrophy_aura_dmg_buff_counter",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_underlord_portal_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_underlord_portal_barrier",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_ember_spirit_searing_chains",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_ember_spirit_sleight_of_fist_caster",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_ember_spirit_flame_guard",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_ember_spirit_fire_remnant",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_ember_spirit_immolation_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_void_spirit_aether_remnant_pull",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_void_spirit_dissimilate_phase",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_void_spirit_dissimilate_root",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_void_spirit_resonant_pulse_physical_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_void_spirit_astral_step_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_phoenix_icarus_dive",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_phoenix_icarus_dive_burn",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_phoenix_fire_spirit_count",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_phoenix_fire_spirit_burn",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_phoenix_sun_ray", EffectVisibilitySpec::Public),
+    (
+        "modifier_phoenix_dying_light_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_phoenix_supernova_hiding",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_phoenix_sun", EffectVisibilitySpec::Public),
+    ("modifier_phoenix_sun_debuff", EffectVisibilitySpec::Public),
+    (
+        "modifier_pangolier_swashbuckle_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_pangolier_shield_crash_jump",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_pangolier_shield_crash_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_pangolier_luckyshot_disarm",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_pangolier_gyroshell", EffectVisibilitySpec::Public),
+    (
+        "modifier_pangolier_gyroshell_stunned",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_pangolier_rollup", EffectVisibilitySpec::Public),
+    (
+        "modifier_pangolier_fortune_favors_the_bold_effect",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_marci_grapple_victim_motion",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_marci_dispose_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_marci_companion_run_ally_movespeed",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_marci_bodyguarded", EffectVisibilitySpec::Public),
+    (
+        "modifier_marci_bodyguard_barrier",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_marci_unleash", EffectVisibilitySpec::Public),
+    (
+        "modifier_marci_unleash_flurry",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_marci_unleash_flurry_cooldown",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_marci_unleash_flurry_pulse_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_marci_unleash_pulse_silence",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_grimstroke_dark_artistry_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_grimstroke_ink_creature_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_grimstroke_spirit_walk_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_grimstroke_soul_chain",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_grimstroke_ink_trail_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_monkey_king_boundless_strike_stun",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_monkey_king_bounce_perch",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_monkey_king_unperched_stunned",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_monkey_king_spring_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_monkey_king_quadruple_tap_counter",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_monkey_king_quadruple_tap_bonuses",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_monkey_king_transform",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_monkey_king_fur_army_bonus_damage",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_monkey_king_fur_army_soldier",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_troll_warlord_berserkers_rage",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_troll_warlord_berserkers_rage_ensnare",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_troll_warlord_berserkers_rage_maim",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_troll_warlord_whirling_axes_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_troll_warlord_whirling_axes_blind",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_troll_warlord_battle_trance",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_troll_warlord_battle_trance_ally",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_phantom_lancer_spirit_lance",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_phantom_lancer_phantom_edge_boost",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_phantom_lancer_juxtapose_invisibility",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_phantom_lancer_illusory_armaments",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_terrorblade_reflection_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_terrorblade_reflection_invulnerability",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_terrorblade_metamorphosis",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_terrorblade_demon_zeal",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_terrorblade_fear", EffectVisibilitySpec::Public),
+    (
+        "modifier_terrorblade_dark_unity",
+        EffectVisibilitySpec::WearerSide,
+    ),
+    (
+        "modifier_naga_siren_eelskin",
+        EffectVisibilitySpec::HiddenWearerSide,
+    ),
+    ("modifier_naga_siren_ensnare", EffectVisibilitySpec::Public),
+    ("modifier_naga_siren_reel_in", EffectVisibilitySpec::Public),
+    ("modifier_naga_siren_rip_tide", EffectVisibilitySpec::Public),
+    (
+        "modifier_naga_siren_song_of_the_siren_aura",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_naga_siren_song_of_the_siren",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_naga_siren_song_of_the_siren_healing",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_lycan_pack_hunter_marked",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_lycan_summon_wolves", EffectVisibilitySpec::Public),
+    (
+        "modifier_lycan_summon_wolves_invis",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_lycan_howl", EffectVisibilitySpec::Public),
+    ("modifier_lycan_feral_impulse", EffectVisibilitySpec::Public),
+    ("modifier_lycan_shapeshift", EffectVisibilitySpec::Public),
+    (
+        "modifier_lycan_shapeshift_speed",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_lycan_wolf_bite", EffectVisibilitySpec::Public),
+    (
+        "modifier_lycan_summon_wolves_hightail",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_lycan_summon_wolves_critical_strike",
+        EffectVisibilitySpec::HiddenWearerSide,
+    ),
+    (
+        "modifier_beastmaster_axe_stack_counter",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_beastmaster_boar_poison_effect",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_beastmaster_hawk_dive_root",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_beastmaster_inner_beast",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_beastmaster_thunderhide_drum_aura",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_beastmaster_thunderhide_slam",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_beastmaster_primal_roar_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_beastmaster_primal_roar_speed",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_broodmother_insatiable_hunger",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_broodmother_spin_web",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_broodmother_incapacitating_bite_orb",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_broodmother_sticky_snare_root",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_broodmother_spiders_milk_heal",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_broodmother_spawn_spiderlings",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_broodmother_spawn_spiderlings_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_broodmother_poison_sting_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_broodmother_spawn_spiderite_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_techies_sticky_bomb_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_techies_sticky_bomb_slow_secondary",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_techies_reactive_tazer",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_techies_reactive_tazer_disarmed",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_techies_suicide_leap",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_techies_land_mine",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_techies_land_mine_burn",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_tinker_laser_blind", EffectVisibilitySpec::Public),
+    ("modifier_tinker_shrink_ray", EffectVisibilitySpec::Public),
+    ("modifier_tinker_repair_bots", EffectVisibilitySpec::Public),
+    ("modifier_tinker_warp_grenade", EffectVisibilitySpec::Public),
+    ("modifier_tinker_rearm", EffectVisibilitySpec::Public),
+    (
+        "modifier_keeper_of_the_light_blinding_light",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_keeper_of_the_light_radiant_bind",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_keeper_of_the_light_spirit_form",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_keeper_of_the_light_will_o_wisp",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_elder_titan_echo_stomp",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_elder_titan_ancestral_spirit_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_elder_titan_natural_order_armor",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_elder_titan_natural_order_magic_resistance",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_elder_titan_earth_splitter",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_ringmaster_tame_the_beasts_fear",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_ringmaster_tame_the_beasts",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_ringmaster_the_box_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_ringmaster_impalement_bleed",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_ringmaster_impalement_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_ringmaster_spotlight_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_ringmaster_wheel_mesmerize_facing",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_ringmaster_wheel_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_ringmaster_strongman_tonic_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_ringmaster_whoopee_cushion_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_ringmaster_unicycle_movement",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_ringmaster_souvenir_charges",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_largo_catchy_lick_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_largo_frogstomp_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_largo_croak_of_genius_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_largo_croak_of_genius_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_largo_amphibian_rhapsody_self",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_largo_groovin", EffectVisibilitySpec::Public),
+    (
+        "modifier_largo_amphibian_rhapsody_ambient_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_largo_song_attack_burst",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_largo_song_speed_burst",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_largo_song_speed_burst_slowres",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_oracle_fortunes_end_purge",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_oracle_fates_edict", EffectVisibilitySpec::Public),
+    (
+        "modifier_oracle_purifying_flames",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_oracle_rain_of_destiny",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_oracle_false_promise_timer",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_oracle_prognosticate",
+        EffectVisibilitySpec::WearerSide,
+    ),
+    (
+        "modifier_oracle_diviners_deck_death",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_oracle_diviners_deck_the_fool",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_oracle_diviners_deck_the_world",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_oracle_diviners_deck_the_lovers",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_oracle_diviners_deck_the_tower",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_oracle_fates_edict_resistance",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_earth_spirit_boulder_smash_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_earth_spirit_rolling_boulder_caster",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_earth_spirit_geomagnetic_grip_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_earth_spirit_petrify",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_earth_spirit_magnetize",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_earth_spirit_magnetize_self",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_visage_grave_chill_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_visage_grave_chill_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_visage_gravekeepers_cloak",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_visage_gravekeepers_cloak_aura",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_visage_stone_form_self_cast",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_visage_silent_as_the_grave",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_visage_silent_as_the_grave_bonus",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_visage_summon_familiars_stone_form_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_visage_armor_reduction",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_miniboss_unyielding_shield",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_miniboss_reflect", EffectVisibilitySpec::Public),
+    (
+        "modifier_miniboss_alleviation_active",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_miniboss_radiance", EffectVisibilitySpec::Public),
+    (
+        "modifier_kez_echo_slash_tag_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_kez_falcon_rush", EffectVisibilitySpec::Public),
+    (
+        "modifier_kez_talon_toss_silence",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_kez_shodo_sai_mark", EffectVisibilitySpec::Public),
+    ("modifier_kez_shodo_sai_parry", EffectVisibilitySpec::Public),
+    (
+        "modifier_kez_ravens_veil_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_kez_ravens_veil_blind",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_morphling_waveform",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    ("modifier_morphling_morph", EffectVisibilitySpec::Public),
+    ("modifier_morphling_morph_agi", EffectVisibilitySpec::Public),
+    ("modifier_morphling_morph_str", EffectVisibilitySpec::Public),
+    (
+        "modifier_morphling_replicate_manager",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_rubick_telekinesis", EffectVisibilitySpec::Public),
+    (
+        "modifier_rubick_telekinesis_stun",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_rubick_fade_bolt_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_rubick_curiosity", EffectVisibilitySpec::Public),
+    ("modifier_arc_warden_flux", EffectVisibilitySpec::Public),
+    (
+        "modifier_arc_warden_spark_wraith_purge",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_arc_warden_tempest_double",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_arc_warden_runic_infusion",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_lone_druid_spirit_bear_entangle_effect",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_lone_druid_entangle_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_lone_druid_savage_roar",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_lone_druid_spirit_link",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_lone_druid_true_form",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_lone_druid_spirit_bear_return",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_chen_penitence", EffectVisibilitySpec::Public),
+    (
+        "modifier_chen_penitence_attack_speed_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_chen_divine_favor_aura",
+        EffectVisibilitySpec::Hidden,
+    ),
+    (
+        "modifier_chen_divine_favor_armor",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_chen_hand_of_god", EffectVisibilitySpec::Public),
+    (
+        "modifier_chen_hand_of_god_debuff_immune",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_chen_holy_persuasion",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_chen_holy_persuasion_teleport",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_chen_anoint", EffectVisibilitySpec::Public),
+    (
+        "modifier_brewmaster_thunder_clap",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_brewmaster_cinder_brew",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_brewmaster_cinder_brew_ignite",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_brewmaster_drunken_brawler",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_brewmaster_drunken_brawler_brewed_up",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_brewmaster_earth_spell_immunity",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_brewmaster_storm_cyclone",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_brewmaster_storm_wind_walk",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_meepo_earthbind", EffectVisibilitySpec::Public),
+    ("modifier_meepo_petrify", EffectVisibilitySpec::Public),
+    (
+        "modifier_meepo_fling_release_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_meepo_divided_we_stand_carrier",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_meepo_divided_we_stand_carried",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_tango_heal", EffectVisibilitySpec::Public),
+    (
+        "modifier_item_balmhook_protection",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_seeds_of_serenity_active",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_temp_attack_speed_boosted",
+        EffectVisibilitySpec::HiddenWearerSide,
+    ),
+    ("modifier_kez_katana", EffectVisibilitySpec::Hidden),
+    ("modifier_largo_frogling", EffectVisibilitySpec::Public),
+    (
+        "modifier_largo_amphibian_rhapsody_encore",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_silencer_brain_drain_permanent_debuff",
+        EffectVisibilitySpec::HiddenWearerSide,
+    ),
+    (
+        "modifier_ringmaster_dark_carnival_souvenirs",
+        EffectVisibilitySpec::Hidden,
+    ),
+    ("modifier_foragers_kit", EffectVisibilitySpec::Public),
+    (
+        "modifier_frogmen_arm_of_the_deep_stun",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_dawnbreaker_luminosity",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_skypiercer_debuff", EffectVisibilitySpec::Public),
+    (
+        "modifier_item_helm_of_the_hivemind",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_jidi_pollen_bag",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_idol_of_screeauk", EffectVisibilitySpec::Public),
+    (
+        "modifier_black_dragon_fireball_burn",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_stacked_neutral", EffectVisibilitySpec::Public),
+    ("modifier_fel_beast_haunt", EffectVisibilitySpec::Public),
+    (
+        "modifier_item_vile_phial_counter",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_gungnir_debuff", EffectVisibilitySpec::Public),
+    (
+        "modifier_ceremonial_robe_aura",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_metamorphic_mandible_active",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_crippling_crossbow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_vile_phial_poison",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_undying_bite",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_kez_switch_weapons_aghs",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_necronomicon_archer_aura",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_disruptor_electromagnetic_repulsion_touch_lockout",
+        EffectVisibilitySpec::Hidden,
+    ),
+    (
+        "modifier_lone_druid_summon_druid_death_deferral",
+        EffectVisibilitySpec::HiddenWearerSide,
+    ),
+    (
+        "modifier_harpy_scout_take_off",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_stormcrafter_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_rattlecage_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_ogre_magi_frost_armor_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_meepo_geostrike_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_creep_slow", EffectVisibilitySpec::Hidden),
+    ("modifier_creep_haste", EffectVisibilitySpec::Hidden),
+    ("modifier_phased", EffectVisibilitySpec::Public),
+    (
+        "modifier_ice_shaman_incendiary_bomb",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_muted", EffectVisibilitySpec::Public),
+    (
+        "modifier_xp_fountain_aura",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    ("modifier_bex_madness_tracker", EffectVisibilitySpec::Public),
+    ("modifier_bex_madness_debuff", EffectVisibilitySpec::Public),
+    (
+        "modifier_bex_cosmic_horrors_rooted",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_bex_eldritch_grasp", EffectVisibilitySpec::Public),
+    (
+        "modifier_bex_eldritch_grasp_latch",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_bex_eldritch_grasp_pull",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_bex_shriek", EffectVisibilitySpec::Public),
+    (
+        "modifier_bex_shriek_radial",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_bex_howling_mass_transform",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    ("modifier_bex_howling_mass", EffectVisibilitySpec::Public),
+    ("modifier_bex_engorge", EffectVisibilitySpec::Public),
+    ("modifier_bex_engorge_victim", EffectVisibilitySpec::Public),
+    (
+        "modifier_bex_howling_mass_ejection_knockback",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_bex_tendril_slow", EffectVisibilitySpec::Public),
+    (
+        "modifier_lone_druid_spirit_bear_fetch",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_lone_druid_spirit_bear_fetch_self",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_foragers_health_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_monkey_king_transfiguration_hidden",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_item_moon_shard_consumed",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_obsidian_destroyer_objurgation_cd",
+        EffectVisibilitySpec::Hidden,
+    ),
+    (
+        "modifier_necronomicon_archer_purge",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_ogre_magi_frost_armor",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_radigull_eggstremism_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_forest_troll_high_priest_heal_amp_bonus",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_kobold_tunneler_prospecting_aura_money",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_enraged_wildkin_hurricane",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_ring_of_basilius_effect",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_assault_positive",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_witch_doctor_voodoo_switcheroo",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_orb_of_corrosion_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_devastator_debuff", EffectVisibilitySpec::Public),
+    (
+        "modifier_holy_locket_active_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_consecrated_wraps_auto_barrier",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_meteor_hammer_burn",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_necrolyte_reapers_scythe_respawn_time",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_death_seeker_out_of_world",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_slark_essence_shift", EffectVisibilitySpec::Public),
+    (
+        "modifier_mars_dauntless_effect",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_mars_arena_of_blood_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_undying_tombstone_zombie_deathstrike_slow_counter",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_undying_tombstone_zombie_deathlust",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_chaos_knight_armageddon",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_drow_ranger_glacier_hilltop",
+        EffectVisibilitySpec::Hidden,
+    ),
+    (
+        "modifier_drow_ranger_marksmanship",
+        EffectVisibilitySpec::Hidden,
+    ),
+    ("modifier_tusk_frozen_sigil", EffectVisibilitySpec::Public),
+    (
+        "modifier_centaur_hitched_into_cart",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    ("modifier_centaur_mounted", EffectVisibilitySpec::Public),
+    (
+        "modifier_leshrac_decrepify_aura",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_leshrac_decrepify", EffectVisibilitySpec::Public),
+    (
+        "modifier_bristleback_active_conical_quill_spray",
+        EffectVisibilitySpec::Hidden,
+    ),
+    (
+        "modifier_alchemist_scepter_bonus_damage",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_disruptor_thunderstrike_slow",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_hoodwink_hunters_mark",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_shredder_reactive_armor",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_eldwurms_edda",
+        EffectVisibilitySpec::HiddenWearerSide,
+    ),
+    (
+        "modifier_rattletrap_overheated",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_rattletrap_junk_mail",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_grimstroke_scepter_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_troll_warlord_fervor",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_phantomlancer_dopplewalk_phase",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_naga_siren_mirror_image",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_keeper_of_the_light_will_o_wisp_aura",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_elder_titan_echo_stomp_magic_immune",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_earth_spirit_stone_caller_innate",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_earthspirit_petrify", EffectVisibilitySpec::Public),
+    (
+        "modifier_kez_sai",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_kez_switch_weapons_flutter_katana",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_kez_switch_weapons_flutter_sai",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_kez_grappling_claw_slow",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_kez_katana_bleed", EffectVisibilitySpec::Public),
+    (
+        "modifier_kez_raptor_dance_immune",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_arc_warden_magnetic_field_attack_speed",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_arc_warden_magnetic_field_evasion",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_brewmaster_liquid_courage_passive",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_brewmaster_primal_split_fire_phase",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_item_royale_with_cheese",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_mana_draught_regeneration",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_ethereal_blade_ethereal",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_foragers_nuts_consumed",
+        EffectVisibilitySpec::Hidden,
+    ),
+    (
+        "modifier_item_berserkers_sabatons_active",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_polliwog_charm_buff",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_item_harpoon_slow", EffectVisibilitySpec::Public),
+    (
+        "modifier_item_fallen_sky_burn",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_minotaur_horn_immune",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_silver_edge_debuff", EffectVisibilitySpec::Public),
+    ("modifier_item_harmonizer", EffectVisibilitySpec::Public),
+    (
+        "modifier_spellslinger_restore",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_pogostick_active",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_item_prophets_pendulum",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_item_red_ledger_bounty",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_ogre_seal_flop",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_black_dragon_fireball_dive",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_item_forcestaff_active",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_item_harpoon_pull", EffectVisibilitySpec::Public),
+    (
+        "modifier_alchemist_chemical_rage_transform",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_bane_fiends_grip_cast_illusion",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_dragon_knight_black_dragon_tooltip",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_ember_spirit_fire_remnant_timer",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_ember_spirit_flame_guard_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_enigma_black_hole_pull_scepter",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_lone_druid_true_form_transform",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_lone_druid_entangle_counter",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_lone_druid_rabid", EffectVisibilitySpec::Public),
+    (
+        "modifier_naga_riptide_counter",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_oracle_diviners_deck_death_next",
+        EffectVisibilitySpec::WearerSide,
+    ),
+    (
+        "modifier_oracle_diviners_deck_the_fool_next",
+        EffectVisibilitySpec::WearerSide,
+    ),
+    (
+        "modifier_oracle_diviners_deck_the_world_next",
+        EffectVisibilitySpec::WearerSide,
+    ),
+    (
+        "modifier_oracle_diviners_deck_the_lovers_next",
+        EffectVisibilitySpec::WearerSide,
+    ),
+    (
+        "modifier_oracle_diviners_deck_the_tower_next",
+        EffectVisibilitySpec::WearerSide,
+    ),
+    ("modifier_pudge_meat_hook", EffectVisibilitySpec::Public),
+    (
+        "modifier_rattletrap_jetpack_tracker",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_ringmaster_wheel_mesmerize_pull",
+        EffectVisibilitySpec::Public,
+    ),
+    ("modifier_rubick_spell_steal", EffectVisibilitySpec::Public),
+    ("modifier_slark_depth_shroud", EffectVisibilitySpec::Public),
+    (
+        "modifier_slark_essence_shift_permanent_debuff",
+        EffectVisibilitySpec::Hidden,
+    ),
+    ("modifier_tusk_tag_team_aura", EffectVisibilitySpec::Public),
+    (
+        "modifier_tusk_snowball_target",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_tusk_snowball_visible",
+        EffectVisibilitySpec::HiddenShownInWorldPublic,
+    ),
+    (
+        "modifier_visage_soul_assumption",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_warlock_golem_permanent_immolation_debuff",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_weaver_threads_of_fate",
+        EffectVisibilitySpec::Public,
+    ),
+    (
+        "modifier_windrunner_gale_force",
+        EffectVisibilitySpec::Public,
+    ),
+];
 
 /// Every effect, indexed by [`EffectId`].
 pub static EFFECTS: [EffectDef; EFFECT_COUNT] = {
@@ -5575,69 +9115,56 @@ pub static EFFECTS: [EffectDef; EFFECT_COUNT] = {
     table[EffectId::LUNAR_BLESSING.0 as usize].stats_read_source = true;
     table[EffectId::PRECISION_AURA_BUFF.0 as usize].stats_read_source = true;
     // Explicit visibility declarations (no silent default audience).
-    apply_effect_visibility(
-        &mut table,
-        &placed,
-        PUBLIC_EFFECT_IDS,
-        EffectAudience::Public,
-        false,
-        false,
-    );
-    apply_effect_visibility(
-        &mut table,
-        &placed,
-        WEARER_SIDE_EFFECT_IDS,
-        EffectAudience::WearerSide,
-        false,
-        false,
-    );
-    apply_effect_visibility(
-        &mut table,
-        &placed,
-        CASTER_SIDE_EFFECT_IDS,
-        EffectAudience::CasterSide,
-        false,
-        false,
-    );
-    apply_effect_visibility(
-        &mut table,
-        &placed,
-        HIDDEN_EFFECT_IDS,
-        EffectAudience::Hidden,
-        true,
-        false,
-    );
-    apply_effect_visibility(
-        &mut table,
-        &placed,
-        HIDDEN_OWN_SIDE_EFFECT_IDS,
-        EffectAudience::WearerSide,
-        true,
-        false,
-    );
-    apply_effect_visibility(
-        &mut table,
-        &placed,
-        HIDDEN_SHOWN_IN_WORLD_PUBLIC_IDS,
-        EffectAudience::Public,
-        true,
-        true,
-    );
-    apply_effect_visibility(
-        &mut table,
-        &placed,
-        HIDDEN_SHOWN_IN_WORLD_CASTER_SIDE_IDS,
-        EffectAudience::CasterSide,
-        true,
-        true,
-    );
-    apply_effect_visibility(
-        &mut table,
-        &placed,
-        HIDDEN_SHOWN_IN_WORLD_WEARER_OR_CASTER_SIDE_IDS,
-        EffectAudience::WearerOrCasterSide,
-        true,
-        true,
+    let mut vis_idx = 0;
+    let mut id = 0;
+    while id < EFFECT_COUNT {
+        if placed[id] && !table[id].retired && !table[id].audience_declared {
+            assert!(
+                vis_idx < EFFECT_VISIBILITY_BY_KEY.len(),
+                "missing explicit visibility entry for live effect"
+            );
+            let (expected_key, spec) = EFFECT_VISIBILITY_BY_KEY[vis_idx];
+            let a = expected_key.as_bytes();
+            let b = table[id].key.as_bytes();
+            assert!(
+                a.len() == b.len(),
+                "visibility table key order mismatch for live effect"
+            );
+            let mut k = 0;
+            while k < a.len() {
+                assert!(
+                    a[k] == b[k],
+                    "visibility table key mismatch for live effect"
+                );
+                k += 1;
+            }
+            let (audience, hidden, shown_in_world) = match spec {
+                EffectVisibilitySpec::Public => (EffectAudience::Public, false, false),
+                EffectVisibilitySpec::WearerSide => (EffectAudience::WearerSide, false, false),
+                EffectVisibilitySpec::CasterSide => (EffectAudience::CasterSide, false, false),
+                EffectVisibilitySpec::Hidden => (EffectAudience::Hidden, true, false),
+                EffectVisibilitySpec::HiddenWearerSide => (EffectAudience::WearerSide, true, false),
+                EffectVisibilitySpec::HiddenShownInWorldPublic => {
+                    (EffectAudience::Public, true, true)
+                }
+                EffectVisibilitySpec::HiddenShownInWorldCasterSide => {
+                    (EffectAudience::CasterSide, true, true)
+                }
+                EffectVisibilitySpec::HiddenShownInWorldWearerOrCasterSide => {
+                    (EffectAudience::WearerOrCasterSide, true, true)
+                }
+            };
+            table[id].audience = audience;
+            table[id].hidden = hidden;
+            table[id].shown_in_world = shown_in_world;
+            table[id].audience_declared = true;
+            vis_idx += 1;
+        }
+        id += 1;
+    }
+    assert!(
+        vis_idx == EFFECT_VISIBILITY_BY_KEY.len(),
+        "unused or duplicate visibility table entry"
     );
     let mut check_id = 0;
     while check_id < EFFECT_COUNT {
