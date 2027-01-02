@@ -448,3 +448,54 @@ fn storm_surge_set_off_by_a_creep_strikes_creeps_before_heroes() {
             .assert_eq(0);
     }
 }
+
+/// Among candidates of the trigger's own kind, Storm Surge strikes the nearest units rather than
+/// taking the lowest entity slots.
+#[test]
+fn storm_surge_strikes_nearest_targets_of_trigger_kind_not_lowest_slots() {
+    let (mut s, [razor, lion, sven, axe, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::RAZOR).level(20).learn(Ab::STORM_SURGE, 4),
+        Seat::dire(HeroId::LION)
+            .east(450)
+            .level(6)
+            .learn(Ab::HEX, 1)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::SVEN)
+            .offset(450, 600)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::AXE)
+            .offset(450, -600)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE).east(550).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+
+    let mark = s.checkpoint();
+    s.hero(lion).cast_on(Ab::HEX, razor).until_cast();
+    s.advance(150.ms());
+
+    let dmg = |s: &TestServer, seat| {
+        s.events_for(seat)
+            .since(mark)
+            .damaged(seat)
+            .by_ability(Ab::STORM_SURGE)
+            .total()
+    };
+    let (lion_dmg, sven_dmg, axe_dmg, pudge_dmg) =
+        (dmg(&s, lion), dmg(&s, sven), dmg(&s, axe), dmg(&s, pudge));
+    assert!(lion_dmg > 0, "trigger Lion must be struck");
+    assert!(
+        pudge_dmg > 0,
+        "nearest bystander Pudge (100u from Lion) must be struck; got lion={lion_dmg} sven={sven_dmg} axe={axe_dmg} pudge={pudge_dmg}"
+    );
+    assert_eq!(
+        sven_dmg, 0,
+        "farther bystander Sven (600u from Lion) must not beat Pudge by slot order; got lion={lion_dmg} sven={sven_dmg} axe={axe_dmg} pudge={pudge_dmg}"
+    );
+    assert!(
+        axe_dmg > 0,
+        "third Storm Surge target must strike Axe; got lion={lion_dmg} sven={sven_dmg} axe={axe_dmg} pudge={pudge_dmg}"
+    );
+}

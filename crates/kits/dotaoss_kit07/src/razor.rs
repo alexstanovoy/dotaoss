@@ -226,6 +226,7 @@ impl World {
                 self.ability_reach(rz, AbilityId::STORM_SURGE, r::STORM_SURGE_RADIUS),
                 Pierce::NoBkb,
             )
+            .nearest()
             .seeking(rz),
         );
         let hero = self.is_hero(src);
