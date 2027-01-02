@@ -1,9 +1,9 @@
 use crate::{
-    BotSeat, Keys, Limits, LuaTeam, ModuleBank, SCRIPT_LIMITS, TeamTurn,
-    modules::Sources,
-    state::{Snapshot, SpareSnapshot},
+    BotSeat, Keys, Limits, LuaTeam, ModuleBank, SCRIPT_LIMITS, TeamTurn, modules::Sources,
+    state::Snapshot,
 };
-use dotaoss_bot_sdk::BotSession;
+use dotaoss_bot_sdk::{BotSession, OrderRefusal, TeamMemory};
+use dotaoss_client_sdk::SessionEnd;
 use dotaoss_proto::{MapId, ServerMsg, SlotId, Team};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -107,8 +107,14 @@ impl std::error::Error for NativeError {}
 type Reply = Result<TeamTurn, NativeError>;
 pub(super) struct Request {
     capture_ns: u64,
-    snapshot: Snapshot,
+    measure: bool,
+    team: Team,
+    ended: Option<SessionEnd>,
+    memory: Arc<TeamMemory>,
+    refusals: Vec<OrderRefusal>,
     previous_discarded: bool,
+    /// Take an undo checkpoint before executing only when a turn may arrive too late and be discarded.
+    checkpoint: bool,
 }
 
 #[cfg(test)]
@@ -163,8 +169,6 @@ pub struct NativeTeam {
     discard_previous: bool,
     /// The worker's [`LuaTeam::initialization_signal`].
     initializing: Arc<AtomicBool>,
-    /// The worker's [`LuaTeam::spare_snapshot`].
-    spare: SpareSnapshot,
     failures: FailureLedger,
     statistics: Option<crate::statistics::RunStatistics>,
     draft: Option<DraftReplay>,
@@ -234,7 +238,7 @@ impl NativeTeam {
                     Ok(Ok((mut lua, seats))) => {
                         lua.set_stack_bytes(stack_size);
                         let compiled = lua.is_aot_compiled();
-                        let shared = (lua.initialization_signal(), lua.spare_snapshot(), compiled);
+                        let shared = (lua.initialization_signal(), compiled);
                         if ready.send(Ok((seats, shared))).is_ok() {
                             run(&mut lua, input, output);
                         }
@@ -260,11 +264,10 @@ impl NativeTeam {
             startup.recv_timeout(startup_timeout)
         };
         match startup {
-            Ok(Ok((seats, (initializing, spare, compiled)))) => {
+            Ok(Ok((seats, (initializing, compiled)))) => {
                 let mut native = Self::running(requests, replies, worker, team, seats, timeout);
                 native.deterministic = deterministic;
                 native.initializing = initializing;
-                native.spare = spare;
                 native.statistics = measured.then(Default::default);
                 native.draft = draft;
                 native.aot_compiled = compiled;
@@ -312,7 +315,6 @@ impl NativeTeam {
             before_wait: None,
             discard_previous: false,
             initializing: Arc::default(),
-            spare: SpareSnapshot::default(),
             failures: FailureLedger::default(),
             statistics: None,
             draft: None,
@@ -352,7 +354,7 @@ impl NativeTeam {
             return self.think_deterministic(sessions);
         }
         let began = Instant::now();
-        let (snapshot, capture_ns) = self.capture_request(sessions)?;
+        let mut request = self.prepare_request(sessions, true)?;
         // A tick that waits for an initializing turn spends its wall time on that turn. The turn
         // may start initializing during the wait, so the flag is read when the wait ends.
         let mut waited_on_initialization = false;
@@ -369,11 +371,7 @@ impl NativeTeam {
         if self.remaining(began).is_none() {
             return self.late(waited_on_initialization);
         }
-        let request = Request {
-            capture_ns,
-            snapshot,
-            previous_discarded: self.discard_previous,
-        };
+        request.previous_discarded = self.discard_previous;
         if self
             .requests
             .as_ref()
@@ -418,10 +416,11 @@ impl NativeTeam {
         }
     }
 
-    fn capture_request(
+    fn prepare_request(
         &mut self,
         sessions: &[&BotSession],
-    ) -> Result<(Snapshot, u64), NativeError> {
+        checkpoint: bool,
+    ) -> Result<Request, NativeError> {
         let first = *sessions.first().ok_or_else(|| {
             NativeError::Input("worker needs its team's filtered session".to_owned())
         })?;
@@ -430,38 +429,46 @@ impl NativeTeam {
                 "worker needs its team's filtered session".to_owned(),
             ));
         }
-        let capture_start = self
-            .statistics
-            .as_ref()
-            .map(|_| crate::statistics::cpu_now());
-        let snapshot = self
-            .spare
-            .capture_team(sessions)
+        let measure = self.statistics.is_some();
+        let capture_start = measure.then(crate::statistics::cpu_now);
+        let (memory, tick, ended) = Snapshot::validate_team_memory(sessions)
             .map_err(|error| NativeError::Input(error.to_string()))?;
-        let capture_ns = capture_start.map_or(0, |start| {
-            crate::statistics::cpu_now().saturating_sub(start)
-        });
         if self.last_tick.is_some_and(|last| {
-            snapshot.tick < last
-                || snapshot.tick == last && !(snapshot.ended.is_some() && !self.last_ended)
+            tick < last || tick == last && !(ended.is_some() && !self.last_ended)
         }) {
             return Err(NativeError::Input("worker tick must increase".to_owned()));
         }
-        self.last_ended = snapshot.ended.is_some();
-        self.last_tick = Some(snapshot.tick);
-        Ok((snapshot, capture_ns))
+        let memory = Arc::clone(memory);
+        let refusal_count: usize = sessions.iter().map(|s| s.refusals().len()).sum();
+        let mut refusals = Vec::with_capacity(refusal_count);
+        if refusal_count > 0 {
+            for session in sessions {
+                refusals.extend_from_slice(session.refusals());
+            }
+        }
+        let capture_ns = capture_start.map_or(0, |start| {
+            crate::statistics::cpu_now().saturating_sub(start)
+        });
+        self.last_ended = ended.is_some();
+        self.last_tick = Some(tick);
+        Ok(Request {
+            capture_ns,
+            measure,
+            team: self.team,
+            ended,
+            memory,
+            refusals,
+            previous_discarded: false,
+            checkpoint,
+        })
     }
 
     fn think_deterministic(&mut self, sessions: &[&BotSession]) -> Reply {
-        let (snapshot, capture_ns) = self.capture_request(sessions)?;
+        let request = self.prepare_request(sessions, false)?;
         self.requests
             .as_ref()
             .expect("active worker")
-            .send(Request {
-                capture_ns,
-                snapshot,
-                previous_discarded: false,
-            })
+            .send(request)
             .map_err(|_| NativeError::Closed)?;
         let reply = self
             .replies
@@ -809,6 +816,7 @@ fn run_with_reply_hook(
     output: SyncSender<Reply>,
     mut before_reply: impl FnMut(&Reply),
 ) {
+    let spare = lua.spare_snapshot();
     let mut previous = None;
     while let Ok(request) = input.recv() {
         if let Some(checkpoint) = previous.take()
@@ -816,13 +824,33 @@ fn run_with_reply_hook(
         {
             lua.restore_host(checkpoint);
         }
-        let checkpoint = lua.host_checkpoint();
-        let mut reply = guarded_call(|| lua.think_snapshot(request.snapshot));
+        let checkpoint = request.checkpoint.then(|| lua.host_checkpoint());
+        let Request {
+            capture_ns,
+            measure,
+            team,
+            ended,
+            memory,
+            refusals,
+            ..
+        } = request;
+        let mut total_capture_ns = capture_ns;
+        let mut reply = guarded_call(|| {
+            let started = measure.then(crate::statistics::cpu_now);
+            let snapshot = spare.capture_memory(&memory, team, ended, &refusals)?;
+            drop(memory);
+            drop(refusals);
+            if let Some(started) = started {
+                total_capture_ns = total_capture_ns
+                    .saturating_add(crate::statistics::cpu_now().saturating_sub(started));
+            }
+            lua.think_snapshot(snapshot)
+        });
         let panicked = matches!(reply, Err(NativeError::Panicked));
         if let Ok(turn) = &mut reply {
-            account_request_capture(turn, request.capture_ns);
+            account_request_capture(turn, total_capture_ns);
         }
-        previous = Some(checkpoint);
+        previous = checkpoint;
         before_reply(&reply);
         if output.send(reply).is_err() || panicked {
             break;

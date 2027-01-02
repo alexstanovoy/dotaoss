@@ -205,7 +205,10 @@ fn one_late_reply_is_discarded_without_retiring_the_worker() {
         blocked
             .recv_timeout(HANG_GUARD)
             .expect("release late request");
-        if output.send(Ok(marker_turn(old.snapshot.tick))).is_err() {
+        if output
+            .send(Ok(marker_turn(old.memory.tick().expect("tick").index())))
+            .is_err()
+        {
             return;
         }
         if let Ok(fresh) = input.recv_timeout(HANG_GUARD) {
@@ -213,7 +216,7 @@ fn one_late_reply_is_discarded_without_retiring_the_worker() {
                 clippy::let_underscore_must_use,
                 reason = "test may drop replies receiver after validating fresh turn"
             )]
-            let _ = output.send(Ok(marker_turn(fresh.snapshot.tick)));
+            let _ = output.send(Ok(marker_turn(fresh.memory.tick().expect("tick").index())));
         }
     });
     let mut native = native_team_late_once_asked(requests, replies, worker);
@@ -285,7 +288,9 @@ fn consecutive_late_ticks_retire_a_still_busy_worker_without_queueing_more_work(
             clippy::let_underscore_must_use,
             reason = "test drops native team after retiring without reading the late reply"
         )]
-        let _ = output.send(Ok(marker_turn(request.snapshot.tick)));
+        let _ = output.send(Ok(marker_turn(
+            request.memory.tick().expect("tick").index(),
+        )));
         assert!(
             input.try_recv().is_err(),
             "only one request may be in flight"
@@ -589,4 +594,63 @@ fn worker_limit_is_configurable_per_caller_and_rejects_zero() {
     let worker =
         NativeTeam::new(unlimited_cfg, ModuleBank::new(SCRIPT_LIMITS)).expect("unlimited worker");
     drop(worker);
+}
+
+#[test]
+fn deterministic_requests_share_team_memory_arc_and_skip_undo_checkpoints() {
+    let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let session = &sessions[0];
+    let expected_mem = session.team_memory().expect("team memory");
+    assert_eq!(Arc::strong_count(expected_mem), 1);
+
+    // Deterministic mode sends checkpoint=false and shares the TeamMemory Arc by pointer.
+    let (requests, input) = mpsc::sync_channel::<Request>(1);
+    let (output, replies) = mpsc::sync_channel(1);
+    let expected_ptr = Arc::as_ptr(expected_mem) as usize;
+    let worker = thread::spawn(move || {
+        let req = input.recv().expect("deterministic request");
+        assert!(
+            !req.checkpoint,
+            "deterministic turn must not request undo checkpoint"
+        );
+        assert!(!req.previous_discarded);
+        assert_eq!(Arc::as_ptr(&req.memory) as usize, expected_ptr);
+        assert_eq!(Arc::strong_count(&req.memory), 2);
+        let tick = req.memory.tick().expect("tick").index();
+        drop(req);
+        let _ = output.send(Ok(marker_turn(tick)));
+    });
+    let mut native = native_team(requests, replies, worker, HANG_GUARD);
+    native.deterministic = true;
+    native.think(session).expect("deterministic turn");
+    let worker = native.worker.take().expect("worker");
+    drop(native);
+    worker.join().expect("worker exits");
+    assert_eq!(
+        Arc::strong_count(expected_mem),
+        1,
+        "worker releases its TeamMemory Arc clone"
+    );
+
+    // Live deadline mode sends checkpoint=true and still shares the TeamMemory Arc by pointer.
+    let (requests, input) = mpsc::sync_channel::<Request>(1);
+    let (output, replies) = mpsc::sync_channel(1);
+    let worker = thread::spawn(move || {
+        let req = input.recv().expect("live request");
+        assert!(
+            req.checkpoint,
+            "live deadline turn must request undo checkpoint"
+        );
+        assert_eq!(Arc::as_ptr(&req.memory) as usize, expected_ptr);
+        let tick = req.memory.tick().expect("tick").index();
+        drop(req);
+        let _ = output.send(Ok(marker_turn(tick)));
+    });
+    let mut native = native_team(requests, replies, worker, HANG_GUARD);
+    native.deterministic = false;
+    native.think(session).expect("live turn");
+    let worker = native.worker.take().expect("worker");
+    drop(native);
+    worker.join().expect("worker exits");
+    assert_eq!(Arc::strong_count(expected_mem), 1);
 }
