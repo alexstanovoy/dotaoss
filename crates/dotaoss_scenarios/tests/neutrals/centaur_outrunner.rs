@@ -272,7 +272,6 @@ fn centaur_outrunner_cloak_aura_tells_its_magic_resist() {
 
 /// The aura is worth 10% to a hero and 20% to a creep, and live a Familiar takes the creep's.
 #[test]
-#[ignore = "pv3 RED: Cloak Aura gives a Familiar the hero's share"]
 fn cloak_aura_gives_a_familiar_the_creeps_share() {
     let (mut s, [visage, sven]) = TestServer::arena([
         Seat::rad(HeroId::VISAGE)

@@ -895,7 +895,7 @@ impl World {
         }) {
             if dotaoss_core::kind_def(to).structure {
                 return base_pct * 65 / 100;
-            } else if to == UnitKind::Hero {
+            } else if self.is_hero(on) {
                 return base_pct * (100 + hero_bonus_pct) / 100;
             }
         }
@@ -2730,7 +2730,6 @@ impl World {
                 .get(by)
                 .map_or(0, |stats| stats.spell_lifesteal_pct);
             let on = blow.target;
-            let target = self.kind.get(on).copied();
             if !spell
                 || blow.removal
                 || blow.reflected
@@ -2750,7 +2749,7 @@ impl World {
             if total <= 0 {
                 continue;
             }
-            let creep_pct = if target == Some(UnitKind::Hero) {
+            let creep_pct = if self.is_hero(on) {
                 100
             } else {
                 rules::SPELL_LIFESTEAL_CREEP_PCT

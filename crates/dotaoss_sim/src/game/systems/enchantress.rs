@@ -76,12 +76,12 @@ pub struct RabbleRouser {
 pub fn rabblerouser_damage_amp(
     holders: &[RabbleRouser],
     attacker: Entity,
-    target: Entity,
+    (target, target_is_hero): (Entity, bool),
     kind: &crate::game::Table<UnitKind>,
     team: &crate::game::Table<Team>,
     owner: &crate::game::Table<dotaoss_proto::SlotId>,
 ) -> i32 {
-    if holders.is_empty() || kind.get(target) != Some(&UnitKind::Hero) {
+    if holders.is_empty() || !target_is_hero {
         return 0;
     }
     let (Some(&attacker_kind), Some(&attacker_team), Some(&target_team)) =

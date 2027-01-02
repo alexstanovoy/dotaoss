@@ -527,7 +527,7 @@ impl World {
                 kind == UnitKind::Hero || kind_def(kind).creep || kind_def(kind).structure
             }),
             Reach::LaneCreeps => kind.is_some_and(|kind| kind_def(kind).lane_creep),
-            Reach::Heroes => kind == Some(UnitKind::Hero) || self.is_real_hero(target),
+            Reach::Heroes => self.is_hero_or_creep_hero(target),
             Reach::HeroesAndBuildings => {
                 self.is_real_hero(target)
                     || kind.is_some_and(|kind| kind == UnitKind::Hero || kind_def(kind).structure)

@@ -281,7 +281,6 @@ fn enchantress_rabblerouser_amplifies_enchanted_lane_creep() {
 /// At level 20 Rabblerouser adds 80% to what an enchanted creep deals to a hero. An Ogre Mauler
 /// deals the bear 37 to 48 without it, whether or not the bear's damage block holds.
 #[test]
-#[ignore = "pv3 RED: Rabblerouser raises the damage dealt to a Spirit Bear (live 75 to 85; dotaoss 37)"]
 fn rabblerouser_raises_the_damage_dealt_to_a_spirit_bear() {
     let (mut s, [enchantress, druid]) = TestServer::arena([
         Seat::rad(HeroId::ENCHANTRESS)

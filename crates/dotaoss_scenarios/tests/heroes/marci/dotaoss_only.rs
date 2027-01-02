@@ -213,7 +213,6 @@ fn bodyguard_barrier_refill_leaves_out_the_extra_damage_an_illusion_takes() {
 
 /// A Spirit Bear counts as a hero for the shared barrier, as it does for lifesteal.
 #[test]
-#[ignore = "pv3 RED: a blow on a Spirit Bear restores Bodyguard's barrier (live 42 for 140; dotaoss 0)"]
 fn bodyguard_barrier_is_restored_by_a_hit_on_a_spirit_bear() {
     let (mut s, [marci, ally, druid]) = TestServer::arena([
         Seat::rad(HeroId::MARCI)

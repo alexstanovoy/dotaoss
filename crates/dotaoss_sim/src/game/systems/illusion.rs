@@ -98,11 +98,15 @@ impl World {
     }
 
     fn spawn_illusion_with(&mut self, spec: IllusionSpec, strong: bool) -> Option<Entity> {
-        let (team, slot, kind) = (
+        let (team, slot) = (
             self.team.get(spec.owner).copied()?,
             self.owner.get(spec.owner).copied()?,
-            self.hero.get(spec.template_unit).copied()?,
         );
+        let copied = self.hero.get(spec.template_unit).copied();
+        let bear = self.def.get(spec.template_unit).map(|def| def.0);
+        if copied.is_none() && !self.is_spirit_bear(spec.template_unit) {
+            return None;
+        }
         let body = crate::game::LandingBody {
             team,
             ..self.landing_body(spec.template_unit)
@@ -114,11 +118,29 @@ impl World {
         } else {
             spec.pos
         };
-        let illusion = self.spawn_hero(team, pos, slot, kind);
+        let illusion = match copied {
+            Some(kind) => self.spawn_hero(team, pos, slot, kind),
+            None => self.spawn_bear_image(team, pos, slot, bear?),
+        };
         let level = self.copy_illusion_sheet(illusion, spec.template_unit, slot);
         self.set_up_illusion(illusion, level, spec, strong);
         self.tell_unit_spawned(illusion, Some(spec.owner), spec.inflictor);
         Some(illusion)
+    }
+
+    fn spawn_bear_image(
+        &mut self,
+        team: dotaoss_proto::Team,
+        pos: dotaoss_proto::Vec2,
+        slot: dotaoss_proto::SlotId,
+        body: &'static dotaoss_core::UnitDef,
+    ) -> Entity {
+        let image = self.spawn_body(body, team, pos);
+        self.give_hull(image, body);
+        self.give_action(image);
+        self.give_orders(image);
+        self.owner.insert(image, slot);
+        image
     }
 
     fn copy_illusion_sheet(

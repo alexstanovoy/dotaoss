@@ -1272,7 +1272,6 @@ fn hero_beside_the_tormentor(hero: Seat) -> (TestServer, SeatHandle, UnitHandle)
 
 /// Live: Nightmare took 149 mana and slept the Tormentor for its 6 seconds, as it does any creep.
 #[test]
-#[ignore = "pv3 RED: Nightmare may not be aimed at the Tormentor"]
 fn nightmare_puts_the_tormentor_to_sleep() {
     let (mut s, bane, tormentor) = hero_beside_the_tormentor(
         Seat::rad(HeroId::BANE)

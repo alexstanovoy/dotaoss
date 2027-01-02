@@ -406,11 +406,19 @@ impl World {
             return Vec::new();
         };
         let mut allies = self.area_targets(query);
-        allies.retain(|&ally| {
-            (include_self || ally != caster)
-                && self.kind.get(ally) != Some(&dotaoss_proto::UnitKind::Courier)
-        });
-        allies.to_vec()
+        allies.retain(|&ally| include_self || ally != caster);
+        let mut allies = allies.to_vec();
+        let side = self.team.get(caster).copied();
+        allies.extend(self.entities.iter().filter(|&unit| {
+            self.kind.get(unit) == Some(&dotaoss_proto::UnitKind::Courier)
+                && self.team.get(unit).copied() == side
+                && self.alive(unit)
+                && !self.is_out_of_world(unit)
+                && self
+                    .pos(unit)
+                    .is_some_and(|at| at.within(center, query.reach + self.area_bound(unit)))
+        }));
+        allies
     }
 
     /// Deterministic entity-order spatial query returning all valid enemies inside an expanding

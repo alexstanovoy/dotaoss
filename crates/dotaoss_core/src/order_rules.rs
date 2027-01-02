@@ -1075,7 +1075,9 @@ pub fn ability_target_kind(
             }
             Some(UnitKind::CreepNeutral)
         }
-        Some(UnitKind::Roshan) if def.target_types.has(crate::UnitTargets::CREEP) => {
+        Some(UnitKind::Roshan | UnitKind::Tormentor)
+            if def.target_types.has(crate::UnitTargets::CREEP) =>
+        {
             if def.target_flags.has(crate::TargetFlags::NOT_ANCIENTS) {
                 return false;
             }

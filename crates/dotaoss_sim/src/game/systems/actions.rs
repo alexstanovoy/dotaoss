@@ -3336,9 +3336,9 @@ impl World {
         match self.kind.get(attacker) {
             // An illusion's attack counts as a creep's.
             Some(kind) if !self.wears_illusion(attacker) => {
-                let kind = if self.kind.get(on) == Some(&UnitKind::Courier)
-                    && (self.is_real_hero(attacker)
-                        || matches!(
+                let kind = if self.is_real_hero(attacker)
+                    || (self.kind.get(on) == Some(&UnitKind::Courier)
+                        && matches!(
                             kind_def(*kind).attack_class,
                             dotaoss_core::AttackClass::Hero
                         )) {

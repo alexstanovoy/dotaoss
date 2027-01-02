@@ -337,7 +337,6 @@ fn call_bear(s: &mut TestServer, druid: SeatHandle) -> UnitHandle {
 
 /// A Spirit Bear's blow sets off the 50 damage of a hero's blow, not the 20 of a creep's.
 #[test]
-#[ignore = "pv3 RED: Soul Rend answers a Spirit Bear's blow with the damage for a creep"]
 fn soul_rend_answers_the_blow_of_a_spirit_bear_as_a_heros() {
     let (mut s, [lina, druid, axe]) = TestServer::arena([
         Seat::rad(HeroId::LINA)

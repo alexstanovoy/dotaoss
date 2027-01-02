@@ -372,7 +372,7 @@ impl World {
         if src_kind == UnitKind::Roshan {
             return DamageSourceClass::Roshan;
         }
-        if src_kind == UnitKind::Hero {
+        if src_kind == UnitKind::Hero || self.is_spirit_bear(src) {
             return DamageSourceClass::HostileHero;
         }
         if owner.is_some() {
@@ -860,7 +860,7 @@ impl World {
             .saturating_add(super::enchantress::rabblerouser_damage_amp(
                 rabblerousers,
                 source,
-                blow.target,
+                (blow.target, self.is_hero(blow.target)),
                 &self.kind,
                 &self.team,
                 &self.owner,
@@ -999,7 +999,7 @@ impl HitCx<'_> {
         let Some(landed) = self.damage_health(blow, dealer, &stat, at, side, tidebringer) else {
             return;
         };
-        self.finish_hit(blow, &stat, landed);
+        self.finish_hit(blow, &stat, landed, projected_kind);
     }
 
     fn settle_health_cost(&mut self, blow: Hit, stat: &Stats, at: Vec2, side: Team) {
@@ -1998,16 +1998,17 @@ impl HitCx<'_> {
     fn queue_target_attack_proc(&mut self, blow: Hit, stat: &Stats) {
         let Self {
             kind,
+            hero_body_role,
             modifiers,
             hits,
             ..
         } = self;
         // Target-side attack magic procs (e.g. Bloodthorn Soul Rend: +50 from heroes, +20 from creeps).
         if blow.attack && !blow.removal {
-            let from_hero = blow
-                .source
-                .and_then(|s| kind.get(s))
-                .is_some_and(|k| *k == UnitKind::Hero);
+            let from_hero = blow.source.is_some_and(|s| {
+                kind.get(s) == Some(&UnitKind::Hero)
+                    || crate::game::hero_bodies::role_is_spirit_bear(hero_body_role.get(s))
+            });
             let proc_dmg = if from_hero {
                 stat.attack_proc_hero_magic
             } else {
@@ -2901,8 +2902,14 @@ impl HitCx<'_> {
         false
     }
 
-    fn finish_hit(&mut self, blow: Hit, stat: &Stats, landed: Landed) {
-        self.record_paid_damage(blow, landed.side, landed.health_lost);
+    fn finish_hit(
+        &mut self,
+        blow: Hit,
+        stat: &Stats,
+        landed: Landed,
+        projected_kind: Option<UnitKind>,
+    ) {
+        self.record_paid_damage(blow, landed.side, landed.health_lost, projected_kind);
         self.heal_on_hit(blow, &landed);
         if !landed.fatal
             && !landed.reflected
@@ -2978,17 +2985,20 @@ impl HitCx<'_> {
         }
     }
 
-    fn record_paid_damage(&mut self, blow: Hit, side: Team, applied: Fixed) {
+    fn record_paid_damage(
+        &mut self,
+        blow: Hit,
+        side: Team,
+        applied: Fixed,
+        projected_kind: Option<UnitKind>,
+    ) {
         let Self {
-            kind,
-            team,
-            modifiers,
-            ..
+            team, modifiers, ..
         } = self;
         if blow.attack
             && applied > Fixed::ZERO
             && !blow.removal
-            && kind.get(blow.target) == Some(&UnitKind::Hero)
+            && matches!(projected_kind, Some(UnitKind::Hero | UnitKind::CreepHero))
             && let Some(caster) = blow
                 .source
                 .filter(|&caster| team.get(caster) != Some(&side))

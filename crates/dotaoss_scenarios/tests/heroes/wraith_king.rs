@@ -1405,7 +1405,6 @@ fn a_hero_in_wraith_delay_is_healed() {
 
 /// A Bone Guard skeleton strikes a creep-hero with its bonus against heroes.
 #[test]
-#[ignore = "pv3 RED: skeletons strike a Spirit Bear without their bonus against heroes"]
 fn bone_guard_skeletons_strike_a_spirit_bear_as_hard_as_a_hero() {
     let (mut s, [wk, druid]) = TestServer::arena([
         wraith_king(25)

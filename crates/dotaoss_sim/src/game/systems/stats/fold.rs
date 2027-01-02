@@ -31,6 +31,8 @@ pub fn add_modifiers<'a>(
     cx: &StatsCx<'_>,
 ) {
     let (modifiers, abilities, teams) = (cx.modifiers, cx.abilities, cx.team);
+    let is_spirit_bear = wearer.creep_hero
+        && crate::game::hero_bodies::role_is_spirit_bear(cx.hero_body_role.get(entity));
     let mut asleep = false;
     for held in working {
         let as_before = now.attack_speed;
@@ -107,7 +109,7 @@ pub fn add_modifiers<'a>(
             sums.extra_regen.mana += mana;
         }
         apply_states(now, sums, held.kind.held_states());
-        fold_modifier(now, bat, sums, held, wearer, modifiers);
+        fold_modifier(now, bat, sums, held, wearer, is_spirit_bear, modifiers);
         if held.is_hostile() && now.attack_speed < as_before {
             sums.enemy_as_slow += as_before - now.attack_speed;
             now.attack_speed = as_before;
@@ -123,6 +125,7 @@ fn fold_modifier(
     sums: &mut Sums,
     held: &Modifier,
     wearer: Wearer,
+    is_spirit_bear: bool,
     modifiers: &crate::game::ModifierTable,
 ) {
     match held.kind {
@@ -133,7 +136,7 @@ fn fold_modifier(
         } => sums.pace.change(-i32::from(amount).min(100)),
         ModifierKind::Spell { ability, level, .. } => {
             if let Some(buff) = spell_buff(ability) {
-                add_buff(now, sums, &buff, level, wearer, false);
+                add_buff(now, sums, &buff, level, wearer, is_spirit_bear, false);
             }
         }
         ModifierKind::ItemBuff { item, .. } => {
@@ -182,6 +185,7 @@ fn fold_modifier(
                     &buff,
                     level,
                     wearer,
+                    is_spirit_bear,
                     template.is_some_and(|t| t.debuff_immune),
                 );
             }
@@ -218,7 +222,7 @@ fn fold_modifier(
         }
         ModifierKind::StatBuff { .. } => {
             if let Some((buff, level)) = modifiers.stat_buff(held) {
-                add_buff(now, sums, &buff, level, wearer, false);
+                add_buff(now, sums, &buff, level, wearer, is_spirit_bear, false);
             }
         }
         ModifierKind::Track { damage_amp_pct, .. } => {
@@ -1034,6 +1038,7 @@ fn add_buff(
     buff: &Buff,
     level: u8,
     wearer: Wearer,
+    is_spirit_bear: bool,
     immunity: bool,
 ) {
     let of = |stat| buff.get(stat, level);
@@ -1064,7 +1069,7 @@ fn add_buff(
         wearer.base_armor * i64::from(of(Stat::BaseArmorPct)) / 100,
     );
     now.set_armor_for_damage(now.armor_for_damage() + base_change);
-    let raw_resist = if wearer.hero || wearer.creep_hero {
+    let raw_resist = if wearer.hero || is_spirit_bear {
         of(Stat::MagicResistPct)
     } else {
         let creep = of(Stat::MagicResistCreepPct);

@@ -1962,7 +1962,6 @@ fn lich_ice_spire_debuff_survives_basic_dispel() {
 
 /// The spire falls to 4 blows of heroes or 16 of creeps. Live a creep-hero strikes as a hero does.
 #[test]
-#[ignore = "pv3 RED: a creep-hero takes a quarter of a pip off Ice Spire"]
 fn ice_spire_loses_a_whole_pip_to_a_spirit_bear() {
     let (mut s, [lich, druid]) = TestServer::arena([
         Seat::rad(Hero::LICH).level(6).shard(),

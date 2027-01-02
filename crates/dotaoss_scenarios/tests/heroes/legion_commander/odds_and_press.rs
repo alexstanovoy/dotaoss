@@ -439,7 +439,6 @@ fn overwhelming_odds_barrier_counts_the_damage_to_a_spirit_bear() {
 /// Aghanim's Scepter makes Press the Attack an area ability on friendly units. Live an allied
 /// courier in the area gets it.
 #[test]
-#[ignore = "pv3 RED: Press the Attack with Aghanim's Scepter passes an allied courier by"]
 fn scepter_press_the_attack_reaches_an_allied_courier() {
     let (mut s, [legion, ally, _]) = TestServer::arena([
         Seat::rad(HeroId::LEGION_COMMANDER)

@@ -31,6 +31,26 @@ pub const FOCUSFIRE: AbilityDef = ability_from_data(
         AbilityId::FOCUSFIRE,
         &data::WINDRUNNER_FOCUSFIRE,
     )
+    .with_targets(crate::TargetFilter::of(
+        &[
+            dotaoss_proto::UnitKind::Hero,
+            dotaoss_proto::UnitKind::CreepHero,
+            dotaoss_proto::UnitKind::CreepMelee,
+            dotaoss_proto::UnitKind::CreepRanged,
+            dotaoss_proto::UnitKind::CreepSiege,
+            dotaoss_proto::UnitKind::CreepFlagbearer,
+            dotaoss_proto::UnitKind::CreepNeutral,
+            dotaoss_proto::UnitKind::Roshan,
+            dotaoss_proto::UnitKind::Tormentor,
+            dotaoss_proto::UnitKind::TargetDummy,
+            dotaoss_proto::UnitKind::Courier,
+            dotaoss_proto::UnitKind::Tower,
+            dotaoss_proto::UnitKind::Barracks,
+            dotaoss_proto::UnitKind::Filler,
+            dotaoss_proto::UnitKind::Ancient,
+        ],
+        false,
+    ))
     .with_block(BlockTiming::Cast);
 pub const TAILWIND: AbilityDef = ability_from_data(
     AbilityId::TAILWIND,

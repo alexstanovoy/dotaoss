@@ -206,7 +206,6 @@ fn orb_of_venom_applies_debuff_and_starts_cd_on_debuff_immune_hero() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Orb of Venom passes over a Spirit Bear"]
 fn orb_of_venom_poisons_a_spirit_bear() {
     let (mut s, [sven, druid]) = TestServer::arena([
         Seat::rad(HeroId::SVEN).level(20).item("item_orb_of_venom"),

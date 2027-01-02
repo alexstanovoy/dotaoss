@@ -3,7 +3,7 @@
 
 use dotaoss_proto::{
     AbilityId, AbilitySlot, Aim, AttackTarget, EntityId, ItemId, ItemSlot, ItemView, NavTarget,
-    Order, PutTarget, QueueMode, RejectReason, TakeTarget, Target, Ticks, UnitKind, UnitView, Vec2,
+    Order, PutTarget, QueueMode, RejectReason, TakeTarget, Target, Ticks, UnitView, Vec2,
 };
 
 use crate::control::{Act, observed_control};
@@ -496,7 +496,7 @@ impl<'a> Facts<'a> {
         }
         PreparedKind::Take {
             body,
-            can_take_rune: body.kind == UnitKind::Hero && !readiness::illusion(body),
+            can_take_rune: readiness::has_hero_bag(body),
             prefix,
         }
     }

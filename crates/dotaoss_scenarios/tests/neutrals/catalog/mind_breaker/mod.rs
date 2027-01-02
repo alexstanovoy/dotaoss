@@ -251,7 +251,6 @@ fn golem_keeper(east: i32) -> Seat {
 /// Mind Breaker waits for a hero: an attack on a creep-hero neither silences it nor spends the
 /// strike.
 #[test]
-#[ignore = "pv3 RED: Mind Breaker silences a creep-hero and is spent on it"]
 fn mind_breaker_passes_a_creep_hero_by() {
     let (mut s, [lina, warlock]) = duel(
         Seat::rad(Hero::LINA)

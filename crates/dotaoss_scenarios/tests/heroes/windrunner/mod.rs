@@ -1821,7 +1821,6 @@ fn powershots_sight_goes_with_the_arrow_and_does_not_linger() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Focus Fire takes a Serpent Ward"]
 fn focus_fire_cannot_be_cast_on_a_serpent_ward() {
     let (mut s, [windranger, shaman]) = TestServer::arena([
         Seat::rad(Hero::WINDRUNNER)

@@ -1769,7 +1769,6 @@ fn psychic_headband_cannot_push_allied_courier() {
 
 /// Mana Draught is lost to the attack of an enemy hero, and the bear is one.
 #[test]
-#[ignore = "pv3 RED: a Spirit Bear's attack ends Mana Draught (live it ends; dotaoss it goes on)"]
 fn mana_draught_is_lost_to_the_attack_of_a_spirit_bear() {
     let (mut s, [lina, druid]) = TestServer::arena([
         Seat::rad(HeroId::LINA)

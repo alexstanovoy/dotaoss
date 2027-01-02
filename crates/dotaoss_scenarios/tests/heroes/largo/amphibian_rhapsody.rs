@@ -812,7 +812,6 @@ fn groovin_is_taken_off_largo_by_a_basic_dispel() {
 
 /// "Increases nearby friendly units' movement speed": live an allied courier is one of them.
 #[test]
-#[ignore = "pv3 RED: Hotfeet Hustle passes an allied courier by"]
 fn hotfeet_hustle_hastens_an_allied_courier() {
     let (mut s, [largo, _]) = TestServer::arena([
         Seat::rad(HeroId::LARGO)

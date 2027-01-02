@@ -1384,7 +1384,7 @@ pub enum Affects {
     EnemyUnits,
     /// Enemy units excluding Roshan, buildings, wards and couriers.
     EnemyUnitsNoRoshan,
-    /// Enemy hero bodies, including hero illusions.
+    /// Enemy hero bodies, including hero illusions, and creep-heroes.
     EnemyHeroes,
 }
 
@@ -1428,7 +1428,7 @@ impl Affects {
                         )
                 })
             }
-            Self::EnemyHeroes => foe && kind == Some(UnitKind::Hero),
+            Self::EnemyHeroes => foe && matches!(kind, Some(UnitKind::Hero | UnitKind::CreepHero)),
         }
     }
 }

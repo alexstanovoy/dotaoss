@@ -122,7 +122,7 @@ impl Facts<'_> {
         }
         crate::take_refusal(
             self.seen_rune(id).is_some(),
-            body.kind == UnitKind::Hero && !illusion(body),
+            has_hero_bag(body),
             self.seen_loot(id)
                 .is_some_and(|loot| self.receives(body, loot.item)),
         )

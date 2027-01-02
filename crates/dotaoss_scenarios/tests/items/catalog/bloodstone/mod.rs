@@ -345,7 +345,6 @@ fn call_bear(s: &mut TestServer, druid: SeatHandle) -> UnitHandle {
 
 /// Spell lifesteal counts a creep-hero as a hero, as attack lifesteal does.
 #[test]
-#[ignore = "pv3 RED: spell lifesteal off a Spirit Bear heals at the rate of a creep"]
 fn bloodstone_heals_in_full_off_a_spirit_bear() {
     let (mut s, [zeus, druid]) = TestServer::arena([
         Seat::rad(HeroId::ZEUS)

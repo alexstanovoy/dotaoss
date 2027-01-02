@@ -362,7 +362,6 @@ fn call_bear(s: &mut TestServer, druid: SeatHandle) -> UnitHandle {
 
 /// A Spirit Bear breaks a Nimbus as a melee hero does: two of its eight pips with a blow.
 #[test]
-#[ignore = "pv3 RED: a Spirit Bear breaks a quarter of a pip of a Nimbus with a blow"]
 fn a_spirit_bears_blow_breaks_two_pips_of_a_nimbus() {
     let (mut s, [zeus, druid]) = TestServer::arena([
         Seat::rad(HeroId::ZEUS).level(20).scepter().no_auto_attack(),

@@ -2440,7 +2440,7 @@ impl World {
         def: &ItemDef,
         potency: ItemPotency,
     ) {
-        if !self.is_hero_or_creep_hero(victim) || self.is_spell_blocked(victim, false) {
+        if !self.is_hero(victim) || self.is_spell_blocked(victim, false) {
             return;
         }
         let Some(duration) = def.value("duration").and_then(|values| values.first()) else {

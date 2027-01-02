@@ -1247,7 +1247,6 @@ fn spirit_bear_attack_on_a_tower_is_halved() {
 
 /// A tower protects the creep-heroes of its side with its heroes: +5 armor at the second tier.
 #[test]
-#[ignore = "pv3 RED: a tower's protection leaves out a Warlock's Golem"]
 fn tower_protection_reaches_a_creep_hero() {
     let (mut s, [warlock, axe]) = TestServer::arena([
         rad(HeroId::WARLOCK, 6, &[(Ab::CHAOTIC_OFFERING, 1)]),
