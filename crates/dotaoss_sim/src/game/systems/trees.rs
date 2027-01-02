@@ -92,8 +92,11 @@ impl World {
             return 0;
         }
         let count = trees.len();
-        for (tree, at) in trees {
+        for &(tree, _) in &trees {
             self.trees.fell(tree, self.tick);
+        }
+        self.lay_forest();
+        for (_, at) in trees {
             self.events.push(Event::Fact {
                 kind: EventKind::TreeFelled {
                     at,
@@ -107,7 +110,6 @@ impl World {
                 source_told_to: self.who_may_name(Some(by)),
             });
         }
-        self.lay_forest();
         self.on_trees_felled_shredder(by, count);
         count
     }

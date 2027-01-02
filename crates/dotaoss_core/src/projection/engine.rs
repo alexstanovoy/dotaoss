@@ -333,7 +333,8 @@ pub(super) struct RawUnitMeta {
     pub(super) owner: Option<SlotId>,
     pub(super) is_illusion: bool,
     pub(super) hidden_body: bool,
-    pub(super) ball_lightning: bool,
+    pub(super) spot_named_hidden: bool,
+    pub(super) solar_guardian_air: bool,
 }
 
 /// Optional stateful memory carried across ticks by [`super::SideProjector`].
@@ -505,7 +506,19 @@ pub(super) fn unit_visibility(
                 hidden_body: (u.statuses.bits
                     & (StatusFlags::HIDDEN_BODY | StatusFlags::OUT_OF_GAME))
                     != 0,
-                ball_lightning: u.effects.iter().any(|e| e.id == EffectId::BALL_LIGHTNING),
+                spot_named_hidden: u.effects.iter().any(|e| {
+                    matches!(
+                        e.id,
+                        EffectId::PHASE_SHIFT
+                            | EffectId::FIRE_REMNANT_DASH
+                            | EffectId::SLEIGHT_OF_FIST_CASTER
+                            | EffectId::BALL_LIGHTNING
+                    )
+                }),
+                solar_guardian_air: u
+                    .effects
+                    .iter()
+                    .any(|e| e.id == EffectId::SOLAR_GUARDIAN_AIR),
             },
         );
         let visible =
@@ -1694,10 +1707,16 @@ impl EventProjectionCtx<'_> {
             .is_some_and(|meta| self.sees_point(meta.pos))
     }
 
-    fn names_ball_lightning(&self, id: EntityId) -> bool {
+    fn names_hidden_caster(&self, id: EntityId) -> bool {
         self.raw_meta(id).is_some_and(|meta| {
-            meta.ball_lightning && (meta.team == self.team || self.sees_point(meta.pos))
+            meta.solar_guardian_air
+                || (meta.spot_named_hidden && (meta.team == self.team || self.sees_point(meta.pos)))
         })
+    }
+
+    fn may_name_source(&self, id: EntityId) -> bool {
+        !self.is_exposed_disguise_body(id)
+            && (self.dead_seated_hero(id) || self.was_visible(id) || self.names_hidden_caster(id))
     }
 
     fn identifies(&self, id: EntityId) -> bool {
@@ -2119,12 +2138,7 @@ pub(super) fn project_events_inner(
                 if !ctx.knows_unit_event(*target) {
                     false
                 } else {
-                    if source.is_some_and(|s| {
-                        (!ctx.dead_seated_hero(s)
-                            && !ctx.was_visible(s)
-                            && !ctx.names_ball_lightning(s))
-                            || ctx.is_exposed_disguise_body(s)
-                    }) {
+                    if source.is_some_and(|s| !ctx.may_name_source(s)) {
                         *source = None;
                     }
                     true
@@ -2134,12 +2148,7 @@ pub(super) fn project_events_inner(
                 if !ctx.knows_unit_event(*target) {
                     false
                 } else {
-                    if source.is_some_and(|s| {
-                        (!ctx.dead_seated_hero(s)
-                            && !ctx.was_visible(s)
-                            && !ctx.names_ball_lightning(s))
-                            || ctx.is_exposed_disguise_body(s)
-                    }) {
+                    if source.is_some_and(|s| !ctx.may_name_source(s)) {
                         *source = None;
                     }
                     true
@@ -2262,9 +2271,7 @@ pub(super) fn project_events_inner(
                 if !ctx.sees_point(*at) {
                     false
                 } else {
-                    if by.is_some_and(|b| {
-                        !ctx.visible_units.contains(&b) || ctx.disguise_bodies.contains(&b)
-                    }) {
+                    if by.is_some_and(|b| !ctx.may_name_source(b)) {
                         *by = None;
                     }
                     true

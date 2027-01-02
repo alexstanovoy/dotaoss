@@ -6233,3 +6233,47 @@ fn offset_xy(pos: Vec2, dx: i32, dy: i32) -> Vec2 {
         },
     }
 }
+
+#[test]
+fn ball_lightning_tree_felled_names_caster_only_when_caster_spot_is_seen() {
+    let mut view = event_sight_fixture();
+    let eye_pos = view.units[0].pos;
+    let fog_pos = view.units[2].pos;
+    let storm_id = view.units[1].id;
+    view.units[1].hero = Some(HeroId::STORM_SPIRIT);
+    view.units[1].statuses.bits |= StatusFlags::HIDDEN_BODY;
+    view.units[1].effects.push(EffectView {
+        id: EffectId::BALL_LIGHTNING,
+        key: 99,
+        time: None,
+        stacks: None,
+        caster: Some(storm_id),
+        inflictor: Some(Inflictor::Ability(AbilityId::BALL_LIGHTNING)),
+        effective_controls: 0,
+    });
+
+    // When Storm Spirit zips through a sighted spot, Dire sees the tree fall and names Storm Spirit.
+    view.units[1].pos = eye_pos;
+    let tree_at = offset_xy(eye_pos, 40, 0);
+    let fell = EventKind::TreeFelled {
+        at: tree_at,
+        by: Some(storm_id),
+    };
+    assert_eq!(
+        project_events_for_team(std::slice::from_ref(&fell), &view, Team::Radiant),
+        vec![EventKind::TreeFelled {
+            at: tree_at,
+            by: Some(storm_id),
+        }]
+    );
+
+    // When Storm Spirit zips through fog while felling a tree at a sighted spot, the caster stays hidden.
+    view.units[1].pos = fog_pos;
+    assert_eq!(
+        project_events_for_team(std::slice::from_ref(&fell), &view, Team::Radiant),
+        vec![EventKind::TreeFelled {
+            at: tree_at,
+            by: None,
+        }]
+    );
+}
