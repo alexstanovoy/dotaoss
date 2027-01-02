@@ -560,9 +560,9 @@ impl World {
     }
 
     /// Vampiric Spirit's Wraith Delay on a lethal blow to `entity` that Reincarnation and Aegis
-    /// let through: on Wraith King, or on an ally in his Scepter aura. Only a fall that is a
-    /// seat's hero's death, `root` (a Meepo clone's is its main's), is held; a Tempest Double's
-    /// is not.
+    /// let through: on Wraith King, or on an ally in his Scepter aura. A fall that is a seat's
+    /// hero's death, `root` (a Meepo clone's is its main's), or Lone Druid's Spirit Bear is held;
+    /// a Tempest Double's is not.
     pub fn try_wraith_delay(
         &mut self,
         entity: Entity,

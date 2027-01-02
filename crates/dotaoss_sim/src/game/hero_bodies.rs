@@ -62,8 +62,9 @@ impl World {
         self.seats.iter().any(|seat| seat.unit == Some(entity))
     }
 
-    /// Whether `entity` is a hero body and no illusion: the main hero, a Tempest Double or a
-    /// Meepo clone. What wears Dota's `modifier_illusion` is a hero to look at alone.
+    /// Whether `entity` is a hero body and no illusion: the main hero, a Tempest Double, a Meepo
+    /// clone, or Lone Druid's Spirit Bear. What wears Dota's `modifier_illusion` is a hero to
+    /// look at alone.
     pub fn is_non_illusion_hero(&self, entity: Entity) -> bool {
         self.is_hero(entity) && !self.wears_illusion(entity)
     }

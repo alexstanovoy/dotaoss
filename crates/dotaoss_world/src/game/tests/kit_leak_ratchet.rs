@@ -53,6 +53,9 @@ const KIT_CALLS_ROW_CEILING: usize = 1514;
 /// across `crates/dotaoss_sim/src` and `crates/kits/*/src`.
 /// Prefer explicit predicates (`World::is_hero`, `is_real_hero`, `is_hero_or_creep_hero`,
 /// or `matches_hero`) instead of raw `UnitKind::Hero` equality checks.
+///
+/// Scanner limit: only binary `==` / `!=` expressions are counted; `matches!` invocations and
+/// `match` arms (for example `matches!(kind, UnitKind::Hero)`) are outside this ceiling.
 const DIRECT_UNIT_KIND_HERO_CEILING: usize = 103;
 
 fn crates_root() -> PathBuf {
