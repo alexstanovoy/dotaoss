@@ -253,6 +253,14 @@ pub(crate) enum RawField<'a> {
 }
 
 impl<'a> RawField<'a> {
+    #[cfg(kani)]
+    pub(crate) const fn tag_and_len(self) -> (bool, usize) {
+        match self {
+            Self::Plain(raw) => (false, raw.len()),
+            Self::Packed(raw) => (true, raw.len()),
+        }
+    }
+
     fn materialize(self, scratch: &mut [u8]) -> Option<Vec<u8>> {
         match self {
             Self::Plain(raw) => Some(raw.to_vec()),
@@ -1290,6 +1298,12 @@ mod tests {
             doubled.push(field);
             assert_eq!(parse_page_request(&request_headers(&doubled)), None);
         }
+        let mut with_ua = GOOD.to_vec();
+        with_ua.push(("user-agent", "Mozilla/5.0"));
+        let parsed = parse_page_request(&request_headers(&with_ua)).expect("single user-agent");
+        assert_eq!(parsed.user_agent, b"Mozilla/5.0");
+        with_ua.push(("user-agent", "Chrome/120"));
+        assert_eq!(parse_page_request(&request_headers(&with_ua)), None);
     }
 
     #[test]

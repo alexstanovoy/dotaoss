@@ -169,9 +169,11 @@ fn log_cap() {
 // D4: page_request_bounded + D4b: huffman_bounded (gate)
 // ---------------------------------------------------------------------------
 
-/// Sound over-approximation of [`crate::quic::h3::decode_huffman_into`] for `D4`: proved
-/// separately in `huffman_bounded` (`D4b`) to never panic and to write at most `raw.len() * 2`
-/// bytes into `out`.
+/// Bounded abstract stub for [`crate::quic::h3::decode_huffman_into`] inside `D4`
+/// (`page_request_bounded`): models failure or a 0..=2-byte decoded output within `out` (after
+/// verifying `out.len() >= raw.len() * 2`) to keep `D4` tractable for CBMC, rather than
+/// enumerating every output up to `raw.len() * 2`. The real Huffman decoder is proved separately
+/// in `huffman_bounded` (`D4b`) and covered by `tools/panic_audit.py`.
 #[allow(dead_code, reason = "used as a Kani stub by page_request_bounded")]
 fn huffman_into_stub(raw: &[u8], out: &mut [u8]) -> Option<usize> {
     let cap = raw.len().saturating_mul(2);
@@ -196,7 +198,7 @@ fn huffman_into_stub(raw: &[u8], out: &mut [u8]) -> Option<usize> {
 
 /// No arbitrary byte slice causes the HTTP/3 WebTransport page request parser to panic or consume
 /// more bytes than the slice holds, and every single QPACK field step from an arbitrary prior
-/// header state makes strict progress and refuses duplicate fields.
+/// header state makes strict progress and refuses to overwrite any already-set tracked field.
 #[kani::proof]
 #[kani::unwind(7)]
 #[kani::stub(crate::quic::h3::decode_huffman_into, huffman_into_stub)]
@@ -204,7 +206,9 @@ fn page_request_bounded() {
     use crate::quic::h3::{HeaderState, RawField, read_page_request};
 
     // 1. Inductive step over any prior header state and any arbitrary 16-byte field slice:
-    //    no panic, strict forward progress on Ok, bounded consumption always, duplicates refused.
+    //    no panic, strict forward progress on Ok, bounded consumption always, and every
+    //    already-set tracked field remains byte-for-byte unchanged (sentinel values exceed
+    //    `field_buf.len()`, so any duplicate field write would change the slot and fail).
     let field_buf: [u8; 16] = kani::any();
     let field_len: usize = kani::any();
     kani::assume(field_len <= field_buf.len());
@@ -214,23 +218,30 @@ fn page_request_bounded() {
         protocol: kani::any(),
         authority: kani::any(),
         path: if kani::any() {
-            Some(RawField::Plain(b"/dotaoss"))
+            Some(RawField::Plain(b"/existing-dotaoss-path"))
         } else {
             None
         },
         origin: if kani::any() {
-            Some(RawField::Plain(b"http://127.0.0.1"))
+            Some(RawField::Plain(b"http://127.0.0.1:12345"))
         } else {
             None
         },
         user_agent: if kani::any() {
-            Some(RawField::Plain(b"ua"))
+            Some(RawField::Plain(b"existing-user-agent-value"))
         } else {
             None
         },
     };
-    let had_method = state.method.is_some();
-    let had_path = state.path.is_some();
+    let prev_method = state.method;
+    let prev_scheme = state.scheme;
+    let prev_protocol = state.protocol;
+    let prev_authority = state.authority;
+    let prev_path = state.path.map(RawField::tag_and_len);
+    let prev_origin = state.origin.map(RawField::tag_and_len);
+    let prev_user_agent = state.user_agent.map(RawField::tag_and_len);
+    let had_method = prev_method.is_some();
+    let had_path = prev_path.is_some();
     let mut rest = &field_buf[..field_len];
     let mut scratch = [0u8; 32];
     let step = state.parse_one_field(&mut rest, &mut scratch);
@@ -238,12 +249,27 @@ fn page_request_bounded() {
     if step.is_some() {
         // Strict forward progress guarantees `parse_page_request` terminates.
         assert!(rest.len() < field_len);
-        // Existing tracked fields can never be cleared.
-        if had_method {
-            assert!(state.method.is_some());
+        // Any tracked field already present before this step must be unchanged (duplicates refused).
+        if prev_method.is_some() {
+            assert_eq!(state.method, prev_method);
         }
-        if had_path {
-            assert!(state.path.is_some());
+        if prev_scheme.is_some() {
+            assert_eq!(state.scheme, prev_scheme);
+        }
+        if prev_protocol.is_some() {
+            assert_eq!(state.protocol, prev_protocol);
+        }
+        if prev_authority.is_some() {
+            assert_eq!(state.authority, prev_authority);
+        }
+        if prev_path.is_some() {
+            assert_eq!(state.path.map(RawField::tag_and_len), prev_path);
+        }
+        if prev_origin.is_some() {
+            assert_eq!(state.origin.map(RawField::tag_and_len), prev_origin);
+        }
+        if prev_user_agent.is_some() {
+            assert_eq!(state.user_agent.map(RawField::tag_and_len), prev_user_agent);
         }
     }
     kani::cover!(
