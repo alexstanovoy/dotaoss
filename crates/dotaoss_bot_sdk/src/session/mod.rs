@@ -317,7 +317,8 @@ impl BotSession {
                         self.item_uses.reject(*seq, *reason);
                     }
                     Ingested::Resumed { .. } => {
-                        self.memory = Some(Arc::new(TeamMemory::from_client_session(&self.session)));
+                        self.memory =
+                            Some(Arc::new(TeamMemory::from_client_session(&self.session)));
                         if let Some(current) = self.session.current_arc().cloned() {
                             self.sync_per_seat_post_tick(&current.view);
                         }
@@ -362,9 +363,7 @@ impl BotSession {
             self.session
                 .ingest_shared_tick_checked(record, obs, |validated, viewer_changed| {
                     changed = viewer_changed;
-                    if !viewer_changed
-                        && let Some(memory) = memory
-                    {
+                    if !viewer_changed && let Some(memory) = memory {
                         memory.validate_position_deltas(validated)?;
                     }
                     Ok(())
@@ -385,9 +384,7 @@ impl BotSession {
             self.session
                 .ingest_spectate_checked(record, obs, |validated, viewer_changed| {
                     changed = viewer_changed;
-                    if !viewer_changed
-                        && let Some(memory) = memory
-                    {
+                    if !viewer_changed && let Some(memory) = memory {
                         memory.validate_position_deltas(validated)?;
                     }
                     Ok(())
@@ -407,9 +404,7 @@ impl BotSession {
             self.session
                 .ingest_shared_team_view_checked(shared, |validated, viewer_changed| {
                     changed = viewer_changed;
-                    if !viewer_changed
-                        && let Some(memory) = memory
-                    {
+                    if !viewer_changed && let Some(memory) = memory {
                         memory.validate_position_deltas(validated)?;
                     }
                     Ok(())
@@ -436,9 +431,7 @@ impl BotSession {
             .session
             .current()
             .is_some_and(|prev| prev.viewer != shared.record().view.viewer);
-        if !first_viewer_changed
-            && let Some(memory) = sessions[first_idx].memory.as_deref()
-        {
+        if !first_viewer_changed && let Some(memory) = sessions[first_idx].memory.as_deref() {
             memory
                 .validate_position_deltas(&shared.record().view)
                 .map_err(|err| (first_idx, err))?;
@@ -640,6 +633,137 @@ impl BotSession {
     pub fn lair_status(&self, index: u8, viewer: Option<Team>) -> Option<crate::lair::LairStatus> {
         crate::lair::lair_status(&self.session, index, viewer)
     }
+}
+
+/// One item in a seat's local message stream when folding teammates together via
+/// [`fold_local_streams`].
+pub enum LocalStreamMsg<'a> {
+    Tick(&'a Arc<SideRecord>),
+    Wire(&'a ServerMsg),
+}
+
+struct TickGroup {
+    first_seat: usize,
+    ptr: *const SideRecord,
+    seats: [usize; dotaoss_proto::limits::MAX_SEATS],
+    len: usize,
+}
+
+/// Folds per-seat local streams where teammates share `Arc<SideRecord>` tick frames,
+/// validating each side's view once and folding [`TeamMemory`] once per side per tick.
+pub fn fold_local_streams<M>(
+    sessions: &mut [BotSession],
+    streams: &[Vec<M>],
+    classify: impl Fn(&M) -> LocalStreamMsg<'_>,
+) -> Result<(), (usize, SessionError)> {
+    const MAX_SEATS: usize = dotaoss_proto::limits::MAX_SEATS;
+    let seat_count = sessions.len().min(streams.len()).min(MAX_SEATS);
+    let mut cursors = [0usize; MAX_SEATS];
+    let mut dirty_sides = [false; 2];
+    loop {
+        for seat in 0..seat_count {
+            while let Some(msg) = streams[seat].get(cursors[seat]) {
+                let LocalStreamMsg::Wire(wire) = classify(msg) else {
+                    break;
+                };
+                let sync_needed = matches!(
+                    wire,
+                    ServerMsg::Heard(_) | ServerMsg::WorkshopCastability(_)
+                );
+                sessions[seat]
+                    .ingest(wire.clone(), &mut ())
+                    .map_err(|err| match err {
+                        IngestError::Session(e) => (seat, e),
+                    })?;
+                if sync_needed && let Some(side) = dotaoss_core::side_index(sessions[seat].team()) {
+                    dirty_sides[side] = true;
+                }
+                cursors[seat] += 1;
+            }
+        }
+
+        let mut groups = [
+            TickGroup {
+                first_seat: 0,
+                ptr: std::ptr::null(),
+                seats: [0; MAX_SEATS],
+                len: 0,
+            },
+            TickGroup {
+                first_seat: 0,
+                ptr: std::ptr::null(),
+                seats: [0; MAX_SEATS],
+                len: 0,
+            },
+        ];
+        let mut group_count = 0usize;
+        let mut extra_ticks: Vec<(usize, Arc<SideRecord>)> = Vec::new();
+        for seat in 0..seat_count {
+            let Some(msg) = streams[seat].get(cursors[seat]) else {
+                continue;
+            };
+            let LocalStreamMsg::Tick(record) = classify(msg) else {
+                continue;
+            };
+            let ptr = Arc::as_ptr(record);
+            if let Some(group) = groups[..group_count].iter_mut().find(|g| g.ptr == ptr) {
+                group.seats[group.len] = seat;
+                group.len += 1;
+            } else if group_count < groups.len() {
+                let mut seats = [0; MAX_SEATS];
+                seats[0] = seat;
+                groups[group_count] = TickGroup {
+                    first_seat: seat,
+                    ptr,
+                    seats,
+                    len: 1,
+                };
+                group_count += 1;
+            } else {
+                extra_ticks.push((seat, Arc::clone(record)));
+            }
+        }
+        if group_count == 0 && extra_ticks.is_empty() {
+            break;
+        }
+        for group in &groups[..group_count] {
+            if let Some(msg) = streams[group.first_seat].get(cursors[group.first_seat])
+                && let LocalStreamMsg::Tick(record) = classify(msg)
+            {
+                let shared =
+                    SharedTeamView::new(sessions[group.first_seat].statics(), Arc::clone(record))
+                        .map_err(|err| (group.first_seat, err))?;
+                BotSession::fold_shared_team_view(sessions, &group.seats[..group.len], &shared)?;
+                if let Some(side) = dotaoss_core::side_index(shared.team()) {
+                    dirty_sides[side] = false;
+                }
+            }
+            for &seat in &group.seats[..group.len] {
+                cursors[seat] += 1;
+            }
+        }
+        for (seat, record) in extra_ticks {
+            let shared =
+                SharedTeamView::new(sessions[seat].statics(), record).map_err(|err| (seat, err))?;
+            BotSession::fold_shared_team_view(sessions, &[seat], &shared)?;
+            cursors[seat] += 1;
+        }
+    }
+
+    for (side, &dirty) in dirty_sides.iter().enumerate() {
+        if dirty {
+            let mut side_seats = [0usize; MAX_SEATS];
+            let mut len = 0usize;
+            for (seat, session) in sessions.iter().enumerate() {
+                if dotaoss_core::side_index(session.team()) == Some(side) {
+                    side_seats[len] = seat;
+                    len += 1;
+                }
+            }
+            BotSession::sync_shared_team_memory(sessions, &side_seats[..len]);
+        }
+    }
+    Ok(())
 }
 
 fn ensure_memory<'a>(

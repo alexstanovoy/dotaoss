@@ -31,6 +31,7 @@ impl SpareSnapshot {
         Snapshot::capture_team_reusing(sessions, retired)
     }
 
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
     pub fn capture_memory(
         &self,
         memory: &dotaoss_bot_sdk::TeamMemory,

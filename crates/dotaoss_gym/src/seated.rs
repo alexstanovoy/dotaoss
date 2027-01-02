@@ -4,10 +4,10 @@ use crate::{
     Truth, seat_seed,
 };
 use dotaoss_bot_sdk::{
-    Bot, BotRng, BotSession, Commands, Turn,
+    Bot, BotRng, BotSession, Commands, LocalStreamMsg, Turn, fold_local_streams,
     orders::{Delivery, delivery},
 };
-use dotaoss_client_sdk::{AckPolicy, IssuedOrder, MatchStatic, SessionOptions, SharedTeamView};
+use dotaoss_client_sdk::{AckPolicy, IssuedOrder, MatchStatic, SessionOptions};
 use dotaoss_proto::{Line, MatchInfo, MatchStats, OutgoingOrder, ServerMsg, SlotId, Team};
 use dotaoss_world::local::{LocalMatch, LocalMessage};
 use std::sync::Arc;
@@ -584,94 +584,11 @@ fn fold_local(
     sessions: &mut [BotSession],
     streams: &mut [Vec<LocalMessage>],
 ) -> Result<(), GymError> {
-    let mut cursors = [0usize; MAX_SEATS];
-    let mut dirty_sides = [false; 2];
-    let seat_count = sessions.len().min(streams.len());
-    loop {
-        // Consume all leading non-Tick wire messages per seat before folding the shared tick.
-        for seat in 0..seat_count {
-            while let Some(LocalMessage::Wire(wire)) = streams[seat].get(cursors[seat]) {
-                let msg = (**wire).clone();
-                let sync_needed = matches!(
-                    msg,
-                    ServerMsg::Heard(_) | ServerMsg::WorkshopCastability(_)
-                );
-                sessions[seat]
-                    .ingest(msg, &mut ())
-                    .map_err(|error| session_error(seat, error))?;
-                if sync_needed
-                    && let Some(side) = dotaoss_core::side_index(sessions[seat].team())
-                {
-                    dirty_sides[side] = true;
-                }
-                cursors[seat] += 1;
-            }
-        }
-
-        // Group seats whose next message shares the same Arc<SideRecord> pointer (at most 2 sides).
-        let mut groups: [(usize, *const dotaoss_proto::SideRecord, [usize; MAX_SEATS], usize); 2] =
-            [(0, std::ptr::null(), [0; MAX_SEATS], 0); 2];
-        let mut group_count = 0usize;
-        let mut extra_ticks: Vec<(usize, Arc<dotaoss_proto::SideRecord>)> = Vec::new();
-        for seat in 0..seat_count {
-            let Some(LocalMessage::Tick(record)) = streams[seat].get(cursors[seat]) else {
-                continue;
-            };
-            let ptr = Arc::as_ptr(record);
-            if let Some(group) = groups[..group_count].iter_mut().find(|g| g.1 == ptr) {
-                group.2[group.3] = seat;
-                group.3 += 1;
-            } else if group_count < groups.len() {
-                let mut seats = [0; MAX_SEATS];
-                seats[0] = seat;
-                groups[group_count] = (seat, ptr, seats, 1);
-                group_count += 1;
-            } else {
-                extra_ticks.push((seat, Arc::clone(record)));
-            }
-        }
-        if group_count == 0 && extra_ticks.is_empty() {
-            break;
-        }
-        for &(first_seat, _, ref seat_buf, len) in &groups[..group_count] {
-            if let Some(LocalMessage::Tick(record)) = streams[first_seat].get(cursors[first_seat]) {
-                let shared =
-                    SharedTeamView::new(sessions[first_seat].statics(), Arc::clone(record))
-                        .map_err(|error| session_error(first_seat, error))?;
-                BotSession::fold_shared_team_view(sessions, &seat_buf[..len], &shared)
-                    .map_err(|(seat, error)| session_error(seat, error))?;
-                if let Some(side) = dotaoss_core::side_index(shared.team()) {
-                    dirty_sides[side] = false;
-                }
-            }
-            for &seat in &seat_buf[..len] {
-                cursors[seat] += 1;
-            }
-        }
-        for (seat, record) in extra_ticks {
-            let shared = SharedTeamView::new(sessions[seat].statics(), record)
-                .map_err(|error| session_error(seat, error))?;
-            BotSession::fold_shared_team_view(sessions, &[seat], &shared)
-                .map_err(|(seat, error)| session_error(seat, error))?;
-            cursors[seat] += 1;
-        }
-    }
-
-    // Sync shared TeamMemory once per side if a Heard or WorkshopCastability arrived after the last Tick.
-    for (side, &dirty) in dirty_sides.iter().enumerate() {
-        if dirty {
-            let mut side_seats = [0usize; MAX_SEATS];
-            let mut len = 0usize;
-            for (seat, session) in sessions.iter().enumerate() {
-                if dotaoss_core::side_index(session.team()) == Some(side) {
-                    side_seats[len] = seat;
-                    len += 1;
-                }
-            }
-            BotSession::sync_shared_team_memory(sessions, &side_seats[..len]);
-        }
-    }
-
+    fold_local_streams(sessions, streams, |msg| match msg {
+        LocalMessage::Tick(record) => LocalStreamMsg::Tick(record),
+        LocalMessage::Wire(wire) => LocalStreamMsg::Wire(wire),
+    })
+    .map_err(|(seat, error)| session_error(seat, error))?;
     for stream in streams.iter_mut() {
         stream.clear();
     }

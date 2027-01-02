@@ -618,7 +618,9 @@ fn deterministic_requests_share_team_memory_arc_and_skip_undo_checkpoints() {
         assert_eq!(Arc::strong_count(&req.memory), 2);
         let tick = req.memory.tick().expect("tick").index();
         drop(req);
-        let _ = output.send(Ok(marker_turn(tick)));
+        output
+            .send(Ok(marker_turn(tick)))
+            .expect("send deterministic marker turn");
     });
     let mut native = native_team(requests, replies, worker, HANG_GUARD);
     native.deterministic = true;
@@ -644,7 +646,9 @@ fn deterministic_requests_share_team_memory_arc_and_skip_undo_checkpoints() {
         assert_eq!(Arc::as_ptr(&req.memory) as usize, expected_ptr);
         let tick = req.memory.tick().expect("tick").index();
         drop(req);
-        let _ = output.send(Ok(marker_turn(tick)));
+        output
+            .send(Ok(marker_turn(tick)))
+            .expect("send live marker turn");
     });
     let mut native = native_team(requests, replies, worker, HANG_GUARD);
     native.deterministic = false;

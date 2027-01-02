@@ -204,23 +204,15 @@ impl TeamMemory {
             self.workshop_castability.clear();
             self.workshop_castability.extend_from_slice(castability);
         }
-        if !self.recent_team_lines.iter().eq(session.recent_team_lines()) {
+        if !self
+            .recent_team_lines
+            .iter()
+            .eq(session.recent_team_lines())
+        {
             self.recent_team_lines.clear();
             self.recent_team_lines
                 .extend(session.recent_team_lines().cloned());
         }
-    }
-
-    /// Updates the current tick's Workshop castability payload.
-    pub fn sync_workshop_castability(&mut self, rows: &[(EntityId, WorkshopCastability)]) {
-        self.workshop_castability.clear();
-        self.workshop_castability.extend_from_slice(rows);
-    }
-
-    /// Updates retained recent team pings/calls.
-    pub fn sync_recent_team_lines<'a>(&mut self, lines: impl Iterator<Item = &'a Heard>) {
-        self.recent_team_lines.clear();
-        self.recent_team_lines.extend(lines.cloned());
     }
 
     fn reset_for_viewer(&mut self, viewer: Option<Team>) {
@@ -691,9 +683,21 @@ mod tests {
         memory.fold_shared_team_view(&shared11).unwrap();
 
         assert!(memory.entity(old_hero).is_none(), "old ally hero evicted");
-        assert!(memory.entity(old_courier).is_none(), "old ally courier evicted");
-        assert!(memory.entity(ally_illusion).is_some(), "ally illusion retained");
-        assert!(memory.entity(new_hero).is_some(), "replacement hero tracked");
-        assert!(memory.entity(new_courier).is_some(), "replacement courier tracked");
+        assert!(
+            memory.entity(old_courier).is_none(),
+            "old ally courier evicted"
+        );
+        assert!(
+            memory.entity(ally_illusion).is_some(),
+            "ally illusion retained"
+        );
+        assert!(
+            memory.entity(new_hero).is_some(),
+            "replacement hero tracked"
+        );
+        assert!(
+            memory.entity(new_courier).is_some(),
+            "replacement courier tracked"
+        );
     }
 }

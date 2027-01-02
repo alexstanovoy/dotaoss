@@ -8,7 +8,7 @@ mod support;
 use std::sync::Arc;
 
 use dotaoss_bot_sdk::{
-    BotSession,
+    BotSession, LocalStreamMsg, fold_local_streams,
     orders::{Delivery, delivery},
 };
 use dotaoss_client_sdk::{MatchStatic, SessionOptions, SharedTeamView};
@@ -295,8 +295,7 @@ fn shared_team_memory_matches_per_seat_sessions_on_every_tick_of_a_5v5_script_ma
         let first = seat_range[0];
         for msg in opening[first].iter().skip(1) {
             if let ServerMsg::Tick(rec) = msg {
-                let shared =
-                    SharedTeamView::new(&statics, Arc::new((**rec).clone())).unwrap();
+                let shared = SharedTeamView::new(&statics, Arc::new((**rec).clone())).unwrap();
                 BotSession::fold_shared_team_view(&mut shared_sessions, &seat_range, &shared)
                     .unwrap();
             } else {
@@ -379,10 +378,9 @@ fn shared_team_memory_matches_per_seat_sessions_on_every_tick_of_a_5v5_script_ma
                     let d_indep = delivery(&independent[seat], issued.clone());
                     assert_eq!(d_shared, d_indep, "delivery mismatch on seat {seat}");
                     if d_shared == Delivery::Send {
-                        let out = support::try_issue(&mut shared_sessions[seat], issued.clone())
-                            .unwrap();
-                        let out_indep =
-                            support::try_issue(&mut independent[seat], issued).unwrap();
+                        let out =
+                            support::try_issue(&mut shared_sessions[seat], issued.clone()).unwrap();
+                        let out_indep = support::try_issue(&mut independent[seat], issued).unwrap();
                         assert_eq!(out, out_indep, "issued order mismatch on seat {seat}");
                         sent[seat].push(out);
                         saw_orders += 1;
@@ -418,7 +416,9 @@ fn shared_team_memory_matches_per_seat_sessions_on_every_tick_of_a_5v5_script_ma
             for msg in msgs {
                 match msg {
                     LocalMessage::Tick(rec) => {
-                        session.ingest_shared_tick(Arc::clone(rec), &mut ()).unwrap();
+                        session
+                            .ingest_shared_tick(Arc::clone(rec), &mut ())
+                            .unwrap();
                     }
                     LocalMessage::Wire(w) => {
                         session.ingest((**w).clone(), &mut ()).unwrap();
@@ -428,34 +428,11 @@ fn shared_team_memory_matches_per_seat_sessions_on_every_tick_of_a_5v5_script_ma
         }
 
         // 2. Fold shared per-side sessions ONCE per side (2x).
-        for (seat, msgs) in step.streams.iter().enumerate() {
-            for msg in msgs {
-                if let LocalMessage::Wire(w) = msg
-                    && !matches!(w.as_ref(), ServerMsg::MatchOver { .. })
-                {
-                    shared_sessions[seat].ingest((**w).clone(), &mut ()).unwrap();
-                }
-            }
-        }
-        for seat_range in [[0, 1, 2, 3, 4], [5, 6, 7, 8, 9]] {
-            let first = seat_range[0];
-            for msg in &step.streams[first] {
-                if let LocalMessage::Tick(rec) = msg {
-                    let shared = SharedTeamView::new(&statics, Arc::clone(rec)).unwrap();
-                    BotSession::fold_shared_team_view(&mut shared_sessions, &seat_range, &shared)
-                        .unwrap();
-                }
-            }
-        }
-        for (seat, msgs) in step.streams.iter().enumerate() {
-            for msg in msgs {
-                if let LocalMessage::Wire(w) = msg
-                    && matches!(w.as_ref(), ServerMsg::MatchOver { .. })
-                {
-                    shared_sessions[seat].ingest((**w).clone(), &mut ()).unwrap();
-                }
-            }
-        }
+        fold_local_streams(&mut shared_sessions, &step.streams, |msg| match msg {
+            LocalMessage::Tick(rec) => LocalStreamMsg::Tick(rec),
+            LocalMessage::Wire(wire) => LocalStreamMsg::Wire(wire),
+        })
+        .unwrap();
 
         local.recycle_streams(step.streams);
 
