@@ -18,19 +18,34 @@ use super::missiles::{LootTrack, MissileTrack, Missiles};
 use super::tracks::{EntityTrack, Tracks, is_illusion};
 
 /// Latest observation of a seat's hero tracked by `owner` (`SlotId`),
-/// independent of `PlayerView.unit` and surviving enemy handle rotation across fog.
+/// surviving enemy handle rotation across fog while refusing to let an
+/// unidentified body (such as a camouflaged enemy illusion) overwrite an
+/// already-identified primary hero.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SeatHeroTrack {
     pub slot: SlotId,
-    /// Most recent handle seen for a non-illusion hero body owned by `slot`.
+    /// Handle of the remembered hero body owned by `slot` (the identified
+    /// primary hero once seen with `PlayerView.unit == Some(id)`, or the
+    /// latest unidentified candidate if never yet identified).
     pub last_id: EntityId,
-    /// Tick when a non-illusion hero body owned by `slot` was last seen in view.
+    /// Tick when `last_id` was last seen in view.
     pub last_seen_tick: u32,
-    /// Position of that body when last seen.
+    /// Position of `last_id` when last seen.
     pub last_pos: Vec2,
-    /// Whether at least one non-illusion hero body owned by `slot` is visible now.
+    /// Whether `last_id` was positively identified as the seat's primary hero
+    /// (`PlayerView.unit == Some(id)`). When `false`, identity is ambiguous or
+    /// undisclosed (for example, a camouflaged enemy image seen while
+    /// `PlayerView.unit` was `None`).
+    pub identified: bool,
+    /// Whether `last_id` itself is visible in the current view.
+    ///
+    /// When an identified hero is in fog and only an unidentified candidate
+    /// (such as a camouflaged enemy illusion) is visible, `visible` is `false`
+    /// while `visible_count > 0`, exposing the ambiguity without overwriting
+    /// `last_id` or `last_pos`.
     pub visible: bool,
-    /// Number of visible non-illusion hero bodies owned by `slot` in the current view.
+    /// Number of visible non-marked-illusion hero bodies owned by `slot` in
+    /// the current view (including any camouflaged enemy illusions).
     pub visible_count: u8,
 }
 
@@ -246,6 +261,7 @@ impl TeamMemory {
             entry.visible = false;
             entry.visible_count = 0;
         }
+        let mut visible_counts = [0u8; MAX_SEATS];
         for unit in &view.units {
             if unit.kind != UnitKind::Hero || is_illusion(unit) {
                 continue;
@@ -253,32 +269,52 @@ impl TeamMemory {
             let Some(slot) = unit.owner else {
                 continue;
             };
-            let Some(entry) = self.seat_heroes.get_mut(usize::from(slot.index())) else {
+            let idx = usize::from(slot.index());
+            let Some(entry) = self.seat_heroes.get_mut(idx) else {
                 continue;
             };
-            let is_primary = view
-                .player(slot)
-                .and_then(|player| player.unit)
-                .is_some_and(|primary| primary == unit.id);
+            visible_counts[idx] = visible_counts[idx].saturating_add(1);
+            let player_unit = view.player(slot).and_then(|player| player.unit);
+            let is_primary = player_unit == Some(unit.id);
+            let known_other_primary = player_unit.is_some_and(|primary| primary != unit.id);
             match entry {
-                Some(existing) if existing.visible => {
-                    existing.visible_count = existing.visible_count.saturating_add(1);
+                Some(existing) => {
                     if is_primary {
                         existing.last_id = unit.id;
                         existing.last_seen_tick = tick;
                         existing.last_pos = unit.pos;
+                        existing.identified = true;
+                        existing.visible = true;
+                    } else if existing.identified {
+                        if !known_other_primary && unit.id == existing.last_id {
+                            existing.last_seen_tick = tick;
+                            existing.last_pos = unit.pos;
+                            existing.visible = true;
+                        }
+                    } else if !known_other_primary && !existing.visible {
+                        existing.last_id = unit.id;
+                        existing.last_seen_tick = tick;
+                        existing.last_pos = unit.pos;
+                        existing.visible = true;
                     }
                 }
-                _ => {
+                None if !known_other_primary => {
                     *entry = Some(SeatHeroTrack {
                         slot,
                         last_id: unit.id,
                         last_seen_tick: tick,
                         last_pos: unit.pos,
+                        identified: is_primary,
                         visible: true,
-                        visible_count: 1,
+                        visible_count: 0,
                     });
                 }
+                None => {}
+            }
+        }
+        for (entry, count) in self.seat_heroes.iter_mut().zip(visible_counts) {
+            if let Some(track) = entry {
+                track.visible_count = count;
             }
         }
         for told in &view.talents {
@@ -369,8 +405,8 @@ impl TeamMemory {
         self.tracks.all()
     }
 
-    /// Latest hero observation for `slot`, tracked strictly by `owner` (`SlotId`) so enemy heroes
-    /// remain identifiable even when `PlayerView.unit` is withheld and handles rotate across fog.
+    /// Latest hero observation for `slot`, tracked by `owner` (`SlotId`) across fog and handle
+    /// rotation while preserving an identified primary hero against ambiguous/undisclosed bodies.
     #[inline]
     pub fn hero_by_owner(&self, slot: SlotId) -> Option<&SeatHeroTrack> {
         self.seat_heroes
@@ -511,7 +547,7 @@ mod tests {
             slot: enemy_slot,
             team: Team::Dire,
             hero: HeroId::LINA,
-            unit: None, // PlayerView.unit withheld for opposing seats
+            unit: None, // PlayerView.unit is None when enemy identity is ambiguous/undisclosed
             level: 10,
             kills: 0,
             deaths: 0,
@@ -541,6 +577,7 @@ mod tests {
         assert_eq!(h10.last_id, EntityId::new(20, 1));
         assert_eq!(h10.last_seen_tick, 10);
         assert_eq!(h10.last_pos, Vec2::from_ints(500, 500));
+        assert!(!h10.identified);
         assert!(h10.visible);
         assert_eq!(h10.visible_count, 1);
         assert_eq!(memory.enemy_heroes().count(), 1);
@@ -557,6 +594,7 @@ mod tests {
         assert_eq!(h11.last_id, EntityId::new(20, 1));
         assert_eq!(h11.last_seen_tick, 10);
         assert_eq!(h11.last_pos, Vec2::from_ints(500, 500));
+        assert!(!h11.identified);
         assert!(!h11.visible);
         assert_eq!(h11.visible_count, 0);
 
@@ -585,6 +623,7 @@ mod tests {
         assert_eq!(h25.last_id, EntityId::new(35, 1));
         assert_eq!(h25.last_seen_tick, 25);
         assert_eq!(h25.last_pos, Vec2::from_ints(900, 700));
+        assert!(!h25.identified);
         assert!(h25.visible);
         assert_eq!(h25.visible_count, 1);
         assert_eq!(memory.talents_of_seat(enemy_slot), talents_t25);
@@ -699,5 +738,152 @@ mod tests {
             memory.entity(new_courier).is_some(),
             "replacement courier tracked"
         );
+    }
+
+    #[test]
+    fn camouflaged_enemy_illusion_does_not_overwrite_identified_hero() {
+        let mut info = test_match_info();
+        let enemy_slot = SlotId::of::<1>();
+        info.picks.push(dotaoss_proto::Pick {
+            slot: enemy_slot,
+            team: Team::Dire,
+            hero: HeroId::LINA,
+        });
+        let statics = MatchStatic::new(&info).unwrap();
+        let mut memory = TeamMemory::new(
+            Arc::clone(&statics),
+            Some(Team::Radiant),
+            dotaoss_client_sdk::DEFAULT_FORGET_AFTER_TICKS,
+        );
+
+        let enemy_player = |unit: Option<EntityId>| PlayerView {
+            slot: enemy_slot,
+            team: Team::Dire,
+            hero: HeroId::LINA,
+            unit,
+            level: 10,
+            kills: 0,
+            deaths: 0,
+            assists: 0,
+            respawn_left: Ticks::ZERO,
+            seen_at: Some(Tick::new(10)),
+            bought_back_at: None,
+            abandoned: false,
+            connected: true,
+            own: None,
+        };
+
+        let real_id = EntityId::new(20, 1);
+        let real_pos = Vec2::from_ints(500, 500);
+        let image_pos = Vec2::from_ints(900, 900);
+
+        // Tick 10: enemy hero 20 is visible and identified (`PlayerView.unit == Some(20)`).
+        let mut v10 = view_at(
+            10,
+            vec![
+                unit_row(1, UnitKind::Hero, 600),
+                enemy_hero(20, enemy_slot, real_pos, 600),
+            ],
+        );
+        v10.players.push(enemy_player(Some(real_id)));
+        let shared10 = SharedTeamView::new(&statics, Arc::new(side_record(v10))).unwrap();
+        memory.fold_shared_team_view(&shared10).unwrap();
+
+        let h10 = memory
+            .hero_by_owner(enemy_slot)
+            .expect("enemy hero tracked");
+        assert_eq!(h10.last_id, real_id);
+        assert_eq!(h10.last_seen_tick, 10);
+        assert_eq!(h10.last_pos, real_pos);
+        assert!(h10.identified);
+        assert!(h10.visible);
+        assert_eq!(h10.visible_count, 1);
+
+        // Tick 11: real hero steps into fog; only camouflaged illusion 25 (`is_illusion == false`)
+        // is visible with `PlayerView.unit == None`.
+        let mut v11 = view_at(
+            11,
+            vec![
+                unit_row(1, UnitKind::Hero, 600),
+                enemy_hero(25, enemy_slot, image_pos, 600),
+            ],
+        );
+        v11.players.push(enemy_player(None));
+        let shared11 = SharedTeamView::new(&statics, Arc::new(side_record(v11))).unwrap();
+        memory.fold_shared_team_view(&shared11).unwrap();
+
+        let h11 = memory
+            .hero_by_owner(enemy_slot)
+            .expect("identified hero preserved");
+        assert_eq!(
+            h11.last_id, real_id,
+            "camouflaged image 25 must not overwrite identified hero 20"
+        );
+        assert_eq!(
+            h11.last_seen_tick, 10,
+            "camouflaged image must not overwrite identified last_seen_tick"
+        );
+        assert_eq!(
+            h11.last_pos, real_pos,
+            "camouflaged image must not overwrite identified last_pos"
+        );
+        assert!(h11.identified);
+        assert!(
+            !h11.visible,
+            "identified hero 20 is in fog even though an ambiguous image is visible"
+        );
+        assert_eq!(
+            h11.visible_count, 1,
+            "visible_count still reports the ambiguous visible body"
+        );
+
+        // Tick 12: previously identified handle 20 and camouflaged image 25 are both visible while
+        // `PlayerView.unit` is `None` -> handle 20 refreshes, image 25 still does not overwrite it.
+        let moved_pos = Vec2::from_ints(530, 510);
+        let mut v12 = view_at(
+            12,
+            vec![
+                unit_row(1, UnitKind::Hero, 600),
+                enemy_hero(20, enemy_slot, moved_pos, 580),
+                enemy_hero(25, enemy_slot, Vec2::from_ints(920, 900), 600),
+            ],
+        );
+        v12.players.push(enemy_player(None));
+        let shared12 = SharedTeamView::new(&statics, Arc::new(side_record(v12))).unwrap();
+        memory.fold_shared_team_view(&shared12).unwrap();
+
+        let h12 = memory
+            .hero_by_owner(enemy_slot)
+            .expect("still tracking identified hero");
+        assert_eq!(h12.last_id, real_id);
+        assert_eq!(h12.last_seen_tick, 12);
+        assert_eq!(h12.last_pos, moved_pos);
+        assert!(h12.identified);
+        assert!(h12.visible);
+        assert_eq!(h12.visible_count, 2);
+
+        // Tick 25: hero re-enters sight with rotated handle 35 and positive identification.
+        let rotated_id = EntityId::new(35, 1);
+        let rotated_pos = Vec2::from_ints(700, 800);
+        let mut v25 = view_at(
+            25,
+            vec![
+                unit_row(1, UnitKind::Hero, 600),
+                enemy_hero(35, enemy_slot, rotated_pos, 540),
+            ],
+        );
+        v25.players.push(enemy_player(Some(rotated_id)));
+        let shared25 = SharedTeamView::new(&statics, Arc::new(side_record(v25))).unwrap();
+        memory.fold_shared_team_view(&shared25).unwrap();
+
+        let h25 = memory
+            .hero_by_owner(enemy_slot)
+            .expect("updated to positively identified rotated handle");
+        assert_eq!(h25.last_id, rotated_id);
+        assert_eq!(h25.last_seen_tick, 25);
+        assert_eq!(h25.last_pos, rotated_pos);
+        assert!(h25.identified);
+        assert!(h25.visible);
+        assert_eq!(h25.visible_count, 1);
     }
 }
