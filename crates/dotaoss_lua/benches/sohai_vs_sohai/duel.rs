@@ -67,11 +67,11 @@ const PREFIX_PINS: [(u64, End); 1] = [(
     End {
         ticks: 6_000,
         winner: None,
-        world_hash: 0x0e83_6735_e567_5414,
+        world_hash: 0x105c_30f9_1205_386d,
         bots: Some(Bots {
-            orders: 8_828,
+            orders: 8_381,
             callback_failures: 0,
-            orders_hash: 0x472d_b93c_97fa_4442,
+            orders_hash: 0x7c5f_0d77_fa74_4bcd,
         }),
     },
 )];
