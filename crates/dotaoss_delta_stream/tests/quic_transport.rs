@@ -1443,3 +1443,121 @@ fn hostile_page_unread_streams_are_capped_by_server_receive_windows() {
             .expect("no panic");
     });
 }
+
+#[test]
+fn web_peer_accept_uni_skips_qpack_and_stray_streams_without_hanging() {
+    run_paused(async {
+        for round in 0..40u32 {
+            let cert =
+                ServerCertificate::self_signed(&["localhost", "127.0.0.1"], SELF_SIGNED_DAYS)
+                    .expect("cert");
+            let leaf = cert.chain()[0].clone();
+            let server =
+                QuicServer::bind(loopback(), ServerConfig::new(TEST_ALPN, TEST_PATH, cert))
+                    .expect("bind server");
+            let addr = server.local_addr().expect("addr");
+
+            let server_task = tokio::spawn(async move {
+                let peer = server
+                    .accept()
+                    .await
+                    .expect("incoming")
+                    .expect("accepted")
+                    .into_peer();
+                let mut stream = tokio::time::timeout(Duration::from_secs(2), peer.accept_uni())
+                    .await
+                    .expect("accept_uni must not hang on silent QPACK streams")
+                    .expect("accept_uni must not return None on stray streams");
+                let payload = stream.read_to_end(64).await.expect("read payload");
+                assert_eq!(payload, b"hello");
+                // After receiving the WebTransport stream, wait for connection close and ensure
+                // accept_uni returns None once the connection truly closes.
+                let end = tokio::time::timeout(Duration::from_secs(5), peer.accept_uni())
+                    .await
+                    .expect("accept_uni must finish when peer closes");
+                assert!(end.is_none());
+            });
+
+            let client = h3_client(leaf, WEBTRANSPORT_ALPN);
+            let conn = client
+                .connect(addr, "localhost")
+                .expect("connect")
+                .await
+                .expect("connected");
+            // Open control + two silent QPACK streams, matching browser startup behavior.
+            let mut ctrl = conn.open_uni().await.expect("ctrl");
+            ctrl.write_all(CLIENT_SETTINGS_WITH_DATAGRAMS)
+                .await
+                .expect("settings");
+            let mut qpack_enc = conn.open_uni().await.expect("qpack enc");
+            qpack_enc.write_all(&[0x02]).await.expect("write 0x02");
+            let mut qpack_dec = conn.open_uni().await.expect("qpack dec");
+            qpack_dec.write_all(&[0x03]).await.expect("write 0x03");
+
+            let (mut req_send, mut req_recv) = conn.open_bi().await.expect("req");
+            let session_id = req_send.id().index() * 4;
+            req_send
+                .write_all(&framed_connect_request(
+                    TEST_PATH,
+                    Some("http://127.0.0.1:8080"),
+                ))
+                .await
+                .expect("request");
+            let mut ok_head = [0u8; 5];
+            req_recv.read_exact(&mut ok_head).await.expect("200 ok");
+            assert_eq!(ok_head, [0x01, 0x03, 0x00, 0x00, 0xd9]);
+
+            // On even rounds, also send a GREASE uni stream and a wrong-session WT uni stream.
+            let mut extra = Vec::new();
+            if round.is_multiple_of(2) {
+                let mut grease = conn.open_uni().await.expect("grease");
+                let mut g = Vec::new();
+                write_quic_varint(&mut g, 0x21);
+                g.extend_from_slice(b"ignore");
+                grease.write_all(&g).await.expect("write grease");
+                grease.finish().expect("finish grease");
+                extra.push(grease);
+
+                let mut wrong_sid = conn.open_uni().await.expect("wrong sid");
+                let mut ws = Vec::new();
+                write_quic_varint(&mut ws, STREAM_WEBTRANSPORT_UNI);
+                write_quic_varint(&mut ws, session_id + 4);
+                ws.extend_from_slice(b"wrong");
+                wrong_sid.write_all(&ws).await.expect("write wrong sid");
+                wrong_sid.finish().expect("finish wrong sid");
+                extra.push(wrong_sid);
+            }
+
+            let mut wt_uni = conn.open_uni().await.expect("wt uni");
+            let mut body = Vec::new();
+            write_quic_varint(&mut body, STREAM_WEBTRANSPORT_UNI);
+            write_quic_varint(&mut body, session_id);
+            body.extend_from_slice(b"hello");
+            wt_uni.write_all(&body).await.expect("write wt uni");
+            wt_uni.finish().expect("finish wt uni");
+
+            // Critical QPACK streams must NOT receive STOP_SENDING from the server.
+            assert!(
+                tokio::time::timeout(Duration::from_millis(50), qpack_enc.stopped())
+                    .await
+                    .is_err(),
+                "round {round}: server must not STOP_SENDING QPACK encoder stream"
+            );
+            assert!(
+                tokio::time::timeout(Duration::from_millis(50), qpack_dec.stopped())
+                    .await
+                    .is_err(),
+                "round {round}: server must not STOP_SENDING QPACK decoder stream"
+            );
+
+            conn.close(0u32.into(), b"done");
+            tokio::time::timeout(Duration::from_secs(5), server_task)
+                .await
+                .expect("server task finished")
+                .expect("no panic");
+            drop((
+                ctrl, qpack_enc, qpack_dec, req_send, req_recv, extra, wt_uni, conn, client,
+            ));
+        }
+    });
+}

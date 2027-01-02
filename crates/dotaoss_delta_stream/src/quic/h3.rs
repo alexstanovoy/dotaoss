@@ -21,6 +21,8 @@ pub const FRAME_SETTINGS: u64 = 0x04;
 
 /// HTTP/3 and WebTransport unidirectional / bidirectional stream prefixes.
 pub const STREAM_CONTROL: u64 = 0x00;
+pub const STREAM_QPACK_ENCODER: u64 = 0x02;
+pub const STREAM_QPACK_DECODER: u64 = 0x03;
 pub const STREAM_WEBTRANSPORT_BI: u64 = 0x41;
 pub const STREAM_WEBTRANSPORT_UNI: u64 = 0x54;
 
@@ -813,6 +815,7 @@ pub fn encode_close_capsule(code: u32, reason: &[u8]) -> Vec<u8> {
 
 #[cfg(feature = "quic-server")]
 mod server_io {
+    use std::sync::Mutex;
     use std::time::Duration;
 
     use bytes::Bytes;
@@ -821,9 +824,10 @@ mod server_io {
     use super::{
         FRAME_HEADERS, FRAME_SETTINGS, MAX_CLOSE_BYTES, MAX_LEADING_FRAMES, MAX_REQUEST_BYTES,
         MAX_SETTINGS_BYTES, PageRequest, RESPONSE_FORBIDDEN, RESPONSE_OK, STREAM_CONTROL,
-        STREAM_WEBTRANSPORT_BI, STREAM_WEBTRANSPORT_UNI, encode_close_capsule,
-        encode_server_settings_stream, parse_close_capsule, parse_page_request, parse_settings,
-        supports_datagrams, write_quic_varint,
+        STREAM_QPACK_DECODER, STREAM_QPACK_ENCODER, STREAM_WEBTRANSPORT_BI,
+        STREAM_WEBTRANSPORT_UNI, encode_close_capsule, encode_server_settings_stream,
+        parse_close_capsule, parse_page_request, parse_settings, supports_datagrams,
+        write_quic_varint,
     };
     use crate::quic::PeerClose;
 
@@ -937,6 +941,7 @@ mod server_io {
                 session_id,
                 asked: self,
                 buffered: Vec::new(),
+                kept_critical: Mutex::new([None, None]),
             })
         }
 
@@ -1020,6 +1025,9 @@ mod server_io {
         session_id: u64,
         asked: Asked,
         buffered: Vec<u8>,
+        /// Critical HTTP/3 QPACK encoder (`0x02`) and decoder (`0x03`) streams that arrived after
+        /// the initial handshake, kept open so dropping them never sends `STOP_SENDING`.
+        kept_critical: Mutex<[Option<RecvStream>; 2]>,
     }
 
     impl WebSession {
@@ -1083,11 +1091,45 @@ mod server_io {
             Ok(stream)
         }
 
+        fn keep_critical_uni(&self, slot: usize, stream: RecvStream) {
+            if let Ok(mut guard) = self.kept_critical.lock()
+                && let Some(entry) = guard.get_mut(slot)
+                && entry.is_none()
+            {
+                *entry = Some(stream);
+            }
+        }
+
         pub async fn accept_uni(&self) -> Option<RecvStream> {
-            let mut stream = self.connection().accept_uni().await.ok()?;
-            let kind = read_varint(&mut stream).await?;
-            let id = read_varint(&mut stream).await?;
-            (kind == STREAM_WEBTRANSPORT_UNI && id == self.session_id).then_some(stream)
+            loop {
+                let mut stream = self.connection().accept_uni().await.ok()?;
+                let Some(kind) = read_varint(&mut stream).await else {
+                    if self.connection().close_reason().is_some() {
+                        return None;
+                    }
+                    continue;
+                };
+                match kind {
+                    STREAM_WEBTRANSPORT_UNI => {
+                        let Some(id) = read_varint(&mut stream).await else {
+                            if self.connection().close_reason().is_some() {
+                                return None;
+                            }
+                            continue;
+                        };
+                        if id == self.session_id {
+                            return Some(stream);
+                        }
+                    }
+                    STREAM_QPACK_ENCODER => {
+                        self.keep_critical_uni(0, stream);
+                    }
+                    STREAM_QPACK_DECODER => {
+                        self.keep_critical_uni(1, stream);
+                    }
+                    _ => {}
+                }
+            }
         }
 
         pub async fn open_bi(&self) -> Result<(SendStream, RecvStream), quinn::ConnectionError> {
@@ -1100,10 +1142,27 @@ mod server_io {
         }
 
         pub async fn accept_bi(&self) -> Option<(SendStream, RecvStream)> {
-            let (send, mut recv) = self.connection().accept_bi().await.ok()?;
-            let kind = read_varint(&mut recv).await?;
-            let id = read_varint(&mut recv).await?;
-            (kind == STREAM_WEBTRANSPORT_BI && id == self.session_id).then_some((send, recv))
+            loop {
+                let (send, mut recv) = self.connection().accept_bi().await.ok()?;
+                let Some(kind) = read_varint(&mut recv).await else {
+                    if self.connection().close_reason().is_some() {
+                        return None;
+                    }
+                    continue;
+                };
+                if kind != STREAM_WEBTRANSPORT_BI {
+                    continue;
+                }
+                let Some(id) = read_varint(&mut recv).await else {
+                    if self.connection().close_reason().is_some() {
+                        return None;
+                    }
+                    continue;
+                };
+                if id == self.session_id {
+                    return Some((send, recv));
+                }
+            }
         }
 
         /// Waits until the page closes the session or the QUIC connection ends.
