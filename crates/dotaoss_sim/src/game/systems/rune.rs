@@ -835,9 +835,12 @@ impl World {
         {
             self.ensure_stats(unit);
         }
-        self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |held| {
+        if self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |held| {
             held.kind == ModifierKind::RuneInvisibility
-        });
+        }) > 0
+        {
+            self.ensure_stats(unit);
+        }
         self.reveal_item_invis(unit);
         self.break_ghost_walk(unit);
         self.break_ravens_veil(unit);

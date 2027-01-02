@@ -10,6 +10,7 @@ mod spell_shields;
 mod state;
 mod vision;
 
+pub use active::ItemUseVisibilityMeta;
 pub use attacks::{
     apply_mana_burn, decaying_step_pct, laid_has_true_strike, passive_attack_cooldown,
     true_strike_from_debuffs,

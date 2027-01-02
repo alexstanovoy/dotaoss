@@ -880,6 +880,9 @@ world_tables! {
         /// Jumps made this tick and not yet told: they are told as the tick ends, with the sight of
         /// the tick. Never read by the simulation.
         pub jump_pending: Vec<crate::game::PendingJump> = Vec::new();
+        /// Tick-local visibility inputs for `Event::ItemUsed` events finalized after actions and
+        /// stat refreshes settle. Never read by the simulation.
+        pub item_use_meta_scratch: Vec<crate::game::systems::item_runtime::ItemUseVisibilityMeta> = Vec::new();
         /// The ability or item taking effect right now, which a jump it makes is told with.
         pub acting: Option<dotaoss_proto::Inflictor> = None;
         /// Where every body stood at the start of this tick's walking.
@@ -2233,6 +2236,7 @@ impl World {
         self.mark_changed();
         self.tick += 1;
         self.building_tick_view = true;
+        self.item_use_meta_scratch.clear();
         self.tick_ability_grants();
         self.take_up_queues(events);
         // Who acts first within a tick wins every race decided in it: a
@@ -2262,6 +2266,7 @@ impl World {
         // before anything shows it: the view reads the stat table as the tick leaves it, and the
         // next tick's own settlement would show a speed, a regeneration or a resistance a tick late.
         self.timed(Phase::Stats, World::refresh_stats);
+        self.finalize_item_used_events(events);
         self.note_ability_bars();
         #[cfg(any(test, feature = "testing"))]
         if self.run_test_invariants() {

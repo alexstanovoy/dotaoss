@@ -634,6 +634,34 @@ fn invisible_item_use_replay_parity_for_enemy() {
 }
 
 #[test]
+fn invisible_fogged_item_use_withholds_event_and_matches_replay_for_enemy() {
+    let (mut s, [rad, dire]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(15)
+            .items([ItemId::SHADOW_BLADE, item("item_mekansm")]),
+        Seat::dire(HeroId::LINA).east(2200).level(15),
+    ])
+    .with_fog()
+    .with_replay_parity()
+    .build();
+    s.start_game();
+    s.hero(rad).use_item(ItemId::SHADOW_BLADE).until_cast();
+    s.wait_for_status(rad, StatusFlags::INVISIBLE, 1.s());
+    assert!(!s.can_see(dire, rad));
+    let mk = s.checkpoint();
+    s.hero(rad).use_item("item_mekansm").until_cast();
+    assert!(!s.can_see(dire, rad));
+    assert!(
+        !s.events_for(dire)
+            .since(mk)
+            .all()
+            .any(|ev| matches!(ev.kind, dotaoss_proto::EventKind::ItemUsed { .. })),
+        "fogged invisibility-breaking item use must not leak ItemUsed to opposing team"
+    );
+    s.assert_replay_parity_since(Team::Dire, mk);
+}
+
+#[test]
 fn sniper_assassinate_pierces_invisibility_disjoint() {
     let (mut s, [sniper, victim]) = TestServer::arena([
         Seat::rad(HeroId::SNIPER)

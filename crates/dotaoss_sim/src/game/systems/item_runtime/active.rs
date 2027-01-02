@@ -5,6 +5,17 @@ use dotaoss_proto::{AbilityId, Inflictor, ItemId, Target, Team};
 
 use crate::game::{Entity, Event, EventVisibility, World, wire_id};
 
+/// Tick-local visibility inputs captured when an item use took effect so its audience can be
+/// finalized once same-tick invisibility breaks, disguise endings, and stat refreshes settle.
+#[derive(Clone, Copy, Debug)]
+pub struct ItemUseVisibilityMeta {
+    user: Entity,
+    item: ItemId,
+    side: Team,
+    seen_before: EventVisibility,
+    target_seen_before: EventVisibility,
+}
+
 impl World {
     /// Uses an item at the moment its cast point lands, and tells it.
     /// `false`: nothing happened and nothing is spent. What it does names
@@ -42,6 +53,13 @@ impl World {
             Target::Unit(id) => Some(id),
             _ => None,
         };
+        let target_seen_before = target_unit.map_or(EventVisibility::Nobody, |id| {
+            let sees = |team| {
+                self.of_wire(id)
+                    .is_some_and(|unit| self.sees_now(team, unit))
+            };
+            EventVisibility::of(sees(Team::Radiant), sees(Team::Dire))
+        });
         let at = match target {
             Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => None,
             Target::Pos(pos) => Some(pos),
@@ -54,12 +72,18 @@ impl World {
                 seen_before.tells(team),
                 seen_after.tells(team),
                 at.map_or(target_unit.is_none(), |at| self.can_see_point(team, at)),
-                target_unit.map(|id| {
-                    self.of_wire(id)
-                        .is_some_and(|unit| self.sees_now(team, unit))
-                }),
+                target_unit.map(|_| target_seen_before.tells(team)),
             )
         });
+        if self.building_tick_view {
+            self.item_use_meta_scratch.push(ItemUseVisibilityMeta {
+                user,
+                item,
+                side,
+                seen_before,
+                target_seen_before,
+            });
+        }
         self.events.push(Event::ItemUsed {
             caster: Some(wire_id(user)),
             item,
@@ -70,6 +94,62 @@ impl World {
             target_told_to: EventVisibility::of(radiant.target, dire.target),
             source_told_to: EventVisibility::of(radiant.caster, dire.caster),
         });
+    }
+
+    /// Recomputes each tick-local `Event::ItemUsed`'s audience once same-tick invisibility breaks,
+    /// disguise endings, exposes, deaths, and stat refreshes have settled, matching the tick's
+    /// end-of-tick [`WorldView`](dotaoss_proto::WorldView) visibility.
+    pub fn finalize_item_used_events(&mut self, events: &mut [Event]) {
+        let mut meta_iter = self.item_use_meta_scratch.iter();
+        for event in events.iter_mut() {
+            let Event::ItemUsed {
+                caster,
+                item,
+                at,
+                target,
+                visible_to,
+                point_told_to,
+                target_told_to,
+                source_told_to,
+            } = event
+            else {
+                continue;
+            };
+            let Some(&meta) = meta_iter.next() else {
+                break;
+            };
+            debug_assert_eq!(*caster, Some(wire_id(meta.user)));
+            debug_assert_eq!(*item, meta.item);
+            let [radiant, dire] = [Team::Radiant, Team::Dire].map(|team| {
+                let own_caster = meta.side == team;
+                let caster_after = own_caster
+                    || (self.carried(Some(team), meta.user)
+                        && !self.mischief_disguises(Some(team), meta.user));
+                let target_visible = target.map(|id| {
+                    match self.of_wire(id).filter(|&unit| self.carried(None, unit)) {
+                        Some(unit) => {
+                            self.carried(Some(team), unit)
+                                && !self.mischief_disguises(Some(team), unit)
+                        }
+                        None => meta.target_seen_before.tells(team),
+                    }
+                });
+                item_used_visibility(
+                    *item,
+                    own_caster,
+                    meta.seen_before.tells(team),
+                    caster_after,
+                    at.map_or(target.is_none(), |pos| self.can_see_point(team, pos)),
+                    target_visible,
+                )
+            });
+            *visible_to = EventVisibility::of(radiant.deliver, dire.deliver);
+            *point_told_to = EventVisibility::of(radiant.destination, dire.destination);
+            *target_told_to = EventVisibility::of(radiant.target, dire.target);
+            *source_told_to = EventVisibility::of(radiant.caster, dire.caster);
+        }
+        debug_assert!(meta_iter.as_slice().is_empty());
+        self.item_use_meta_scratch.clear();
     }
 
     /// Tells a passive or reactive ability/item trigger to the sides that see the carrier or
