@@ -5825,7 +5825,7 @@ fn cold_start_and_hero_absent_illusion_never_backfill_sheet_from_fogged_hero() {
     // 2. An illusion born while its hero was absent (dead) must never backfill later when
     //    the hero returns in fog with upgraded stats.
     let mut dead_birth = SideProjector::for_replay(Team::Radiant);
-    let _ = dead_birth.project_view(&WorldView {
+    let initial = dead_birth.project_view(&WorldView {
         tick: Tick::new(50),
         viewer: None,
         units: vec![test_hero(
@@ -5846,8 +5846,10 @@ fn cold_start_and_hero_absent_illusion_never_backfill_sheet_from_fogged_hero() {
         ],
         ..Default::default()
     });
+    assert_eq!(initial.tick, Tick::new(50));
     // Tick 51: illusion spawns while hero has no unit row (dead).
-    let _ = dead_birth.project_view(&make_view(51, false, 12, 15));
+    let birth = dead_birth.project_view(&make_view(51, false, 12, 15));
+    assert_eq!(birth.tick, Tick::new(51));
     // Ticks 52..55: hero respawns in fog at level 18 with 29 armor.
     for tick in 52..56 {
         let projected = dead_birth.project_view(&make_view(tick, true, 18, 29));

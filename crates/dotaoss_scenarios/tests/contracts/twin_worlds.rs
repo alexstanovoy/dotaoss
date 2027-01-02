@@ -952,7 +952,13 @@ fn replay_seek_cold_start_does_not_leak_fogged_hero_sheet_onto_standing_illusion
         .unwrap_or(seek_spectate);
 
     let mut projector = SideProjector::for_replay(Team::Dire);
-    let _ = projector.project_record(&match_start);
+    assert!(
+        matches!(
+            projector.project_record(&match_start),
+            Some(ServerMsg::MatchStart { .. })
+        ),
+        "cold-start projector must initialize from MatchStart"
+    );
     let mut snapshots_checked = 0usize;
     for rec in &records[from..] {
         if let Some(ServerMsg::Tick(tick_rec)) = projector.project_record(rec) {
