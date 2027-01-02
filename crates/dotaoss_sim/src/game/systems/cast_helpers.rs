@@ -406,19 +406,66 @@ impl World {
             return Vec::new();
         };
         let mut allies = self.area_targets(query);
+        allies.retain(|&ally| {
+            (include_self || ally != caster)
+                && self.kind.get(ally) != Some(&dotaoss_proto::UnitKind::Courier)
+        });
+        allies.to_vec()
+    }
+
+    /// Deterministic entity-order spatial query matching [`World::allies_in_radius`], plus living,
+    /// non-invulnerable, non-banished allied couriers within `radius` (widened by `caster`'s AoE
+    /// bonuses + courier hull bound) of `center`.
+    pub fn allies_and_couriers_in_radius(
+        &self,
+        caster: Entity,
+        center: Vec2,
+        radius: i32,
+        include_self: bool,
+    ) -> Vec<Entity> {
+        self.allies_and_couriers_in_area(
+            caster,
+            center,
+            crate::game::Radius::aoe(radius),
+            include_self,
+        )
+    }
+
+    /// [`World::allies_and_couriers_in_radius`] over a radius that says itself whether the
+    /// caster's AoE bonus is yet to widen it.
+    pub fn allies_and_couriers_in_area(
+        &self,
+        caster: Entity,
+        center: Vec2,
+        radius: crate::game::Radius,
+        include_self: bool,
+    ) -> Vec<Entity> {
+        let Some(query) = self.area_query(
+            caster,
+            crate::game::Allegiance::Allies,
+            center,
+            radius,
+            crate::game::Pierce::NoBkb,
+        ) else {
+            return Vec::new();
+        };
+        let mut allies = self.area_targets(query);
         allies.retain(|&ally| include_self || ally != caster);
-        let mut allies = allies.to_vec();
-        let side = self.team.get(caster).copied();
-        allies.extend(self.entities.iter().filter(|&unit| {
-            self.kind.get(unit) == Some(&dotaoss_proto::UnitKind::Courier)
-                && self.team.get(unit).copied() == side
-                && self.alive(unit)
-                && !self.is_out_of_world(unit)
+        let side = query.side;
+        self.for_each_area_candidate(center, query.reach, |unit| {
+            if self.kind.get(unit) == Some(&dotaoss_proto::UnitKind::Courier)
+                && self.team.get(unit) == Some(&side)
+                && (include_self || unit != caster)
+                && !self.is_spell_blocked(unit, true)
                 && self
                     .pos(unit)
                     .is_some_and(|at| at.within(center, query.reach + self.area_bound(unit)))
-        }));
-        allies
+            {
+                allies.push_unique(unit);
+            }
+        });
+        allies.sort_unstable();
+        allies.to_vec()
     }
 
     /// Deterministic entity-order spatial query returning all valid enemies inside an expanding

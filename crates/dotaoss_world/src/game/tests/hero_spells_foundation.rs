@@ -246,14 +246,57 @@ fn allies_cone_and_line_queries_keep_their_targeting_rules() {
     );
     f.world.refresh_stats();
 
-    // 2. `allies_in_radius`: respects `include_self`.
+    // 2. `allies_in_radius`: respects `include_self` and excludes allied couriers.
+    let courier = f.world.spawn_courier(
+        Team::Radiant,
+        f.mid + Vec2::from_ints(120, 0),
+        SlotId::new(0).unwrap(),
+        Default::default(),
+    );
+    let enemy_courier = f.world.spawn_courier(
+        Team::Dire,
+        f.mid + Vec2::from_ints(140, 0),
+        SlotId::new(5).unwrap(),
+        Default::default(),
+    );
+    let ally2 = spawn_creep(&mut f.world, Team::Radiant, f.mid + Vec2::from_ints(180, 0));
+    f.world.refresh_stats();
     assert_eq!(
         f.world.allies_in_radius(f.hero, f.mid, 300, true),
-        vec![f.hero, ally1]
+        vec![f.hero, ally1, ally2]
     );
     assert_eq!(
         f.world.allies_in_radius(f.hero, f.mid, 300, false),
-        vec![ally1]
+        vec![ally1, ally2]
+    );
+
+    // `allies_and_couriers_in_radius`: includes living, non-invulnerable allied couriers in
+    // entity order (both before and after `lay_bodies`) and excludes enemy or invulnerable ones.
+    assert_eq!(
+        f.world
+            .allies_and_couriers_in_radius(f.hero, f.mid, 300, true),
+        vec![f.hero, ally1, courier, ally2]
+    );
+    f.world.lay_bodies();
+    assert_eq!(
+        f.world
+            .allies_and_couriers_in_radius(f.hero, f.mid, 300, false),
+        vec![ally1, courier, ally2]
+    );
+    assert!(
+        !f.world
+            .allies_and_couriers_in_radius(f.hero, f.mid, 300, true)
+            .contains(&enemy_courier)
+    );
+    f.world.put_modifier(
+        courier,
+        Modifier::new(ModifierKind::Shielded, Some(courier), None, Some(60)),
+    );
+    f.world.refresh_stats();
+    assert_eq!(
+        f.world
+            .allies_and_couriers_in_radius(f.hero, f.mid, 300, true),
+        vec![f.hero, ally1, ally2]
     );
 
     // 3. `enemies_in_cone`: narrow at start (radius 80), wide at end (radius 300) over length 600.

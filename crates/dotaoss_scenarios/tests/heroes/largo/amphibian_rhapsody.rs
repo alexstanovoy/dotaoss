@@ -820,6 +820,7 @@ fn hotfeet_hustle_hastens_an_allied_courier() {
     .build();
     let courier = s.bind_courier(largo);
     s.unit(courier).at(arena_offset(200, 0)).hold();
+    s.wait_for_effect_end(courier, Ef::FOUNTAIN, 4.5.s());
     s.hero(largo)
         .cast(Ab::AMPHIBIAN_RHAPSODY)
         .until_effect(largo, Ef::LARGO_AMPHIBIAN_RHAPSODY);

@@ -191,7 +191,7 @@ impl World {
     fn apply_press_the_attack_at(&mut self, caster: Entity, lvl: usize, primary: Entity, at: Vec2) {
         let radius = self.lv_int(caster, &LEGION_COMMANDER_PRESS_THE_ATTACK_V.radius, lvl);
         let mut allies = if radius > 0 {
-            self.allies_in_radius(caster, at, radius, true)
+            self.allies_and_couriers_in_radius(caster, at, radius, true)
         } else {
             vec![primary]
         };

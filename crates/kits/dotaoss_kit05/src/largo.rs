@@ -902,7 +902,7 @@ impl World {
         let sr_bp = self
             .laid_stat(EffectId::LARGO_DOUBLE_TIME_SLOWRES, caster, lvl)
             .slow_resist_bp;
-        for ally in self.allies_in_radius(caster, pos, radius, true) {
+        for ally in self.allies_and_couriers_in_radius(caster, pos, radius, true) {
             self.lay_mod(
                 ally,
                 ModifierKind::stat_mod(EffectId::LARGO_DOUBLE_TIME_BUFF, haste, Default::default()),

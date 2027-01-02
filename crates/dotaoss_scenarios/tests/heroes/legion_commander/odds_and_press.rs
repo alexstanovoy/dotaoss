@@ -453,6 +453,7 @@ fn scepter_press_the_attack_reaches_an_allied_courier() {
     s.unit(courier)
         .at(dotaoss_testkit::arena_offset(200, 0))
         .hold();
+    s.wait_for_effect_end(courier, Ef::FOUNTAIN, 4.5.s());
     s.hero(legion)
         .cast_on(Ab::PRESS_THE_ATTACK, legion)
         .until_effect(legion, Ef::PRESS_THE_ATTACK);
