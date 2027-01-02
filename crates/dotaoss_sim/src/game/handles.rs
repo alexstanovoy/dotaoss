@@ -6,7 +6,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use dotaoss_core::disclosure::{CachedHeroSheet, EffectKeyMap, ZoneKeyMap, apply_cached_hero_sheet};
+use dotaoss_core::disclosure::{
+    CachedHeroSheet, EffectKeyMap, ZoneKeyMap, apply_cached_hero_sheet,
+};
 use dotaoss_core::projection::{DisguiseGroup, ProjectionKey, SWEEP_TICKS, Side, SideHandles};
 use dotaoss_proto::{Cheat, EntityId, EventKind, Order, SlotOrder, Team, WorldView};
 
@@ -169,19 +171,14 @@ impl Handles {
                 };
                 let hero_seen = world.shows(viewer, hero_entity)
                     && !world.mischief_disguises(Some(viewer), hero_entity);
-                let has_new = group
-                    .illusions
-                    .iter()
-                    .any(|ill| !sheets.contains_key(ill));
+                let has_new = group.illusions.iter().any(|ill| !sheets.contains_key(ill));
                 if !(hero_seen || has_new) {
                     for &ill in &group.illusions {
                         if let Some(sheet) = sheets.get_mut(&ill) {
-                            let (ill_mana, _, ill_regen, _) = world
-                                .of_wire(ill)
-                                .map_or(
-                                    (0, 0, dotaoss_proto::Fixed::ZERO, dotaoss_proto::Fixed::ZERO),
-                                    |e| world.unit_shown_illusion_state(e),
-                                );
+                            let (ill_mana, _, ill_regen, _) = world.of_wire(ill).map_or(
+                                (0, 0, dotaoss_proto::Fixed::ZERO, dotaoss_proto::Fixed::ZERO),
+                                |e| world.unit_shown_illusion_state(e),
+                            );
                             sheet.advance_mana(ill_mana, ill_regen, tick, tick_rate);
                         }
                     }
@@ -226,7 +223,9 @@ impl Handles {
                     } else {
                         match sheets.entry(ill) {
                             std::collections::btree_map::Entry::Occupied(mut entry) => {
-                                entry.get_mut().advance_mana(ill_mana, ill_regen, tick, tick_rate);
+                                entry
+                                    .get_mut()
+                                    .advance_mana(ill_mana, ill_regen, tick, tick_rate);
                             }
                             std::collections::btree_map::Entry::Vacant(entry) => {
                                 if let Some(fresh) = world.project_enemy_hero_sheet(
@@ -276,9 +275,7 @@ impl Handles {
                 if shown == entity {
                     continue;
                 }
-                if world.shows(viewer, shown)
-                    && !world.mischief_disguises(Some(viewer), shown)
-                {
+                if world.shows(viewer, shown) && !world.mischief_disguises(Some(viewer), shown) {
                     let (ill_mana, ill_max_mana, _, _) = world.unit_shown_illusion_state(entity);
                     unit.mana = sheet.shown_mana(ill_mana, ill_max_mana);
                     continue;
@@ -365,14 +362,12 @@ impl Handles {
 
     /// Whether `id` was present in `team`'s view on the prior tick.
     pub fn was_visible(&self, team: Team, id: EntityId) -> bool {
-        Side::from_team(team)
-            .is_some_and(|side| self.prev_visible[side.index()].contains(&id))
+        Side::from_team(team).is_some_and(|side| self.prev_visible[side.index()].contains(&id))
     }
 
     /// Whether `id` is controlled by `team` on the current tick.
     pub fn is_own_unit(&self, team: Team, id: EntityId) -> bool {
-        Side::from_team(team)
-            .is_some_and(|side| self.curr_own_units[side.index()].contains(&id))
+        Side::from_team(team).is_some_and(|side| self.curr_own_units[side.index()].contains(&id))
     }
 
     /// Whether `hero` is an opposing hero whose active disguise `team` has seen.

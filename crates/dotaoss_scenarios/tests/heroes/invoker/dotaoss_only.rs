@@ -57,7 +57,10 @@ fn invoker_is_told_one_row_for_each_orb_he_holds_oldest_first() {
     let with_exort = told_orbs(&s, inv);
     assert_eq!(
         [three_quas, with_exort],
-        [vec![(quas, Some(3))], vec![(quas, Some(2)), (exort, Some(1))]]
+        [
+            vec![(quas, Some(3))],
+            vec![(quas, Some(2)), (exort, Some(1))]
+        ]
     );
 }
 

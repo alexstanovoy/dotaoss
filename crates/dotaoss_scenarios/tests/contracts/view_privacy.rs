@@ -4672,13 +4672,8 @@ fn enemy_player_controlled_summon_withholds_aggro_target_until_engaged_and_omits
             .iter()
             .find(|u| u.kind == Uk::CreepHero && u.team == Team::Radiant)
             .map(|u| u.id);
-        let dire_aggro = dire_bear_id.and_then(|id| {
-            s.view_of(axe)
-                .as_view()
-                .aggro
-                .iter()
-                .find(|a| a.unit == id)
-        });
+        let dire_aggro = dire_bear_id
+            .and_then(|id| s.view_of(axe).as_view().aggro.iter().find(|a| a.unit == id));
         if let Some(own) = own_aggro {
             assert_eq!(
                 own.draw_wait, None,
@@ -4701,7 +4696,10 @@ fn enemy_player_controlled_summon_withholds_aggro_target_until_engaged_and_omits
             }
         }
     }
-    assert!(saw_walking, "expected Spirit Bear walking-up ticks before engaging");
+    assert!(
+        saw_walking,
+        "expected Spirit Bear walking-up ticks before engaging"
+    );
     assert!(saw_engaged, "expected Spirit Bear to engage Axe");
     s.assert_all_replay_parity_since(mark);
 }
@@ -4884,10 +4882,7 @@ fn illusion_wears_cached_told_hero_sheet_through_fog_without_leaking_or_snapping
             .items([ItemId::MANTA, platemail, relic])
             .no_auto_attack()
             .held(),
-        Seat::dire(HeroId::PUDGE)
-            .at(east)
-            .no_auto_attack()
-            .held(),
+        Seat::dire(HeroId::PUDGE).at(east).no_auto_attack().held(),
     ])
     .with_fog()
     .with_replay_parity()
@@ -4928,11 +4923,7 @@ fn illusion_wears_cached_told_hero_sheet_through_fog_without_leaking_or_snapping
         "lone illusion must wear hero's creation-time damage including flat Relic"
     );
     assert!(
-        !seen_ill
-            .items
-            .iter()
-            .flatten()
-            .any(|it| it.id == butterfly),
+        !seen_ill.items.iter().flatten().any(|it| it.id == butterfly),
         "fogged Butterfly purchase after split must not leak onto illusion"
     );
 
@@ -4951,7 +4942,9 @@ fn illusion_wears_cached_told_hero_sheet_through_fog_without_leaking_or_snapping
         .collect();
     assert_eq!(seen_both.len(), 2);
     assert!(
-        seen_both.iter().all(|u| u.level == 18 && u.armor == hero_armor_after_buy),
+        seen_both
+            .iter()
+            .all(|u| u.level == 18 && u.armor == hero_armor_after_buy),
         "both bodies must reflect the newly-seen hero sheet"
     );
     assert!(
@@ -5133,9 +5126,7 @@ fn multi_body_tp_dedup_enemy_tp_channel_and_invoker_orb_stacks_in_live_and_repla
         .units
         .iter()
         .find(|u| {
-            u.team == Team::Radiant
-                && u.hero == Some(HeroId::ARC_WARDEN)
-                && u.id != s.view(arc).id
+            u.team == Team::Radiant && u.hero == Some(HeroId::ARC_WARDEN) && u.id != s.view(arc).id
         })
         .expect("Tempest Double spawned")
         .id;

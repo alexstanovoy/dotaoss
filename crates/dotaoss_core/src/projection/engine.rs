@@ -9,9 +9,10 @@ use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::disclosure::{
-    ZoneKeyMap, attack_target, enemy_seat_hero_visible, has_sighted_state, infer_lotuses, knows_unit_event, objective_actor, project_planted_trees,
-    redact_fogged_objective, sees_rooted_tree, unit_attack_animation_ms, wear_disguise_activity,
-    wear_sheet, wearer_only_stun, wearer_statuses, worn_attack_phase,
+    ZoneKeyMap, attack_target, enemy_seat_hero_visible, has_sighted_state, infer_lotuses,
+    knows_unit_event, objective_actor, project_planted_trees, redact_fogged_objective,
+    sees_rooted_tree, unit_attack_animation_ms, wear_disguise_activity, wear_sheet,
+    wearer_only_stun, wearer_statuses, worn_attack_phase,
 };
 use crate::visibility::{
     MischiefCreepForm, MischiefFlagbearerAura, breaks_disguise, finalize_ground_zones,
@@ -882,10 +883,11 @@ pub(super) fn project_view_inner_into(
     // captured from the hero's redacted row at creation and refreshed only when this side sees
     // the real hero (never from fogged updates).
     if let Some(mem) = state.as_mut() {
-        let tick_rate = oracle.schedule().map_or(
-            crate::rules::TICKS_PER_SECOND,
-            |s| u32::from(s.tick_rate().per_second()),
-        );
+        let tick_rate = oracle
+            .schedule()
+            .map_or(crate::rules::TICKS_PER_SECOND, |s| {
+                u32::from(s.tick_rate().per_second())
+            });
         mem.illusion_sheets.retain(|ill, _| {
             raw_disguise_groups.iter().any(|(&slot, bodies)| {
                 src.player(slot).and_then(|p| p.unit) != Some(*ill) && bodies.contains(ill)
@@ -1105,13 +1107,15 @@ pub(super) fn project_view_inner_into(
                     hero_attack_speed,
                     u.action.map(|action| action.phase),
                 );
-                if let Some(cached) =
-                    state.as_ref().and_then(|mem| mem.illusion_sheets.get(&u.id))
+                if let Some(cached) = state
+                    .as_ref()
+                    .and_then(|mem| mem.illusion_sheets.get(&u.id))
                 {
                     u.mana = cached.shown_mana(raw_ill_mana, raw_ill_max_mana);
                 }
-            } else if let Some(cached) =
-                state.as_ref().and_then(|mem| mem.illusion_sheets.get(&u.id))
+            } else if let Some(cached) = state
+                .as_ref()
+                .and_then(|mem| mem.illusion_sheets.get(&u.id))
             {
                 let actual_point = unit_attack_animation_ms(u).map_or(0, |(pt, _)| pt);
                 crate::disclosure::apply_cached_hero_sheet(
@@ -1802,16 +1806,8 @@ pub(super) fn project_events_inner(
                 ctx.visible_units.contains(unit) && !ctx.visible_mischief_units.contains(unit)
             }
             EventKind::RuneBottled { unit, .. } => ctx.is_own_unit(*unit),
-            EventKind::Damaged {
-                source,
-                target,
-                ..
-            }
-            | EventKind::Healed {
-                source,
-                target,
-                ..
-            } => {
+            EventKind::Damaged { source, target, .. }
+            | EventKind::Healed { source, target, .. } => {
                 if !ctx.knows_unit_event(*target) {
                     false
                 } else {
@@ -1920,7 +1916,8 @@ pub(super) fn project_events_inner(
                     Some(target) => ctx.knows_unit_event(target),
                     None => {
                         ctx.sees_point(*at)
-                            || (*inflictor == dotaoss_proto::Inflictor::Ability(AbilityId::FREEZING_FIELD)
+                            || (*inflictor
+                                == dotaoss_proto::Inflictor::Ability(AbilityId::FREEZING_FIELD)
                                 && caster.is_some_and(|c| ctx.visible_units.contains(&c)))
                     }
                 };

@@ -279,13 +279,14 @@ impl World {
         viewer.is_none_or(|team| {
             let own = self.own_to(Some(team), entity);
             if !own && self.fiends_gate_at(entity).is_some() {
-                return self.pos(entity).is_some_and(|at| self.can_see_point(team, at));
+                return self
+                    .pos(entity)
+                    .is_some_and(|at| self.can_see_point(team, at));
             }
-            (own
-                || !self
-                    .def
-                    .get(entity)
-                    .is_some_and(|def| dotaoss_core::is_remnant(def.0)))
+            (own || !self
+                .def
+                .get(entity)
+                .is_some_and(|def| dotaoss_core::is_remnant(def.0)))
                 && self.shows(team, entity)
         })
     }

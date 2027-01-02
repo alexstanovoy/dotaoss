@@ -1720,9 +1720,7 @@ impl Server {
         let mut side_msgs: [Option<ServerMsg>; 2] = [None, None];
         for conn in self.conns.iter().filter(|c| self.greeted(c.id)) {
             match self.sight_of(conn.id).and_then(|(_, team)| team) {
-                Some(team)
-                    if let Some(idx) = dotaoss_core::side_index(team) =>
-                {
+                Some(team) if let Some(idx) = dotaoss_core::side_index(team) => {
                     let filtered =
                         side_msgs[idx].get_or_insert_with(|| lobby_state_for_team(&msg, team));
                     conn.send_lobby(filtered);
@@ -5219,7 +5217,10 @@ mod tests {
         assert_eq!(host.server.client_version(Role::Bot, None), Ok(None));
     }
 
-    fn real_socket_opts(players: u8, reserved: Vec<crate::lobby::ReservedSeat>) -> super::ServerOpts {
+    fn real_socket_opts(
+        players: u8,
+        reserved: Vec<crate::lobby::ReservedSeat>,
+    ) -> super::ServerOpts {
         super::ServerOpts {
             pick_time: Duration::from_secs(dotaoss_core::rules::PICK_SECS),
             pick_penalty_time: Duration::from_secs(dotaoss_core::rules::PICK_PENALTY_SECS),
@@ -5288,7 +5289,8 @@ mod tests {
         let wait = Duration::from_secs(10);
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback");
         let address = listener.local_addr().expect("local addr").to_string();
-        let server = std::thread::spawn(move || super::run(listener, real_socket_opts(4, Vec::new())));
+        let server =
+            std::thread::spawn(move || super::run(listener, real_socket_opts(4, Vec::new())));
 
         let mut rad_a = Link::connect(&address, wait).expect("rad_a connect");
         let w_rad_a = greet(&mut rad_a, Role::Player, "rad-a", None).expect("rad_a welcome");
@@ -5355,11 +5357,7 @@ mod tests {
             .expect("rad ready");
         let dire_after_lock = wait_lobby(
             &mut dire_b,
-            |slots| {
-                slots
-                    .iter()
-                    .any(|r| r.slot == slot_rad_a && r.ready)
-            },
+            |slots| slots.iter().any(|r| r.slot == slot_rad_a && r.ready),
             "dire sees locked sniper",
         );
         let locked_row = dire_after_lock
@@ -5432,7 +5430,9 @@ mod tests {
                             .units
                             .iter()
                             .any(|u| u.hero.is_some() && u.team != record.team);
-                        if (self.asks && sees_enemy && self.obs.in_sight.fetch_add(1, Relaxed) >= 40)
+                        if (self.asks
+                            && sees_enemy
+                            && self.obs.in_sight.fetch_add(1, Relaxed) >= 40)
                             || ticks > 6_000
                         {
                             self.obs.done.store(true, Relaxed);
@@ -5470,7 +5470,8 @@ mod tests {
             });
             let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback");
             let address = listener.local_addr().expect("local addr").to_string();
-            let server = std::thread::spawn(move || super::run(listener, real_socket_opts(2, seats)));
+            let server =
+                std::thread::spawn(move || super::run(listener, real_socket_opts(2, seats)));
 
             let obs = Arc::new(Observed::default());
             let join_seat = |role: Role, name: &str, key: Option<SeatKey>, asks: bool| {
@@ -5514,7 +5515,10 @@ mod tests {
                     player.join().expect("player thread");
                     other.join().expect("other thread");
                     let _ = server.join();
-                    Ok((obs.castability_msgs.load(Relaxed), obs.in_sight.load(Relaxed)))
+                    Ok((
+                        obs.castability_msgs.load(Relaxed),
+                        obs.in_sight.load(Relaxed),
+                    ))
                 }
                 Err(err) => {
                     obs.done.store(true, Relaxed);
@@ -5527,12 +5531,18 @@ mod tests {
         // 1. Open seat, self-declared Bot -> zero castability messages.
         let (msgs, seen) = run_case(None, Role::Bot).expect("open bot joins");
         assert!(seen >= 40, "enemy hero must stand in sight (got {seen})");
-        assert_eq!(msgs, 0, "open seat claiming Role::Bot must receive no castability");
+        assert_eq!(
+            msgs, 0,
+            "open seat claiming Role::Bot must receive no castability"
+        );
 
         // 2. Open seat, Player -> zero castability messages.
         let (msgs, seen) = run_case(None, Role::Player).expect("open player joins");
         assert!(seen >= 40, "enemy hero must stand in sight (got {seen})");
-        assert_eq!(msgs, 0, "open seat claiming Role::Player must receive no castability");
+        assert_eq!(
+            msgs, 0,
+            "open seat claiming Role::Player must receive no castability"
+        );
 
         // 3. Reserved without kind, self-declared Bot -> zero castability messages.
         let (msgs, seen) = run_case(Some(None), Role::Bot).expect("untyped reserved bot joins");

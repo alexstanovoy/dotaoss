@@ -220,18 +220,21 @@ impl TestServer {
         self.require_recorded("replay parity");
         self.drain_local_records();
         let start_rec = ReplayRecord::Msg(self.match_start.clone());
-        let mut projectors: Vec<(Team, SideProjector, BTreeMap<Tick, (WorldView, Vec<EventKind>)>)> =
-            teams
-                .iter()
-                .map(|&team| {
-                    let mut projector = SideProjector::for_replay(team);
-                    assert!(
-                        projector.project_record(&start_rec).is_some(),
-                        "MatchStart must project into team view"
-                    );
-                    (team, projector, BTreeMap::new())
-                })
-                .collect();
+        let mut projectors: Vec<(
+            Team,
+            SideProjector,
+            BTreeMap<Tick, (WorldView, Vec<EventKind>)>,
+        )> = teams
+            .iter()
+            .map(|&team| {
+                let mut projector = SideProjector::for_replay(team);
+                assert!(
+                    projector.project_record(&start_rec).is_some(),
+                    "MatchStart must project into team view"
+                );
+                (team, projector, BTreeMap::new())
+            })
+            .collect();
         let mut reader = FrameReader::new();
         for record in &self.recorded_tape {
             let frame = encode_frame_to_vec(record).expect("encode replay record");

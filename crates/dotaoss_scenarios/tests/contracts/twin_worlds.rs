@@ -279,11 +279,7 @@ fn lone_body_views(
     (live_view, live_body, replay_view, replay_body)
 }
 
-fn assert_no_disallowed_diffs(
-    context: &str,
-    diffs: &[Difference],
-    allowlist: &[&str],
-) {
+fn assert_no_disallowed_diffs(context: &str, diffs: &[Difference], allowlist: &[&str]) {
     let forbidden: Vec<&Difference> = diffs
         .iter()
         .filter(|(field, ..)| !allowlist.contains(&field.as_str()))
@@ -339,7 +335,11 @@ fn twin_worlds_lone_body_matches_hero_and_image_in_live_and_replay() {
         let mut live_diffs = Vec::new();
         compare_bodies(&live_h, &live_i, &mut live_diffs);
         compare_seats(&live_h_view, &live_i_view, &mut live_diffs);
-        assert_no_disallowed_diffs(&format!("live lone body ({label})"), &live_diffs, LONE_BODY_ALLOWLIST);
+        assert_no_disallowed_diffs(
+            &format!("live lone body ({label})"),
+            &live_diffs,
+            LONE_BODY_ALLOWLIST,
+        );
 
         let mut replay_diffs = Vec::new();
         compare_bodies(&rep_h, &rep_i, &mut replay_diffs);
@@ -646,7 +646,11 @@ fn twin_worlds_split_in_sight_hides_body_effect_keys_casters_and_jumps_live_and_
             for &img in bodies.iter().filter(|u| u.id != hero_id) {
                 let mut diffs = Vec::new();
                 compare_bodies(hero_body, img, &mut diffs);
-                assert_no_disallowed_diffs(&format!("{kind} split body (seed {seed})"), &diffs, &[]);
+                assert_no_disallowed_diffs(
+                    &format!("{kind} split body (seed {seed})"),
+                    &diffs,
+                    &[],
+                );
                 for e in &img.effects {
                     min_image_key = min_image_key.min(e.key);
                 }
@@ -746,11 +750,7 @@ fn twin_worlds_split_scrubs_airborne_missile_and_curse_sources_live_and_replay()
         for _ in 0..40 {
             s.advance(33.ms());
             let view = s.view_of(dire).as_view();
-            let bodies = view
-                .units
-                .iter()
-                .filter(|u| u.hero == Some(hero))
-                .count();
+            let bodies = view.units.iter().filter(|u| u.hero == Some(hero)).count();
             if bodies > 1 {
                 split_tick.get_or_insert(view.tick);
                 if !view.projectiles.is_empty() {
@@ -779,7 +779,9 @@ fn twin_worlds_split_scrubs_airborne_missile_and_curse_sources_live_and_replay()
             .since(post_split)
             .all()
             .filter_map(|ev| match ev.kind {
-                EventKind::Damaged { source: Some(src), .. } => Some(src),
+                EventKind::Damaged {
+                    source: Some(src), ..
+                } => Some(src),
                 _ => None,
             })
             .collect();
