@@ -1717,8 +1717,26 @@ impl Server {
                 None,
             );
         }
+        let mut side_msgs: [Option<ServerMsg>; 2] = [None, None];
         for conn in self.conns.iter().filter(|c| self.greeted(c.id)) {
-            conn.send_lobby(&msg);
+            match self.sight_of(conn.id).and_then(|(_, team)| team) {
+                Some(team)
+                    if let Some(idx) = dotaoss_core::side_index(team) =>
+                {
+                    let filtered =
+                        side_msgs[idx].get_or_insert_with(|| lobby_state_for_team(&msg, team));
+                    conn.send_lobby(filtered);
+                }
+                _ => conn.send_lobby(&msg),
+            }
+        }
+    }
+
+    fn lobby_state_for_conn(&self, id: PlayerId) -> ServerMsg {
+        let msg = self.lobby_state();
+        match self.sight_of(id).and_then(|(_, team)| team) {
+            Some(team) => lobby_state_for_team(&msg, team),
+            None => msg,
         }
     }
 
@@ -3111,6 +3129,16 @@ impl Server {
             .any(|seat| !self.opts.reserved.is_empty() || seat.claim.is_some())
     }
 
+    /// Whether a seat was explicitly reserved by the host as [`Role::Bot`]. Only host-reserved
+    /// bot seats receive [`ServerMsg::WorkshopCastability`], never self-declared bots on open or
+    /// untyped seats.
+    fn seat_gets_castability(&self, slot: SlotId) -> bool {
+        self.opts
+            .reserved
+            .get(usize::from(slot.index()))
+            .is_some_and(|reserved| reserved.kind == Some(Role::Bot))
+    }
+
     /// Sends a finished tick to every connection watching live, each through
     /// its own eyes and in its side's names, and records it.
     fn publish_tick(
@@ -3122,7 +3150,10 @@ impl Server {
         let open_eyes = |team| has_open_eyes(&self.spectators, team, |id| self.sight_of(id));
         let bots = [Team::Radiant, Team::Dire].map(|team| {
             self.roster.seats.iter().any(|seat| {
-                seat.team == team && seat.role == Some(Role::Bot) && seat.player.is_some()
+                seat.team == team
+                    && seat.role == Some(Role::Bot)
+                    && self.seat_gets_castability(seat.slot)
+                    && seat.player.is_some()
             })
         });
         let told = tell_tick(game, open_eyes, bots, replay);
@@ -3159,7 +3190,9 @@ impl Server {
             };
             if let Some(frame) = frame {
                 let workshop = seat
-                    .filter(|seat| seat.role == Some(Role::Bot))
+                    .filter(|seat| {
+                        seat.role == Some(Role::Bot) && self.seat_gets_castability(seat.slot)
+                    })
                     .and_then(|seat| dotaoss_core::side_index(seat.team))
                     .and_then(|side| told.castability[side].clone());
                 conn.send_tick(frame.clone(), wire_tick, events, workshop, false);
@@ -3931,6 +3964,19 @@ fn tell_tick(
     }
 }
 
+/// Redacts unconfirmed opposing picks from a [`ServerMsg::LobbyState`] for viewers on `team`.
+fn lobby_state_for_team(msg: &ServerMsg, team: Team) -> ServerMsg {
+    let mut filtered = msg.clone();
+    if let ServerMsg::LobbyState { slots, .. } = &mut filtered {
+        for row in slots {
+            if row.team != team && !row.ready {
+                row.hero = None;
+            }
+        }
+    }
+    filtered
+}
+
 /// An atomic full-map `ServerMsg::Spectate` frame ready to queue. None, told on stderr as an
 /// error, when the record exceeds the frame bound.
 fn spectate_frame(tick: Tick, view: &WorldView, events: &[EventKind]) -> Option<Vec<u8>> {
@@ -4466,7 +4512,7 @@ mod tests {
         use dotaoss_proto::{ClientMsg, NavTarget, Order, Role, SeatKey, SlotId, TickMode, Vec2};
 
         let opts = super::ServerOpts {
-            mode: TickMode::Lockstep,
+            mode: dotaoss_proto::TickMode::Lockstep,
             tick_rate: 30,
             idle_timeout: None,
             rules: dotaoss_proto::RulePreset::SoloMid,
@@ -5171,5 +5217,342 @@ mod tests {
             Ok(Some("v1 (clean)".into()))
         );
         assert_eq!(host.server.client_version(Role::Bot, None), Ok(None));
+    }
+
+    fn real_socket_opts(players: u8, reserved: Vec<crate::lobby::ReservedSeat>) -> super::ServerOpts {
+        super::ServerOpts {
+            pick_time: Duration::from_secs(dotaoss_core::rules::PICK_SECS),
+            pick_penalty_time: Duration::from_secs(dotaoss_core::rules::PICK_PENALTY_SECS),
+            tactical_time: Duration::ZERO,
+            same_heroes: true,
+            ability_draft: false,
+            chat: crate::chat::ChatOpts::DEFAULT,
+            mode: dotaoss_proto::TickMode::Lockstep,
+            tick_rate: 30,
+            players,
+            replay: None,
+            replay_max_bytes: None,
+            meta: None,
+            seed: Some(5),
+            match_id: None,
+            reserved,
+            referee_key: None,
+            start_after: None,
+            max_connections: None,
+            map: dotaoss_core::DOTA_ID,
+            rules: dotaoss_proto::RulePreset::SoloMid,
+            cheats: false,
+            lobby_cheats: false,
+            immortal_structures: false,
+            immortal_heroes: false,
+            neutral_items: false,
+            objectives: None,
+            runes: None,
+            dummy_seat: false,
+            seated_start: false,
+            ack_timeout_ticks: 150,
+            idle_timeout: None,
+            order_delays: Vec::new(),
+            messages_per_sec: crate::net::DEFAULT_MESSAGES_PER_SEC,
+            max_spectators_per_seat: super::DEFAULT_SPECTATORS_PER_SEAT,
+            spectators: crate::spectators::Spectators::Off,
+            heroes: None,
+            abandon_unjoined: false,
+            empty_after: Some(Duration::ZERO),
+        }
+    }
+
+    #[test]
+    fn lobby_state_hides_enemy_unconfirmed_pick_over_real_socket() {
+        use dotaoss_client_sdk::{Link, Transport, greet};
+        use dotaoss_proto::{ClientMsg, DraftAction, HeroId, LobbySlot, Role, ServerMsg};
+
+        fn wait_lobby(
+            link: &mut Link,
+            mut pred: impl FnMut(&[LobbySlot]) -> bool,
+            label: &str,
+        ) -> Vec<LobbySlot> {
+            for _ in 0..80 {
+                let Some(msg) = link.recv().expect("recv lobby") else {
+                    panic!("{label}: link closed unexpectedly");
+                };
+                if let ServerMsg::LobbyState { slots, .. } = msg
+                    && pred(&slots)
+                {
+                    return slots;
+                }
+            }
+            panic!("{label}: timed out waiting for matching LobbyState");
+        }
+
+        let wait = Duration::from_secs(10);
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let address = listener.local_addr().expect("local addr").to_string();
+        let server = std::thread::spawn(move || super::run(listener, real_socket_opts(4, Vec::new())));
+
+        let mut rad_a = Link::connect(&address, wait).expect("rad_a connect");
+        let w_rad_a = greet(&mut rad_a, Role::Player, "rad-a", None).expect("rad_a welcome");
+        let mut dire_a = Link::connect(&address, wait).expect("dire_a connect");
+        let w_dire_a = greet(&mut dire_a, Role::Player, "dire-a", None).expect("dire_a welcome");
+        let mut rad_b = Link::connect(&address, wait).expect("rad_b connect");
+        let _w_rad_b = greet(&mut rad_b, Role::Player, "rad-b", None).expect("rad_b welcome");
+        let mut dire_b = Link::connect(&address, wait).expect("dire_b connect");
+        let _w_dire_b = greet(&mut dire_b, Role::Player, "dire-b", None).expect("dire_b welcome");
+
+        let slot_rad_a = w_rad_a.slot.expect("rad_a slot");
+        let slot_dire_a = w_dire_a.slot.expect("dire_a slot");
+
+        // Radiant seat picks Sniper without readying; Dire seat picks Pudge without readying.
+        rad_a
+            .send(&ClientMsg::Draft(DraftAction::PickHero(HeroId::SNIPER)))
+            .expect("rad pick");
+        dire_a
+            .send(&ClientMsg::Draft(DraftAction::PickHero(HeroId::PUDGE)))
+            .expect("dire pick");
+
+        // Radiant ally sees Radiant's unconfirmed Sniper, never Dire's unconfirmed Pudge.
+        let rad_slots = wait_lobby(
+            &mut rad_b,
+            |slots| {
+                slots
+                    .iter()
+                    .any(|r| r.slot == slot_rad_a && r.hero == Some(HeroId::SNIPER) && !r.ready)
+            },
+            "radiant ally sees unconfirmed sniper",
+        );
+        let dire_row_to_rad = rad_slots
+            .iter()
+            .find(|r| r.slot == slot_dire_a)
+            .expect("dire row");
+        assert_eq!(
+            dire_row_to_rad.hero, None,
+            "Radiant must not see Dire's unconfirmed pick"
+        );
+
+        // Dire ally sees Dire's unconfirmed Pudge, never Radiant's unconfirmed Sniper.
+        let dire_slots = wait_lobby(
+            &mut dire_b,
+            |slots| {
+                slots
+                    .iter()
+                    .any(|r| r.slot == slot_dire_a && r.hero == Some(HeroId::PUDGE) && !r.ready)
+            },
+            "dire ally sees unconfirmed pudge",
+        );
+        let rad_row_to_dire = dire_slots
+            .iter()
+            .find(|r| r.slot == slot_rad_a)
+            .expect("rad row");
+        assert_eq!(
+            rad_row_to_dire.hero, None,
+            "Dire must not see Radiant's unconfirmed Sniper before ready"
+        );
+        assert!(!rad_row_to_dire.ready);
+
+        // Once Radiant readies (locks), Dire sees Sniper with ready=true.
+        rad_a
+            .send(&ClientMsg::Draft(DraftAction::SetReady(true)))
+            .expect("rad ready");
+        let dire_after_lock = wait_lobby(
+            &mut dire_b,
+            |slots| {
+                slots
+                    .iter()
+                    .any(|r| r.slot == slot_rad_a && r.ready)
+            },
+            "dire sees locked sniper",
+        );
+        let locked_row = dire_after_lock
+            .iter()
+            .find(|r| r.slot == slot_rad_a)
+            .expect("rad row after lock");
+        assert_eq!(locked_row.hero, Some(HeroId::SNIPER));
+        assert!(locked_row.ready);
+
+        drop((rad_a, rad_b, dire_a, dire_b));
+        let _ = server.join();
+    }
+
+    #[test]
+    fn workshop_castability_requires_host_reserved_bot_seat_over_real_socket() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+
+        use dotaoss_bot_sdk::play_seat;
+        use dotaoss_client_sdk::{IssuedOrder, Link, Transport};
+        use dotaoss_proto::{
+            AbilitySlot, AttackTarget, ClientMsg, HeroId, Order, Role, SeatKey, ServerMsg, Team,
+            WorkshopCastabilityView,
+        };
+        use dotaoss_wire::{ClientConfig, Greeting};
+
+        use crate::lobby::{ReservedSeat, VersionSource};
+
+        #[derive(Default)]
+        struct Observed {
+            castability_msgs: AtomicU32,
+            ticks: AtomicU32,
+            in_sight: AtomicU32,
+            done: AtomicBool,
+        }
+
+        struct WatchLink {
+            link: Link,
+            obs: Arc<Observed>,
+            asks: bool,
+            pending: Option<WorkshopCastabilityView>,
+        }
+
+        impl Transport for WatchLink {
+            fn recv(&mut self) -> std::io::Result<Option<ServerMsg>> {
+                if self.obs.done.load(Relaxed) {
+                    return Err(std::io::Error::other("done"));
+                }
+                let msg = self.link.recv()?;
+                match &msg {
+                    Some(ServerMsg::WorkshopCastability(view)) => self.pending = Some(view.clone()),
+                    Some(ServerMsg::Tick(record)) => {
+                        let ticks = self.obs.ticks.fetch_add(1, Relaxed);
+                        if let Some(cast) = self.pending.take()
+                            && self.asks
+                        {
+                            for (id, ready) in &cast.units {
+                                if record
+                                    .view
+                                    .unit(*id)
+                                    .is_some_and(|u| u.hero.is_some() && ready.abilities != 0)
+                                {
+                                    self.obs.castability_msgs.fetch_add(1, Relaxed);
+                                    self.obs.done.store(true, Relaxed);
+                                }
+                            }
+                        }
+                        let sees_enemy = record
+                            .view
+                            .units
+                            .iter()
+                            .any(|u| u.hero.is_some() && u.team != record.team);
+                        if (self.asks && sees_enemy && self.obs.in_sight.fetch_add(1, Relaxed) >= 40)
+                            || ticks > 6_000
+                        {
+                            self.obs.done.store(true, Relaxed);
+                        }
+                    }
+                    _ => {}
+                }
+                Ok(msg)
+            }
+            fn send(&mut self, msg: &ClientMsg) -> std::io::Result<()> {
+                self.link.send(msg)
+            }
+        }
+
+        let wait = Duration::from_secs(20);
+        let run_case = |reserved: Option<Option<Role>>, says: Role| -> Result<(u32, u32), String> {
+            let keyed = reserved.is_some();
+            let seats = reserved.map_or_else(Vec::new, |kind| {
+                vec![
+                    ReservedSeat {
+                        version: VersionSource::Client,
+                        key: SeatKey([1; 32]),
+                        name: "one".into(),
+                        team: Team::Radiant,
+                        kind: None,
+                    },
+                    ReservedSeat {
+                        version: VersionSource::Client,
+                        key: SeatKey([2; 32]),
+                        name: "two".into(),
+                        team: Team::Dire,
+                        kind,
+                    },
+                ]
+            });
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+            let address = listener.local_addr().expect("local addr").to_string();
+            let server = std::thread::spawn(move || super::run(listener, real_socket_opts(2, seats)));
+
+            let obs = Arc::new(Observed::default());
+            let join_seat = |role: Role, name: &str, key: Option<SeatKey>, asks: bool| {
+                let mut link = Link::connect(&address, wait).map_err(|e| e.to_string())?;
+                let greeting = Greeting {
+                    role,
+                    name: name.into(),
+                    key,
+                    agent: None,
+                };
+                let seated = ClientConfig {
+                    build_id: dotaoss_core::BUILD_ID,
+                }
+                .join(&mut link, greeting, HeroId::SHADOW_FIEND)
+                .map_err(|e| format!("{e:?}"))?;
+                let mut watch = WatchLink {
+                    link,
+                    obs: Arc::clone(&obs),
+                    asks,
+                    pending: None,
+                };
+                Ok::<_, String>(std::thread::spawn(move || {
+                    let _ = play_seat(&mut watch, seated, &mut (), |session| {
+                        let enemy = dotaoss_core::fountain_pos(session.map(), session.enemy());
+                        [
+                            IssuedOrder::hero(Order::Learn {
+                                slot: AbilitySlot::of::<0>(),
+                            }),
+                            IssuedOrder::hero(Order::Attack {
+                                target: AttackTarget::Pos(enemy),
+                            }),
+                        ]
+                    });
+                }))
+            };
+
+            let key = |k: u8| keyed.then_some(SeatKey([k; 32]));
+            let other = join_seat(Role::Player, "one", key(1), false).expect("other seat joins");
+            match join_seat(says, "two", key(2), true) {
+                Ok(player) => {
+                    player.join().expect("player thread");
+                    other.join().expect("other thread");
+                    let _ = server.join();
+                    Ok((obs.castability_msgs.load(Relaxed), obs.in_sight.load(Relaxed)))
+                }
+                Err(err) => {
+                    obs.done.store(true, Relaxed);
+                    drop((other, server));
+                    Err(err)
+                }
+            }
+        };
+
+        // 1. Open seat, self-declared Bot -> zero castability messages.
+        let (msgs, seen) = run_case(None, Role::Bot).expect("open bot joins");
+        assert!(seen >= 40, "enemy hero must stand in sight (got {seen})");
+        assert_eq!(msgs, 0, "open seat claiming Role::Bot must receive no castability");
+
+        // 2. Open seat, Player -> zero castability messages.
+        let (msgs, seen) = run_case(None, Role::Player).expect("open player joins");
+        assert!(seen >= 40, "enemy hero must stand in sight (got {seen})");
+        assert_eq!(msgs, 0, "open seat claiming Role::Player must receive no castability");
+
+        // 3. Reserved without kind, self-declared Bot -> zero castability messages.
+        let (msgs, seen) = run_case(Some(None), Role::Bot).expect("untyped reserved bot joins");
+        assert!(seen >= 40, "enemy hero must stand in sight (got {seen})");
+        assert_eq!(
+            msgs, 0,
+            "reserved seat without explicit Role::Bot kind must receive no castability"
+        );
+
+        // 4. Reserved as Role::Bot, says Bot -> receives castability messages.
+        let (msgs, _) = run_case(Some(Some(Role::Bot)), Role::Bot).expect("reserved bot joins");
+        assert!(
+            msgs > 0,
+            "seat explicitly reserved as Role::Bot must receive WorkshopCastability"
+        );
+
+        // 5. Reserved as Role::Player, says Bot -> refused.
+        assert!(
+            run_case(Some(Some(Role::Player)), Role::Bot).is_err(),
+            "seat reserved as Role::Player must refuse Role::Bot"
+        );
     }
 }

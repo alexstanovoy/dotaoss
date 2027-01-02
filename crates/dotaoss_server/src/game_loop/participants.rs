@@ -113,8 +113,11 @@ impl Server {
     pub(super) fn lobby_after_hello(&mut self, id: PlayerId) {
         if self.roster.seat_of(id).is_some() {
             self.broadcast_lobby();
-        } else if let Some(conn) = self.conn(id) {
-            conn.send_lobby(&self.lobby_state());
+        } else {
+            let msg = self.lobby_state_for_conn(id);
+            if let Some(conn) = self.conn(id) {
+                conn.send_lobby(&msg);
+            }
         }
     }
 }
