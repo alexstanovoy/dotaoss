@@ -28,7 +28,7 @@ features = ["reader", "writer"]
 
 [crate.dotaoss_delta_stream]
 # `web` is the browser's (wasm32 only; the gate's wasm steps check it). Without features it is tested by the gate's step test-stream-minimal.
-features = ["log-write"]
+features = ["log-write", "quic-client", "quic-server"]
 wasm_only_features = ["web"]
 
 [crate.dotaoss_lua]
@@ -270,6 +270,7 @@ paths = [
     "tools/panic_audit/**",
     "tools/pins.py",
     "tools/probes/*.lua",
+    "tools/quic_browser.py",
     "tools/recut/**",
     "tools/red_ledger.py",
     "tools/red_ledger.tsv",

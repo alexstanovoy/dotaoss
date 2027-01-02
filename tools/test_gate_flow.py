@@ -27,7 +27,7 @@ OWN = ("gate", "gate_flow.py", "gate_steps.py")
 STAND_INS = (
     "check_allow_reasons.py", "check_effect_modifiers.py", "check_macos.py", "check_measured.py", "codemods/access.py", "crate_graph.py", "debug_assert_audit.py", "feature_forks.py", "fuzz_asan.py", "fuzz_smoke.py", "gate_targets.py", "ignored_audit.sh", "kani.sh",
     "no_amp_snapshot.py", "no_hand_unitdefs.py", "no_systems_gameplay_consts.py", "no_wall_clock_tests.py", "panic_audit.py", "pins.py",
-    "red_ledger.py", "scenarios_layout.py", "stress_tests.py", "tcb_audit.py", "test_groups.py", "test_intervals.py",
+    "quic_browser.py", "red_ledger.py", "scenarios_layout.py", "stress_tests.py", "tcb_audit.py", "test_groups.py", "test_intervals.py",
 )
 # Each stand-in tells its name and arguments. FLOW_FAILS names the calls that fail, by any part of them.
 STAND_IN = r'''#!/usr/bin/env python3
@@ -418,7 +418,7 @@ class GateFlow(unittest.TestCase):
 
     def test_extended_and_full_run_only_what_no_earlier_tier_did(self):
         standard = self.passes(**WHOLE)
-        self.assertFalse([call for call in standard if call.startswith(("access.py", "pins.py", "stress_tests.py", "fuzz_asan.py", "cargo bench")) or "wasm32" in call])
+        self.assertFalse([call for call in standard if call.startswith(("access.py", "pins.py", "quic_browser.py", "stress_tests.py", "fuzz_asan.py", "cargo bench")) or "wasm32" in call])
         extended = self.passes("extended", **WHOLE)
         self.assertEqual(extended, sorted([
             "access.py --check", "cargo bench -q -p dotaoss_world --features bench --bench dummy --bench creeps_only -- --test", "fuzz_asan.py",
@@ -452,6 +452,9 @@ class GateFlow(unittest.TestCase):
         for call in ("pins.py verify coverage",
                      "cargo test --profile test-release -p dotaoss_world --features bench --test steady_state_alloc --test laning_alloc_budget"):
             self.assertIn(call, calls)
+        self.assertNotIn("quic_browser.py", calls)
+        stream_calls = self.passes("extended", "--again", FLOW_CRATES="dotaoss_delta_stream")
+        self.assertIn("quic_browser.py", stream_calls)
 
     def test_a_pass_of_everything_stands_for_a_part_and_not_the_other_way_round(self):
         self.passes()

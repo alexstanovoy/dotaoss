@@ -187,6 +187,8 @@ def lint_steps(plan: Plan) -> list[Step]:
         variant("clippy-lua-native", "dotaoss_lua", "--features", "native"),
         variant("clippy-lua", "dotaoss_lua", "--all-features"),
         variant("clippy-stream-log", "dotaoss_delta_stream", "--features", "log"),
+        variant("clippy-stream-quic-client", "dotaoss_delta_stream", "--features", "quic-client"),
+        variant("clippy-stream-quic-server", "dotaoss_delta_stream", "--features", "quic-server"),
         variant("clippy-stream-log-write", "dotaoss_delta_stream", "--all-features"),
         # Apart from the other builds: rustdoc takes RUSTDOCFLAGS, and the audit of the builds expects the flags of the compiler.
         Step("doc-proto", LINT, fixed("cargo", "doc", "--no-deps", "--locked", "-p", "dotaoss_proto", "--target-dir", str(target_directory() / "docs")),
@@ -308,6 +310,9 @@ def extended_steps(plan: Plan) -> list[Step]:
         Step("coverage-pins", "test", python("pins.py", "verify", "coverage"), also_checked_by=("test:game_determinism",)),
         Step("network-stress", "test", python("stress_tests.py", *plan.selection), plan.selection == ("--all",) or any(name.endswith(".rs") for name in plan.changed),
              "no Rust changed", units=(plan.files,), also_checked_by=("network-stress:full",)),
+        Step("quic-browsers", "test", python("quic_browser.py"),
+             plan.selection == ("--all",) or "dotaoss_delta_stream" in plan.crates or plan.touches("tools/quic_browser.py"),
+             "dotaoss_delta_stream and tools/quic_browser.py are unchanged"),
         Step("access-check", LINT, python("codemods/access.py", "--check")),
         Step("bench-digests", "release", fixed("cargo", "bench", "-q", "-p", "dotaoss_world", "--features", "bench", "--bench", "dummy", "--bench", "creeps_only",
                                                "--", "--test")),
