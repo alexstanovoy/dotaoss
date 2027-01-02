@@ -1529,7 +1529,7 @@ mod offline_tests {
         let mut r = make_lua(Team::Radiant, SlotId::of::<0>(), [11, 13], 101, rad_lua);
         let mut d = make_lua(Team::Dire, SlotId::of::<1>(), [17, 19], 202, dire_lua);
         drive_match_loop(local, sessions, &picks, 40, opts, |rs, ds| {
-            let (rt, dt) = (r.think(rs).expect("r"), d.think(ds).expect("d"));
+            let (rt, dt) = (r.think_team(rs).expect("r"), d.think_team(ds).expect("d"));
             assert_eq!(rt.failure_count() + dt.failure_count(), 0);
             Ok([(rt, 0), (dt, 0)])
         })

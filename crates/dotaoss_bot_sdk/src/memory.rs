@@ -373,7 +373,7 @@ impl Snapshot {
             .ok_or(MemoryError("a current view is required"))?;
         for other in &sessions[1..] {
             if other.team() != session.team()
-                || !std::sync::Arc::ptr_eq(other.statics(), session.statics())
+                || !same_match(other.statics(), session.statics())
                 || other.current().map(|v| v.tick) != Some(view.tick)
             {
                 return Err(MemoryError(
@@ -452,6 +452,13 @@ impl Snapshot {
             units,
         })
     }
+}
+
+fn same_match(
+    a: &std::sync::Arc<dotaoss_client_sdk::MatchStatic>,
+    b: &std::sync::Arc<dotaoss_client_sdk::MatchStatic>,
+) -> bool {
+    std::sync::Arc::ptr_eq(a, b) || (a.metadata() == b.metadata() && a.roster() == b.roster())
 }
 
 /// The memory of one list of a retired snapshot, with what the list held; new without a snapshot.
@@ -1130,9 +1137,7 @@ impl Memory {
             {
                 return Err(MemoryError("incomplete bot turn"));
             }
-            if session.team() != first.team()
-                || !std::sync::Arc::ptr_eq(session.statics(), first.statics())
-            {
+            if session.team() != first.team() || !same_match(session.statics(), first.statics()) {
                 return Err(MemoryError("bot seat or match changed"));
             }
             *dst = Some(slot);

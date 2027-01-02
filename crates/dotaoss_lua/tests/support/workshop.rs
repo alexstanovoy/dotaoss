@@ -423,16 +423,6 @@ pub fn open_duel([radiant, dire]: [ModuleBank; 2], cfg: &MatchPinConfig) -> Resu
     })
 }
 
-/// A tick's turn of both teams, each with how many of its callbacks failed.
-#[cfg(all(feature = "native", target_os = "linux"))]
-pub fn think_both(
-    teams: &mut [NativeTeam; 2],
-    rs: &BotSession,
-    ds: &BotSession,
-) -> Result<[(TeamTurn, u64); 2], String> {
-    think_both_teams(teams, &[rs], &[ds])
-}
-
 /// A tick's turn of both teams across all of each side's seat sessions.
 #[cfg(all(feature = "native", target_os = "linux"))]
 pub fn think_both_teams(
