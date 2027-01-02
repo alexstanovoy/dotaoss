@@ -566,6 +566,19 @@ impl ClientSession {
         baseline: SideRecord,
         obs: &mut O,
     ) -> Result<Ingested, IngestError<O::Error>> {
+        self.ingest_resumed_checked(committed, fates, baseline, obs, |_, _| Ok(()))
+    }
+
+    /// Like [`Self::ingest_resumed`], running `extra_check(&view, viewer_changed)` after
+    /// core snapshot validation and before mutating the session.
+    pub fn ingest_resumed_checked<O: Observer>(
+        &mut self,
+        committed: u32,
+        fates: Vec<OrderFate>,
+        baseline: SideRecord,
+        obs: &mut O,
+        extra_check: impl FnOnce(&WorldView, bool) -> Result<(), SessionError>,
+    ) -> Result<Ingested, IngestError<O::Error>> {
         self.check_not_ended()?;
         let Some(owner) = self.owner else {
             return Err(SessionError::Stream("spectator received Resumed").into());
@@ -583,7 +596,6 @@ impl ClientSession {
         if baseline.team != owner.team || baseline.view.viewer != Some(owner.team) {
             return Err(SessionError::WrongViewer(baseline.view.viewer, owner.team).into());
         }
-        self.stream = StreamState::default();
         if let Some(current_tick) = self.tick() {
             if baseline.tick < current_tick {
                 return Err(SessionError::SnapshotTick {
@@ -596,12 +608,31 @@ impl ClientSession {
                 let mut expect = self.expectations();
                 expect.current_tick = None;
                 validate::snapshot(&expect, &baseline.view)?;
+                if let Some(prev) = self.current() {
+                    validate::position_deltas(
+                        prev.units.iter().map(|u| (u.id, u.pos)),
+                        &baseline.view,
+                    )?;
+                }
+                extra_check(&baseline.view, false)?;
+                self.stream = StreamState::default();
                 self.current = Some(Arc::new(baseline));
             } else {
-                self.ingest_tick(baseline, obs)?;
+                let saved_stream = core::mem::take(&mut self.stream);
+                if let Err(err) =
+                    self.ingest_shared_tick_checked(Arc::new(baseline), obs, extra_check)
+                {
+                    self.stream = saved_stream;
+                    return Err(err);
+                }
             }
         } else {
-            self.ingest_tick(baseline, obs)?;
+            let saved_stream = core::mem::take(&mut self.stream);
+            if let Err(err) = self.ingest_shared_tick_checked(Arc::new(baseline), obs, extra_check)
+            {
+                self.stream = saved_stream;
+                return Err(err);
+            }
         }
         let prior = core::mem::take(&mut self.prior_pending);
         // Adopt the server's committed sequence floor so a restarted/fresh session starts at

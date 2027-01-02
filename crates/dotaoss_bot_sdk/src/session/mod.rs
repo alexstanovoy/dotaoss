@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use dotaoss_core::admission::Verdict;
 use dotaoss_proto::{
-    EntityId, FullRecord, HeroId, MatchInfo, Order, OutgoingOrder, PlayerId, QueueMode,
+    EntityId, FullRecord, HeroId, MatchInfo, Order, OrderFate, OutgoingOrder, PlayerId, QueueMode,
     RejectReason, ServerMsg, SideRecord, SlotId, Talents, Team, Tick, UnitView, WorldView,
 };
 
@@ -310,18 +310,16 @@ impl BotSession {
         match msg {
             ServerMsg::Tick(record) => self.ingest_tick(*record, obs),
             ServerMsg::Spectate(record) => self.ingest_spectate(*record, obs),
+            ServerMsg::Resumed {
+                committed,
+                fates,
+                baseline,
+            } => self.ingest_resumed(committed, fates, *baseline, obs),
             other => {
                 let ingested = self.session.ingest(other, obs)?;
                 match &ingested {
                     Ingested::Rejected { seq, reason } => {
                         self.item_uses.reject(*seq, *reason);
-                    }
-                    Ingested::Resumed { .. } => {
-                        self.memory =
-                            Some(Arc::new(TeamMemory::from_client_session(&self.session)));
-                        if let Some(current) = self.session.current_arc().cloned() {
-                            self.sync_per_seat_post_tick(&current.view);
-                        }
                     }
                     Ingested::Passed(msg)
                         if matches!(
@@ -340,6 +338,38 @@ impl BotSession {
                 Ok(ingested)
             }
         }
+    }
+
+    fn ingest_resumed<O: Observer>(
+        &mut self,
+        committed: u32,
+        fates: Vec<OrderFate>,
+        baseline: SideRecord,
+        obs: &mut O,
+    ) -> Result<Ingested, IngestError<O::Error>> {
+        let memory = self.memory.as_deref();
+        let mut changed = false;
+        let ingested = self.session.ingest_resumed_checked(
+            committed,
+            fates,
+            baseline,
+            obs,
+            |validated, viewer_changed| {
+                changed = viewer_changed;
+                if !viewer_changed && let Some(memory) = memory {
+                    memory.validate_position_deltas(validated)?;
+                }
+                Ok(())
+            },
+        )?;
+        if let Some(current) = self.session.current_arc().cloned() {
+            let mem = ensure_memory(&mut self.memory, &self.session);
+            let same_tick = mem.tick() == Some(current.tick);
+            mem.fold_record(Arc::clone(&current), changed, same_tick);
+            mem.sync_from_session(&self.session);
+            self.sync_per_seat_post_tick(&current.view);
+        }
+        Ok(ingested)
     }
 
     /// Folds one atomic team tick record in, moving it into the session.
@@ -1133,5 +1163,247 @@ pub(crate) mod tests {
             "Dire track from whole-map view must be cleared after ViewAs to Radiant during pause"
         );
         assert!(session.entity(rad.id).is_some(), "Radiant remains tracked");
+    }
+
+    #[test]
+    fn resumed_preserves_team_memory_across_reconnect_and_same_tick() {
+        let mut info = test_match_info();
+        let enemy_slot = SlotId::of::<1>();
+        info.picks.push(dotaoss_proto::Pick {
+            slot: enemy_slot,
+            team: Team::Dire,
+            hero: HeroId::LINA,
+        });
+        let statics = MatchStatic::new(&info).unwrap();
+        let mut session = BotSession::seat(
+            Arc::clone(&statics),
+            SlotId::of::<0>(),
+            None,
+            SessionOptions::default(),
+        )
+        .unwrap();
+
+        let enemy_pos = Vec2::from_ints(500, 600);
+        let mut enemy = unit_row(20, UnitKind::Hero, 600);
+        enemy.team = Team::Dire;
+        enemy.owner = Some(enemy_slot);
+        enemy.hero = Some(HeroId::LINA);
+        enemy.pos = enemy_pos;
+        enemy.own = None;
+        let enemy_id = enemy.id;
+
+        let make_view = |tick: u32, enemy_visible: bool| {
+            let mut units = vec![unit_row(1, UnitKind::Hero, 600)];
+            if enemy_visible {
+                units.push(enemy.clone());
+            }
+            let mut view = view_at(tick, units);
+            view.players.push(dotaoss_proto::PlayerView {
+                slot: enemy_slot,
+                team: Team::Dire,
+                hero: HeroId::LINA,
+                unit: enemy_visible.then_some(enemy_id),
+                level: 6,
+                kills: 0,
+                deaths: 0,
+                assists: 0,
+                respawn_left: Ticks::ZERO,
+                seen_at: Some(Tick::new(10)),
+                bought_back_at: None,
+                abandoned: false,
+                connected: true,
+                own: None,
+            });
+            view
+        };
+
+        // Tick 10: enemy visible.
+        session
+            .ingest_tick(side_record(make_view(10, true)), &mut ())
+            .unwrap();
+        // Ticks 11-13: enemy in fog.
+        for tick in 11..=13 {
+            session
+                .ingest_tick(side_record(make_view(tick, false)), &mut ())
+                .unwrap();
+        }
+        assert!(session.entity(enemy_id).is_some());
+        assert_eq!(session.body_of(enemy_slot), Some(enemy_id));
+
+        // Reconnect via ServerMsg::Resumed with baseline at tick 20 (enemy still in fog).
+        let resumed_20 = session
+            .ingest(
+                ServerMsg::Resumed {
+                    committed: 0,
+                    fates: Vec::new(),
+                    baseline: Box::new(side_record(make_view(20, false))),
+                },
+                &mut (),
+            )
+            .unwrap();
+        assert!(matches!(resumed_20, Ingested::Resumed { .. }));
+
+        // Tick 21: enemy still in fog.
+        session
+            .ingest_tick(side_record(make_view(21, false)), &mut ())
+            .unwrap();
+
+        let assert_preserved = |session: &BotSession, expected_age: u32, stage: &str| {
+            let track = session
+                .entity(enemy_id)
+                .unwrap_or_else(|| panic!("{stage}: entity(enemy) must be preserved"));
+            assert_eq!(track.last_seen_tick, 10, "{stage}: last_seen_tick");
+            assert_eq!(track.unit.pos, enemy_pos, "{stage}: tracked pos");
+            assert!(!track.visible, "{stage}: enemy remains in fog");
+            assert_eq!(
+                session.body_of(enemy_slot),
+                Some(enemy_id),
+                "{stage}: body_of(enemy seat)"
+            );
+            let (known_unit, age) = session
+                .known(enemy_id)
+                .unwrap_or_else(|| panic!("{stage}: known(enemy) must be preserved"));
+            assert_eq!(known_unit.pos, enemy_pos, "{stage}: known pos");
+            assert_eq!(age, expected_age, "{stage}: known age");
+            let snap = crate::memory::Snapshot::capture(session).unwrap();
+            let enemy_player = snap
+                .players
+                .iter()
+                .find(|p| p.slot == enemy_slot)
+                .expect("enemy player in snapshot");
+            assert_eq!(
+                enemy_player.last_seen,
+                Some((10, enemy_pos)),
+                "{stage}: Snapshot Player::last_seen"
+            );
+        };
+
+        assert_preserved(&session, 11, "after tick 21 following Resumed@20");
+        assert_eq!(
+            session
+                .entity(EntityId::new(1, 1))
+                .expect("own hero")
+                .previous_seen_tick,
+            20,
+            "own hero saw tick 20 before tick 21"
+        );
+
+        // Same-tick reconnect via ServerMsg::Resumed with baseline at tick 21 (same_tick == true).
+        let resumed_21 = session
+            .ingest(
+                ServerMsg::Resumed {
+                    committed: 0,
+                    fates: Vec::new(),
+                    baseline: Box::new(side_record(make_view(21, false))),
+                },
+                &mut (),
+            )
+            .unwrap();
+        assert!(matches!(resumed_21, Ingested::Resumed { .. }));
+        assert_preserved(&session, 11, "after same-tick Resumed@21");
+        assert_eq!(
+            session
+                .entity(EntityId::new(1, 1))
+                .expect("own hero")
+                .previous_seen_tick,
+            20,
+            "same-tick Resumed must not double-fold tick 21"
+        );
+    }
+
+    #[test]
+    fn resumed_rejects_position_delta_overflow_against_older_tracks() {
+        let mut info = test_match_info();
+        let enemy_slot = SlotId::of::<1>();
+        info.picks.push(dotaoss_proto::Pick {
+            slot: enemy_slot,
+            team: Team::Dire,
+            hero: HeroId::LINA,
+        });
+        let statics = MatchStatic::new(&info).unwrap();
+        let mut session = BotSession::seat(
+            Arc::clone(&statics),
+            SlotId::of::<0>(),
+            None,
+            SessionOptions::default(),
+        )
+        .unwrap();
+
+        let enemy_pos = Vec2::from_ints(500, 600);
+        let mut enemy = unit_row(20, UnitKind::Hero, 600);
+        enemy.team = Team::Dire;
+        enemy.owner = Some(enemy_slot);
+        enemy.hero = Some(HeroId::LINA);
+        enemy.pos = enemy_pos;
+        enemy.own = None;
+        let enemy_id = enemy.id;
+
+        let make_view = |tick: u32, enemy_unit: Option<UnitView>| {
+            let enemy_visible = enemy_unit.is_some();
+            let mut units = vec![unit_row(1, UnitKind::Hero, 600)];
+            if let Some(u) = enemy_unit {
+                units.push(u);
+            }
+            let mut view = view_at(tick, units);
+            view.players.push(dotaoss_proto::PlayerView {
+                slot: enemy_slot,
+                team: Team::Dire,
+                hero: HeroId::LINA,
+                unit: enemy_visible.then_some(enemy_id),
+                level: 6,
+                kills: 0,
+                deaths: 0,
+                assists: 0,
+                respawn_left: Ticks::ZERO,
+                seen_at: Some(Tick::new(10)),
+                bought_back_at: None,
+                abandoned: false,
+                connected: true,
+                own: None,
+            });
+            view
+        };
+
+        // Tick 10: enemy visible at (500, 600).
+        session
+            .ingest_tick(side_record(make_view(10, Some(enemy.clone()))), &mut ())
+            .unwrap();
+        // Tick 11: enemy enters fog (absent from session.current()).
+        session
+            .ingest_tick(side_record(make_view(11, None)), &mut ())
+            .unwrap();
+
+        // Resumed at tick 20 with an observer-mutated overflowing delta on the returning enemy.
+        struct OverflowEnemy;
+        impl Observer for OverflowEnemy {
+            type Error = core::convert::Infallible;
+
+            fn prepare(&mut self, view: &mut WorldView) -> Result<(), Self::Error> {
+                if let Some(u) = view.units.iter_mut().find(|u| u.id == EntityId::new(20, 1)) {
+                    u.pos.x = Fixed { raw: i32::MIN };
+                }
+                Ok(())
+            }
+        }
+        let err = session.ingest(
+            ServerMsg::Resumed {
+                committed: 0,
+                fates: Vec::new(),
+                baseline: Box::new(side_record(make_view(20, Some(enemy)))),
+            },
+            &mut OverflowEnemy,
+        );
+        assert!(
+            matches!(
+                err,
+                Err(IngestError::Session(SessionError::PositionDeltaOverflow(id))) if id == enemy_id
+            ),
+            "expected PositionDeltaOverflow({enemy_id:?}), got {err:?}"
+        );
+        assert_eq!(session.tick(), Some(Tick::new(11)));
+        assert_eq!(
+            session.entity(enemy_id).map(|t| t.unit.pos),
+            Some(enemy_pos)
+        );
     }
 }
