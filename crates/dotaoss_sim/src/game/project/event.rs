@@ -50,13 +50,13 @@ impl World {
                 endpoints,
                 remaining: Ticks::new(pair.remaining_ticks),
             };
-            if dotaoss_core::visibility::portal_visible_to(
+            if let Some(projected) = dotaoss_core::visibility::project_portal_for_viewer(
                 viewer,
-                &portal,
+                portal,
                 |at| viewer.is_none_or(|team| self.can_see_point(team, at)),
                 |id| self.of_wire(id).is_some_and(|e| self.carried(viewer, e)),
             ) {
-                portals.push(portal);
+                portals.push(projected);
             }
         }
         portals.truncate(dotaoss_proto::limits::MAX_PORTALS);

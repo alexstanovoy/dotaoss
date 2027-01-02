@@ -1484,7 +1484,8 @@ fn ground_zone_views_bound_only_the_authorized_zones() {
     assert_eq!(full.len(), cap);
     assert_eq!((full[0].team, full[0].at), (Team::Dire, near));
 
-    // Preserve even an echo on its last tick when both snapshots reach the zone cap.
+    // A fogged enemy Split Earth echo stays withheld from the opposing team's view while remaining
+    // present in the full snapshot.
     world.spawn_ground_zone(
         GroundZone::new(foe, Team::Dire, AbilityId::SPLIT_EARTH, far, 100, 1).with_impact(
             world.tick,
@@ -1498,18 +1499,36 @@ fn ground_zone_views_bound_only_the_authorized_zones() {
     let full = world.view_full().ground_zones;
     let radiant = world.view(Team::Radiant).ground_zones;
     assert_eq!((full.len(), radiant.len()), (cap, cap));
-    assert_eq!(
-        full[0].inflictor,
-        dotaoss_proto::Inflictor::Ability(AbilityId::SPLIT_EARTH)
+    assert!(
+        full.iter()
+            .any(|z| z.inflictor == dotaoss_proto::Inflictor::Ability(AbilityId::SPLIT_EARTH)),
+        "full view retains fogged Split Earth echo"
     );
-    assert_eq!(full[0].remaining, dotaoss_proto::Ticks::new(1));
-    assert_eq!(
-        radiant[0],
-        dotaoss_proto::GroundZoneView {
-            remaining: dotaoss_proto::Ticks::ZERO,
-            ..full[0]
-        }
+    assert!(
+        radiant
+            .iter()
+            .all(|z| z.inflictor != dotaoss_proto::Inflictor::Ability(AbilityId::SPLIT_EARTH)),
+        "fogged Split Earth echo must not leak to Radiant"
     );
+
+    // A sighted enemy Split Earth echo is disclosed with its remaining timer redacted.
+    world.spawn_ground_zone(
+        GroundZone::new(foe, Team::Dire, AbilityId::SPLIT_EARTH, near, 100, 1).with_impact(
+            world.tick,
+            crate::game::GroundImpactPayload::SplitEarth {
+                repeats_left: 0,
+                interval: 0,
+                radius_increase: 0,
+            },
+        ),
+    );
+    let radiant = world.view(Team::Radiant).ground_zones;
+    let seen_echo = radiant
+        .iter()
+        .find(|z| z.inflictor == dotaoss_proto::Inflictor::Ability(AbilityId::SPLIT_EARTH))
+        .expect("sighted Split Earth echo must be disclosed");
+    assert_eq!(seen_echo.at, near);
+    assert_eq!(seen_echo.remaining, dotaoss_proto::Ticks::ZERO);
 }
 
 #[test]

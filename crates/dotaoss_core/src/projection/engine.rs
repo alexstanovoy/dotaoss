@@ -710,6 +710,17 @@ pub(super) fn project_view_inner_into(
     for id in &open_mischief_units {
         visible_units.remove(id);
     }
+    // Opposing hero portals (Fiend's Gate) are disclosed only by sight of each endpoint.
+    for u in &src.units {
+        if u.kind == UnitKind::TwinGate
+            && u.team != Team::Neutral
+            && u.team != team
+            && u.seen_by.is_none()
+            && !oracle.sees_point(u.pos)
+        {
+            visible_units.remove(&u.id);
+        }
+    }
     let shown_unit = |id: EntityId| visible_units.contains(&id);
 
     out.tick = src.tick;
@@ -810,19 +821,13 @@ pub(super) fn project_view_inner_into(
     out.relocate_warnings.clone_from(&src.relocate_warnings);
     out.portals.clear();
     for portal in &src.portals {
-        if crate::visibility::portal_visible_to(
+        if let Some(projected) = crate::visibility::project_portal_for_viewer(
             Some(team),
-            portal,
+            *portal,
             |at| oracle.sees_point(at),
             shown_unit,
         ) {
-            let mut portal = *portal;
-            for endpoint in &mut portal.endpoints {
-                if endpoint.is_some_and(|id| !shown_unit(id)) {
-                    *endpoint = None;
-                }
-            }
-            out.portals.push(portal);
+            out.portals.push(projected);
         }
     }
     out.sights.clear();

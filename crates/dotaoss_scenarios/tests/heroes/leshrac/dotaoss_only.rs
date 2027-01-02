@@ -116,9 +116,10 @@ fn leshrac_shard_split_earth_projects_expanding_repeat_ground_zones() {
         45,
         "Shard Split Earth expands +45 radius per repeat"
     );
-    // Enemies see both public pending Shard rings at the exact expanding radius, with timers zeroed.
+    // Sighted enemies see the pending Shard rings at the exact expanding radius with timers zeroed;
+    // fogged enemies do not.
     assert_eq!(p2_seen, [(p2_own[0].0, Ticks::ZERO)]);
     assert_eq!(p3_seen, [(p3_own[0].0, Ticks::ZERO)]);
-    assert_eq!(p2_fog, [(p2_own[0].0, Ticks::ZERO)]);
-    assert_eq!(p3_fog, [(p3_own[0].0, Ticks::ZERO)]);
+    assert!(p2_fog.is_empty(), "fogged enemy must not see Pulse 2 ring");
+    assert!(p3_fog.is_empty(), "fogged enemy must not see Pulse 3 ring");
 }

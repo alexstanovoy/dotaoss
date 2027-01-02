@@ -277,7 +277,11 @@ impl World {
     /// Whether a viewer is shown an entity. `None` sees everything.
     fn viewer_sees(&self, viewer: Option<Team>, entity: Entity) -> bool {
         viewer.is_none_or(|team| {
-            (self.own_to(Some(team), entity)
+            let own = self.own_to(Some(team), entity);
+            if !own && self.fiends_gate_at(entity).is_some() {
+                return self.pos(entity).is_some_and(|at| self.can_see_point(team, at));
+            }
+            (own
                 || !self
                     .def
                     .get(entity)

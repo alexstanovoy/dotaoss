@@ -4994,3 +4994,97 @@ fn illusion_wears_cached_told_hero_sheet_through_fog_without_leaking_or_snapping
 
     s.assert_all_replay_parity_since(mark);
 }
+
+#[test]
+fn fiends_gate_and_split_earth_disclose_only_by_sight_in_live_and_replay() {
+    use dotaoss_proto::UnitTemplateId;
+
+    let portal_tpl = UnitTemplateId::of_key("npc_dota_unit_underlord_portal")
+        .expect("underlord portal template");
+    let ul_spot = ARENA_WEST;
+    let exit_spot = arena_east(2500);
+    let far_dire = Vec2::from_ints(15_500, 15_000);
+
+    let (mut s, [ul, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ABYSSAL_UNDERLORD)
+            .at(ul_spot)
+            .level(18)
+            .learn(Ab::DARK_PORTAL, 3)
+            .no_auto_attack()
+            .held(),
+        Seat::dire(HeroId::AXE)
+            .at(far_dire)
+            .level(18)
+            .no_auto_attack()
+            .held(),
+    ])
+    .with_fog()
+    .with_replay_parity()
+    .build();
+    let mark = s.checkpoint();
+    s.hero(ul).cast_on(Ab::DARK_PORTAL, exit_spot).until_cast();
+    s.advance(300.ms());
+
+    // Own side sees both portal endpoints and one PortalView with both ends.
+    let rad_view = s.view_of(ul).as_view().clone();
+    assert_eq!(rad_view.portals.len(), 1);
+    let own_portal = rad_view.portals[0];
+    assert_ne!(own_portal.entry, own_portal.exit);
+    assert!(own_portal.endpoints[0].is_some() && own_portal.endpoints[1].is_some());
+
+    // 1. Neither end in Dire's sight: Dire sees zero portals and zero Fiend's Gate units.
+    let dire_view = s.view_of(foe).as_view();
+    assert!(
+        dire_view.portals.is_empty(),
+        "fogged Fiend's Gate must not be disclosed to Dire: {:?}",
+        dire_view.portals
+    );
+    assert!(
+        dire_view
+            .units
+            .iter()
+            .all(|u| u.template != Some(portal_tpl)),
+        "fogged Fiend's Gate endpoint units must not be disclosed to Dire"
+    );
+
+    // 2. Dire sees ONLY the exit end (entry stays in fog): Dire sees only the exit unit and a
+    //    PortalView disclosing only the exit coordinates (entry coordinate stays hidden).
+    s.hero(foe).at(offset(own_portal.exit, 250, 0));
+    s.advance(200.ms());
+    let dire_view = s.view_of(foe).as_view().clone();
+    let visible_gates: Vec<_> = dire_view
+        .units
+        .iter()
+        .filter(|u| u.template == Some(portal_tpl))
+        .collect();
+    assert_eq!(
+        visible_gates.len(),
+        1,
+        "Dire must see only the sighted Fiend's Gate endpoint"
+    );
+    assert_eq!(dire_view.portals.len(), 1);
+    let half_portal = dire_view.portals[0];
+    assert_eq!(half_portal.entry, own_portal.exit);
+    assert_eq!(half_portal.exit, own_portal.exit);
+    assert_eq!(half_portal.endpoints[0], None);
+    assert_eq!(half_portal.endpoints[1], Some(visible_gates[0].id));
+
+    // 3. Dire moves to see the entry end instead (exit returns to fog): Dire sees only entry.
+    s.hero(foe).at(offset(own_portal.entry, 250, 0));
+    s.advance(200.ms());
+    let dire_view = s.view_of(foe).as_view().clone();
+    let visible_gates: Vec<_> = dire_view
+        .units
+        .iter()
+        .filter(|u| u.template == Some(portal_tpl))
+        .collect();
+    assert_eq!(visible_gates.len(), 1);
+    assert_eq!(dire_view.portals.len(), 1);
+    let other_half = dire_view.portals[0];
+    assert_eq!(other_half.entry, own_portal.entry);
+    assert_eq!(other_half.exit, own_portal.entry);
+    assert_eq!(other_half.endpoints[0], Some(visible_gates[0].id));
+    assert_eq!(other_half.endpoints[1], None);
+
+    s.assert_all_replay_parity_since(mark);
+}

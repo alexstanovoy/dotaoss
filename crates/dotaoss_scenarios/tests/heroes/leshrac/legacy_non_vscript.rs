@@ -7,7 +7,7 @@ use dotaoss_scenarios::helpers::{arena_passive, dire, rad};
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east};
 
 #[test]
-fn a_public_split_earth_echo_matches_live_and_replay_through_fog() {
+fn split_earth_echo_is_disclosed_by_sight_in_live_and_replay() {
     let (mut s, [lesh, riki]) = TestServer::arena([
         Seat::rad(HeroId::LESHRAC).learn(Ab::SPLIT_EARTH, 1).shard(),
         Seat::dire(HeroId::RIKI)
@@ -29,12 +29,12 @@ fn a_public_split_earth_echo_matches_live_and_replay_through_fog() {
             })
             .copied()
     };
-    s.wait_until(2.s(), "Dire sees public Split Earth echo", |srv| {
-        marker(&srv.view_of(riki)).is_some()
+    s.wait_until(2.s(), "Radiant sees its own Split Earth echo", |srv| {
+        marker(&srv.view_of(lesh)).is_some()
     });
-    assert_eq!(
-        marker(&s.view_of(riki)).unwrap().remaining,
-        dotaoss_proto::Ticks::ZERO
+    assert!(
+        marker(&s.view_of(riki)).is_none(),
+        "Dire in fog must not see Leshrac's Split Earth echo"
     );
     assert!(
         s.view_of(riki)
@@ -52,6 +52,16 @@ fn a_public_split_earth_echo_matches_live_and_replay_through_fog() {
             .ground_zones
             .iter()
             .all(|z| z.inflictor != dotaoss_proto::Inflictor::Ability(Ab::SMOKE_SCREEN))
+    );
+
+    // Move Dire into sight of the echo spot: the Split Earth echo becomes visible with redacted timer.
+    s.hero(riki).at(arena_east(400));
+    s.wait_until(2.s(), "Dire sees Split Earth echo once in sight", |srv| {
+        marker(&srv.view_of(riki)).is_some()
+    });
+    assert_eq!(
+        marker(&s.view_of(riki)).unwrap().remaining,
+        dotaoss_proto::Ticks::ZERO
     );
 
     s.advance(11.s());

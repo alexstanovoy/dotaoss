@@ -141,19 +141,52 @@ pub fn project_later_facts(
 pub fn portal_visible_to(
     viewer: Option<Team>,
     portal: &PortalView,
+    sees_point: impl FnMut(Vec2) -> bool,
+    sees_endpoint: impl FnMut(EntityId) -> bool,
+) -> bool {
+    project_portal_for_viewer(viewer, *portal, sees_point, sees_endpoint).is_some()
+}
+
+/// Projects one [`PortalView`] for `viewer`, withholding any opposing endpoint whose ground spot
+/// and entity are unseen by replacing the unseen endpoint's coordinates with the seen endpoint's
+/// coordinates and clearing its endpoint handle.
+#[must_use]
+pub fn project_portal_for_viewer(
+    viewer: Option<Team>,
+    mut portal: PortalView,
     mut sees_point: impl FnMut(Vec2) -> bool,
     mut sees_endpoint: impl FnMut(EntityId) -> bool,
-) -> bool {
-    viewer.is_none_or(|team| {
-        portal.team == team
-            || sees_point(portal.entry)
-            || sees_point(portal.exit)
-            || portal
-                .endpoints
-                .into_iter()
-                .flatten()
-                .any(&mut sees_endpoint)
-    })
+) -> Option<PortalView> {
+    let Some(team) = viewer else {
+        return Some(portal);
+    };
+    if portal.team == team {
+        for endpoint in &mut portal.endpoints {
+            if endpoint.is_some_and(|id| !sees_endpoint(id)) {
+                *endpoint = None;
+            }
+        }
+        return Some(portal);
+    }
+    let carried_entry = portal.endpoints[0].is_some_and(&mut sees_endpoint);
+    let carried_exit = portal.endpoints[1].is_some_and(&mut sees_endpoint);
+    let sees_entry = carried_entry || sees_point(portal.entry);
+    let sees_exit = carried_exit || sees_point(portal.exit);
+    if !sees_entry && !sees_exit {
+        return None;
+    }
+    if !carried_entry {
+        portal.endpoints[0] = None;
+    }
+    if !carried_exit {
+        portal.endpoints[1] = None;
+    }
+    if !sees_entry {
+        portal.entry = portal.exit;
+    } else if !sees_exit {
+        portal.exit = portal.entry;
+    }
+    Some(portal)
 }
 
 /// Opponents need sight of the landing point to learn where a channel goes.
@@ -165,9 +198,9 @@ pub fn teleport_visible_to(
     viewer == caster || sees_destination()
 }
 
-/// Split Earth ground-zone views represent pending Shard echoes.
-pub fn ground_zone_is_public(inflictor: Inflictor) -> bool {
-    matches!(inflictor, Inflictor::Ability(AbilityId::SPLIT_EARTH))
+/// Whether a ground zone is disclosed through fog without sight. All zones are disclosed by sight.
+pub fn ground_zone_is_public(_inflictor: Inflictor) -> bool {
+    false
 }
 
 /// Clips a wall segment `start..end` (half-width `half_width`) to its contiguous visible
