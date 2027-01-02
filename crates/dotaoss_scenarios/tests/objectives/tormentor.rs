@@ -408,10 +408,12 @@ fn ice_blast_shatter_does_not_execute_shielded_tormentor() {
         Seat::rad(HeroId::ANCIENT_APPARITION)
             .at(NW + pt(700, 0))
             .level(18)
-            .max_abilities(),
+            .max_abilities()
+            .no_auto_attack(),
         Seat::dire(HeroId::AXE),
     ]);
     s.hero(aa).invulnerable(true);
+    let (mark, tid) = (s.checkpoint(), viewer_tormentor_id(&s, aa));
     s.hero(aa)
         .cast_on(AbilityId::ICE_BLAST, NW)
         .until_cast_within(1.s());
@@ -419,17 +421,45 @@ fn ice_blast_shatter_does_not_execute_shielded_tormentor() {
     s.hero(aa)
         .cast(AbilityId::ICE_BLAST_RELEASE)
         .until_cast_within(1.s());
-    s.advance(3.s());
+    s.wait_until(3.s(), "Ice Blast explosion damages Tormentor shield", |s| {
+        s.events_for(aa)
+            .since(mark)
+            .damaged_unit(tid)
+            .by_ability(AbilityId::ICE_BLAST)
+            .any()
+    });
+    let shield_after_blast = shield_left(&s);
+    assert!(
+        shield_after_blast < full_shield(&s),
+        "Ice Blast explosion must chip the Tormentor's shield ({shield_after_blast} vs {})",
+        full_shield(&s)
+    );
     assert!(
         !torm_has_fx(&s, EffectId::ICE_BLAST),
         "Ice Blast frostbite does not apply to Tormentor"
     );
+    s.wait_until(
+        4.s(),
+        "Tormentor shield regenerates to full without frostbite",
+        |s| shield_left(s) == full_shield(s),
+    );
+    assert!(
+        !torm_has_fx(&s, EffectId::ICE_BLAST),
+        "Ice Blast frostbite does not apply to Tormentor after shield regeneration"
+    );
 
-    let (s0, tid) = (shield_left(&s), viewer_tormentor_id(&s, aa));
+    let (cf_mark, s0) = (s.checkpoint(), shield_left(&s));
     s.hero(aa)
         .cast_on(AbilityId::COLD_FEET, tid)
         .until_cast_within(1.s());
-    s.advance(1.5.s());
+    s.wait_until(1.5.s(), "Cold Feet damages Tormentor shield", |s| {
+        s.events_for(aa)
+            .since(cf_mark)
+            .damaged_unit(tid)
+            .by_ability(AbilityId::COLD_FEET)
+            .any()
+            && shield_left(s) < s0
+    });
     assert!(full_tormentor(&s).is_some() && shield_left(&s) < s0);
 }
 
