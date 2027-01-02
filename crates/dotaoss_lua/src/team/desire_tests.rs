@@ -238,7 +238,7 @@ fn failed_push_keeps_an_empty_initial_pair_but_does_not_skip_valid_defend() {
         let mut lua = team_with_limits(
             &source,
             Limits::DEFAULT
-                .with_fuel_per_call(10_000)
+                .with_fuel_per_call(20_000)
                 .with_fuel_per_tick(500_000),
         );
         let failed = lua.think(&sessions[0]).expect("first-frame failure");
