@@ -11,7 +11,7 @@
 //! }
 //! ```
 //!
-//! ```compile_fail,E0277
+//! ```compile_fail,E0308
 //! use dotaoss_bot_sdk::{SeatView, SpectatorView};
 //!
 //! fn leak(spectator: SpectatorView<'_>) -> SeatView<'_> {
@@ -19,7 +19,7 @@
 //! }
 //! ```
 //!
-//! ```compile_fail,E0277
+//! ```compile_fail,E0308
 //! use dotaoss_bot_sdk::SeatView;
 //! use dotaoss_proto::WorldView;
 //!
@@ -28,10 +28,10 @@
 //! }
 //! ```
 //!
-//! [`OmniscientView`] wraps a full-map spectator view without converting into [`WorldView`] or
-//! [`SeatView`]:
+//! [`OmniscientView`] wraps a full-map spectator view without converting into [`WorldView`],
+//! [`dotaoss_core::admission::Facts`], or [`SeatView`]:
 //!
-//! ```compile_fail,E0277
+//! ```compile_fail,E0308
 //! use dotaoss_bot_sdk::OmniscientView;
 //! use dotaoss_proto::WorldView;
 //!
@@ -49,9 +49,28 @@
 //! }
 //! ```
 //!
+//! ```compile_fail,E0599
+//! use dotaoss_bot_sdk::OmniscientView;
+//! use dotaoss_client_sdk::MatchStatic;
+//! use dotaoss_proto::SlotId;
+//!
+//! fn leak(view: OmniscientView<'_>, statics: &MatchStatic) {
+//!     let _ = view.facts_for(SlotId::of::<0>(), statics);
+//! }
+//! ```
+//!
+//! ```compile_fail,E0308
+//! use dotaoss_bot_sdk::OmniscientView;
+//! use dotaoss_core::admission::Facts;
+//!
+//! fn leak(view: OmniscientView<'_>) -> Facts<'_> {
+//!     Facts::from(view)
+//! }
+//! ```
+//!
 //! [`BotOrder`] excludes cheats at the type level:
 //!
-//! ```compile_fail,E0277
+//! ```compile_fail,E0308
 //! use dotaoss_bot_sdk::BotOrder;
 //! use dotaoss_proto::Cheat;
 //!
@@ -1107,24 +1126,6 @@ impl<'a> OmniscientView<'a> {
     #[must_use]
     pub fn pause(&self) -> Option<PauseView> {
         self.view.pause
-    }
-
-    /// Evaluates core admission facts for `slot` from this omniscient view.
-    #[must_use]
-    pub fn facts_for<'s>(&'s self, slot: SlotId, statics: &'s MatchStatic) -> Option<Facts<'s>> {
-        let player = self.view.player(slot)?;
-        let meta = statics.metadata();
-        Some(
-            Facts::new(
-                self.view.as_ref(),
-                player,
-                dotaoss_core::map_of(meta.map),
-                meta.rules,
-                statics.catalogue(),
-                meta.cheats,
-            )
-            .with_neutral_items(meta.neutral_items),
-        )
     }
 }
 
