@@ -9,6 +9,7 @@ mod damage;
 mod item_uses;
 mod memory;
 mod missiles;
+mod team;
 mod tracks;
 
 use std::ops::Deref;
@@ -33,6 +34,7 @@ pub use damage::{DamageSource, RecentDamage};
 pub use dotaoss_client_sdk::{DEFAULT_FORGET_AFTER_TICKS, INSTANT_MOVE_DISTANCE, ObservedEvent};
 pub use item_uses::{ItemUseRefusal, MAX_RECENT_REFUSALS, OrderRefusal};
 pub use missiles::{LootTrack, MissileTrack};
+pub use team::{SeatHeroTrack, TeamMemory};
 pub use tracks::{
     AbilityCastObservation, AttackLaunchObservation, DamageObservation, DeathObservation,
     EntityTrack, ItemUseObservation, PossibleAttackLanded, VelocityEstimate,

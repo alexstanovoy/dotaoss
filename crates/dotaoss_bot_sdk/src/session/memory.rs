@@ -11,9 +11,11 @@ pub(crate) enum BodyRole {
 }
 
 fn is_illusion(unit: &UnitView) -> bool {
-    unit.effects
-        .iter()
-        .any(|effect| effect.id == EffectId::ILLUSION)
+    unit.is_illusion
+        || unit
+            .effects
+            .iter()
+            .any(|effect| effect.id == EffectId::ILLUSION)
 }
 
 fn classify_role(view: &WorldView, unit: &UnitView, prior: Option<BodyRole>) -> BodyRole {

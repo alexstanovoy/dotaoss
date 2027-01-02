@@ -3,7 +3,7 @@
 
 use dotaoss_proto::{
     AbilityId, AggroView, DamageKind, EffectId, EntityId, EventKind, ItemId, Talents, Team,
-    UnitKind, UnitView, Vec2, WorldView,
+    UnitKind, UnitView, Vec2, WorldView, limits::MAX_SEATS,
 };
 
 use dotaoss_client_sdk::{MAX_TRACKED_ENTITIES, Owner};
@@ -142,6 +142,8 @@ pub(crate) struct Tracks {
     fresh: Vec<usize>,
     /// Last primary hero entity told on this seat's scoreboard row.
     own_hero: Option<EntityId>,
+    /// Last primary hero entity told on each seat's scoreboard row for the viewing side.
+    primary_heroes: [Option<EntityId>; MAX_SEATS],
 }
 
 impl Tracks {
@@ -173,7 +175,7 @@ impl Tracks {
         Some(&mut self.entities[index])
     }
 
-    /// Folds one validated snapshot in.
+    /// Folds one validated snapshot in for a single seat.
     pub(crate) fn fold_snapshot(
         &mut self,
         view: &WorldView,
@@ -184,6 +186,23 @@ impl Tracks {
         if let Some(owner) = owner {
             self.remove_replaced_own_bodies(view, owner);
         }
+        self.fold_snapshot_inner(view, viewer, forget_after);
+    }
+
+    /// Folds one validated snapshot in once for an entire side (or spectator).
+    pub(crate) fn fold_team_snapshot(
+        &mut self,
+        view: &WorldView,
+        viewer: Option<Team>,
+        forget_after: u32,
+    ) {
+        if let Some(team) = viewer {
+            self.remove_replaced_team_bodies(view, team);
+        }
+        self.fold_snapshot_inner(view, viewer, forget_after);
+    }
+
+    fn fold_snapshot_inner(&mut self, view: &WorldView, viewer: Option<Team>, forget_after: u32) {
         let tick = view.tick.index();
         self.entities
             .retain(|entity| tick.saturating_sub(entity.last_seen_tick) <= forget_after);
@@ -222,17 +241,28 @@ impl Tracks {
     }
 
     /// Hands each seen hero the talents the snapshot tells of its seat.
+    /// Falls back to matching visible non-illusion hero bodies by `owner` when `PlayerView.unit`
+    /// is withheld (for example on disguised or handle-rotated enemy heroes).
     fn update_talents(&mut self, view: &WorldView) {
         for told in &view.talents {
-            let Some(hero) = view.player(told.slot).and_then(|player| player.unit) else {
-                continue;
-            };
-            if let Ok(index) = self
-                .entities
-                .binary_search_by_key(&hero, |entity| entity.id)
-                && self.entities[index].visible
-            {
-                self.entities[index].talents = told.learned;
+            if let Some(hero) = view.player(told.slot).and_then(|player| player.unit) {
+                if let Ok(index) = self
+                    .entities
+                    .binary_search_by_key(&hero, |entity| entity.id)
+                    && self.entities[index].visible
+                {
+                    self.entities[index].talents = told.learned;
+                }
+            } else {
+                for entity in &mut self.entities {
+                    if entity.visible
+                        && entity.unit.kind == UnitKind::Hero
+                        && entity.unit.owner == Some(told.slot)
+                        && !is_illusion(&entity.unit)
+                    {
+                        entity.talents = told.learned;
+                    }
+                }
             }
         }
     }
@@ -258,6 +288,61 @@ impl Tracks {
                 *count = count.saturating_add(1);
             }
         }
+    }
+
+    fn remove_replaced_team_bodies(&mut self, view: &WorldView, team: Team) {
+        let mut team_heroes: [Option<(Option<EntityId>, Option<EntityId>)>; MAX_SEATS] =
+            [None; MAX_SEATS];
+        for player in &view.players {
+            if player.team != team {
+                continue;
+            }
+            let idx = usize::from(player.slot.index());
+            if let Some(entry) = team_heroes.get_mut(idx) {
+                let previous = self.primary_heroes[idx];
+                let current = player.unit;
+                if current.is_some() {
+                    self.primary_heroes[idx] = current;
+                }
+                *entry = Some((previous, current));
+            }
+        }
+        let mut team_couriers: [Option<EntityId>; MAX_SEATS] = [None; MAX_SEATS];
+        for unit in &view.units {
+            if unit.kind == UnitKind::Courier
+                && unit.team == team
+                && let Some(slot) = unit.owner
+                && let Some(entry) = team_couriers.get_mut(usize::from(slot.index()))
+            {
+                entry.get_or_insert(unit.id);
+            }
+        }
+        self.entities.retain(|track| {
+            if track.unit.team != team {
+                return true;
+            }
+            let Some(slot) = track.unit.owner else {
+                return true;
+            };
+            let idx = usize::from(slot.index());
+            if idx >= MAX_SEATS {
+                return true;
+            }
+            match track.unit.kind {
+                UnitKind::Hero => {
+                    if is_illusion(&track.unit) {
+                        return true;
+                    }
+                    match team_heroes[idx] {
+                        Some((_, Some(current))) if current == track.id => true,
+                        Some((prev, Some(_))) => prev.is_some_and(|p| p != track.id),
+                        Some((_, None)) | None => true,
+                    }
+                }
+                UnitKind::Courier => team_couriers[idx].is_none_or(|id| id == track.id),
+                _ => true,
+            }
+        });
     }
 
     fn remove_replaced_own_bodies(&mut self, view: &WorldView, owner: Owner) {
@@ -525,6 +610,14 @@ pub(crate) fn pair_tracked<T: std::ops::Deref<Target = EntityTrack>>(
         while entities.next_if(|entity| entity.id < unit.id).is_some() {}
         (index, unit, entities.next_if(|entity| entity.id == unit.id))
     })
+}
+
+pub(crate) fn is_illusion(unit: &UnitView) -> bool {
+    unit.is_illusion
+        || unit
+            .effects
+            .iter()
+            .any(|effect| effect.id == EffectId::ILLUSION)
 }
 
 fn new_entity(tick: u32, unit: &UnitView) -> EntityTrack {
