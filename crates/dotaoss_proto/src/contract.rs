@@ -647,7 +647,7 @@
 //! [`ParticipantLeft`](crate::ServerMsg::ParticipantLeft), no lobby sent
 //! again), only the spectators are told a watcher left, and the
 //! [`PlayerId`](crate::PlayerId) a connection is welcomed with counts seats
-//! and watchers apart. In [`ServerMsg::LobbyState`], a seat's unconfirmed
+//! and watchers apart. In [`ServerMsg::LobbyState`](crate::ServerMsg::LobbyState), a seat's unconfirmed
 //! selection (`ready == false`) is told to its own side and open spectators
 //! only and omitted (`hero: None`) for the opposing side until that seat
 //! confirms (`ready == true`); replays record the full lobby and

@@ -12,9 +12,11 @@ use std::time::Duration;
 
 #[cfg(feature = "parity")]
 use dotaoss_core::projection::SideProjector;
-use dotaoss_proto::{EntityId, EventKind, WorldView};
+use dotaoss_proto::{EntityId, WorldView};
 #[cfg(feature = "parity")]
-use dotaoss_proto::{FrameReader, ReplayRecord, ServerMsg, Team, Tick, encode_frame_to_vec};
+use dotaoss_proto::{
+    EventKind, FrameReader, ReplayRecord, ServerMsg, Team, Tick, encode_frame_to_vec,
+};
 #[cfg(feature = "parity")]
 use dotaoss_replay::{reader::UnpackedReplay, writer::ReplayWriter};
 
@@ -28,6 +30,9 @@ use crate::view::{DeliveredEvent, TeamView};
 use crate::{Checkpoint, EventSeq, instant_to_duration};
 
 const NAMELESS: EntityId = EntityId::new(0, 0);
+
+#[cfg(feature = "parity")]
+type TeamTickStream = BTreeMap<Tick, (WorldView, Vec<EventKind>)>;
 
 fn zero_and_sort<T: Debug>(items: &mut [T], mut zero: impl FnMut(&mut T)) {
     for item in items.iter_mut() {
@@ -112,6 +117,7 @@ pub fn without_handles(view: &WorldView) -> WorldView {
 
 /// Normalizes a slice of wire [`EventKind`] values by zeroing per-team opaque [`EntityId`]
 /// handles so live and replayed event batches can be compared independently of alias seeds.
+#[cfg(feature = "parity")]
 #[must_use]
 pub fn events_without_handles(events: &[EventKind]) -> Vec<EventKind> {
     events
@@ -213,18 +219,11 @@ impl TestServer {
     }
 
     #[track_caller]
-    fn project_replay_ticks(
-        &mut self,
-        teams: &[Team],
-    ) -> Vec<(Team, BTreeMap<Tick, (WorldView, Vec<EventKind>)>)> {
+    fn project_replay_ticks(&mut self, teams: &[Team]) -> Vec<(Team, TeamTickStream)> {
         self.require_recorded("replay parity");
         self.drain_local_records();
         let start_rec = ReplayRecord::Msg(self.match_start.clone());
-        let mut projectors: Vec<(
-            Team,
-            SideProjector,
-            BTreeMap<Tick, (WorldView, Vec<EventKind>)>,
-        )> = teams
+        let mut projectors: Vec<(Team, SideProjector, TeamTickStream)> = teams
             .iter()
             .map(|&team| {
                 let mut projector = SideProjector::for_replay(team);

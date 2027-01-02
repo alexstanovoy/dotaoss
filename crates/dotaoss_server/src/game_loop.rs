@@ -4507,7 +4507,7 @@ mod tests {
 
     #[test]
     fn lockstep_unpause_after_long_pause_refreshes_deadline_and_waits_for_acks() {
-        use dotaoss_proto::{ClientMsg, NavTarget, Order, Role, SeatKey, SlotId, TickMode, Vec2};
+        use dotaoss_proto::{ClientMsg, NavTarget, Order, Role, SeatKey, SlotId, Vec2};
 
         let opts = super::ServerOpts {
             mode: dotaoss_proto::TickMode::Lockstep,
@@ -5368,7 +5368,7 @@ mod tests {
         assert!(locked_row.ready);
 
         drop((rad_a, rad_b, dire_a, dire_b));
-        let _ = server.join();
+        assert!(server.join().is_ok(), "server thread panicked");
     }
 
     #[test]
@@ -5494,7 +5494,7 @@ mod tests {
                     pending: None,
                 };
                 Ok::<_, String>(std::thread::spawn(move || {
-                    let _ = play_seat(&mut watch, seated, &mut (), |session| {
+                    let _finished = play_seat(&mut watch, seated, &mut (), |session| {
                         let enemy = dotaoss_core::fountain_pos(session.map(), session.enemy());
                         [
                             IssuedOrder::hero(Order::Learn {
@@ -5504,7 +5504,8 @@ mod tests {
                                 target: AttackTarget::Pos(enemy),
                             }),
                         ]
-                    });
+                    })
+                    .is_ok();
                 }))
             };
 
@@ -5514,7 +5515,7 @@ mod tests {
                 Ok(player) => {
                     player.join().expect("player thread");
                     other.join().expect("other thread");
-                    let _ = server.join();
+                    assert!(server.join().is_ok(), "server thread panicked");
                     Ok((
                         obs.castability_msgs.load(Relaxed),
                         obs.in_sight.load(Relaxed),
