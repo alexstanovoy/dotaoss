@@ -5869,3 +5869,367 @@ fn cold_start_and_hero_absent_illusion_never_backfill_sheet_from_fogged_hero() {
         );
     }
 }
+
+#[test]
+fn same_tick_multi_body_teleported_events_match_ended_sight_and_landed_status() {
+    use dotaoss_proto::{LaterFact, RelocationCause};
+
+    let own_id = EntityId::new(1, 1);
+    let dire_hero_id = EntityId::new(2, 1);
+    let dire_double_id = EntityId::new(3, 1);
+    let seen_tower_id = EntityId::new(4, 1);
+    let fog_tower_id = EntityId::new(5, 1);
+
+    let seen_dest = Vec2::from_ints(2400, 2000);
+    let fog_dest = Vec2::from_ints(13400, 13400);
+    let start_pos = Vec2::from_ints(14000, 14000);
+
+    let mut own = test_hero(
+        own_id,
+        Team::Radiant,
+        SlotId::of::<0>(),
+        HeroId::PUDGE,
+        SeenBy {
+            radiant: true,
+            dire: false,
+        },
+    );
+    own.pos = seen_dest;
+    own.set_vision_radius(Some(Fixed::from_int(1800)));
+
+    let mut dire_hero = test_hero(
+        dire_hero_id,
+        Team::Dire,
+        SlotId::of::<5>(),
+        HeroId::ARC_WARDEN,
+        SeenBy {
+            radiant: false,
+            dire: true,
+        },
+    );
+    dire_hero.pos = start_pos;
+
+    let mut dire_double = test_hero(
+        dire_double_id,
+        Team::Dire,
+        SlotId::of::<5>(),
+        HeroId::ARC_WARDEN,
+        SeenBy {
+            radiant: false,
+            dire: true,
+        },
+    );
+    dire_double.pos = offset_xy(start_pos, 0, 150);
+
+    let make_tower = |id: EntityId, pos: Vec2| {
+        let mut t = test_hero(
+            id,
+            Team::Dire,
+            SlotId::of::<5>(),
+            HeroId::ARC_WARDEN,
+            SeenBy {
+                radiant: true,
+                dire: true,
+            },
+        );
+        t.kind = UnitKind::Tower;
+        t.hero = None;
+        t.owner = None;
+        t.pos = pos;
+        t.set_vision_radius(Some(Fixed::from_int(1900)));
+        t
+    };
+    let seen_tower = make_tower(seen_tower_id, Vec2::from_ints(2500, 2000));
+    let fog_tower = make_tower(fog_tower_id, Vec2::from_ints(13500, 13500));
+
+    let mk_tp = |building: EntityId, destination: Vec2, ticks_left: u32| TeleportView {
+        slot: SlotId::of::<5>(),
+        team: Team::Dire,
+        building,
+        destination,
+        ticks_left: Ticks::new(ticks_left),
+        ticks_total: Ticks::new(90),
+    };
+
+    let make_view = |tick: u32,
+                     hero_pos: Vec2,
+                     double_pos: Vec2,
+                     primary: Option<TeleportView>,
+                     extra: Option<TeleportView>| {
+        let mut h = dire_hero.clone();
+        h.pos = hero_pos;
+        let mut d = dire_double.clone();
+        d.pos = double_pos;
+        WorldView {
+            tick: Tick::new(tick),
+            viewer: None,
+            units: vec![own.clone(), h, d, seen_tower.clone(), fog_tower.clone()],
+            players: vec![
+                test_player(SlotId::of::<0>(), Team::Radiant, HeroId::PUDGE, own_id),
+                test_player(
+                    SlotId::of::<5>(),
+                    Team::Dire,
+                    HeroId::ARC_WARDEN,
+                    dire_hero_id,
+                ),
+            ],
+            teleports: primary.into_iter().collect(),
+            later: extra.into_iter().map(LaterFact::ExtraTeleport).collect(),
+            ..Default::default()
+        }
+    };
+
+    // 1. Both bodies land on the same tick (one seen, one fogged) with an interleaved visible
+    //    event: replay must keep exactly one Teleported, in the exact chronological slot of the
+    //    sighted landing (after TreeGrew when fog landed first).
+    {
+        let mut proj = SideProjector::for_replay(Team::Radiant);
+        let seen_tp = mk_tp(seen_tower_id, seen_dest, 1);
+        let fog_tp = mk_tp(fog_tower_id, fog_dest, 1);
+        assert_eq!(
+            proj.project_view(&make_view(
+                100,
+                start_pos,
+                offset_xy(start_pos, 0, 150),
+                Some(fog_tp),
+                Some(seen_tp)
+            ))
+            .teleports
+            .len(),
+            1
+        );
+        assert_eq!(
+            proj.project_view(&make_view(101, fog_dest, seen_dest, None, None))
+                .tick,
+            Tick::new(101)
+        );
+        let visible_tree = EventKind::TreeGrew {
+            at: Vec2::from_ints(2200, 2000),
+        };
+        let events = [
+            EventKind::Teleported {
+                slot: SlotId::of::<5>(),
+                landed: true,
+            },
+            visible_tree.clone(),
+            EventKind::Teleported {
+                slot: SlotId::of::<5>(),
+                landed: true,
+            },
+            EventKind::PositionDiscontinuity {
+                entity: dire_hero_id,
+                from: Some(start_pos),
+                to: Some(fog_dest),
+                cause: RelocationCause::Teleport,
+                inflictor: Some(Inflictor::Item(ItemId::TOWN_PORTAL_SCROLL)),
+            },
+            EventKind::PositionDiscontinuity {
+                entity: dire_double_id,
+                from: Some(offset_xy(start_pos, 0, 150)),
+                to: Some(seen_dest),
+                cause: RelocationCause::Teleport,
+                inflictor: Some(Inflictor::Item(ItemId::TOWN_PORTAL_SCROLL)),
+            },
+        ];
+        let projected = proj.project_events(&events);
+        let tp_positions: Vec<(usize, bool)> = projected
+            .iter()
+            .enumerate()
+            .filter_map(|(i, e)| match *e {
+                EventKind::Teleported { landed, .. } => Some((i, landed)),
+                _ => None,
+            })
+            .collect();
+        let tree_pos = projected
+            .iter()
+            .position(|e| *e == visible_tree)
+            .expect("visible TreeGrew must survive");
+        assert_eq!(
+            tp_positions.len(),
+            1,
+            "same-tick landing with one sighted and one fogged body must emit one Teleported"
+        );
+        assert!(tp_positions[0].1);
+        assert!(
+            tp_positions[0].0 > tree_pos,
+            "kept Teleported must preserve the sighted landing's order after TreeGrew: {projected:?}"
+        );
+    }
+
+    // 2. Mixed same-tick without jumps: ticks_left <= 1 (natural landing) vs ticks_left > 1
+    //    (early interrupt) must match both count AND landed flag in both visibility polarities.
+    for (label, seen_ticks, fog_ticks, want_landed) in [
+        ("seen due lands, fog early interrupted", 1, 40, true),
+        ("fog due lands, seen early interrupted", 40, 1, false),
+    ] {
+        let mut proj = SideProjector::for_replay(Team::Radiant);
+        let seen_tp = mk_tp(seen_tower_id, seen_dest, seen_ticks);
+        let fog_tp = mk_tp(fog_tower_id, fog_dest, fog_ticks);
+        assert_eq!(
+            proj.project_view(&make_view(
+                200,
+                start_pos,
+                offset_xy(start_pos, 0, 150),
+                Some(seen_tp),
+                Some(fog_tp)
+            ))
+            .teleports
+            .len(),
+            1
+        );
+        assert_eq!(
+            proj.project_view(&make_view(
+                201,
+                start_pos,
+                offset_xy(start_pos, 0, 150),
+                None,
+                None
+            ))
+            .tick,
+            Tick::new(201)
+        );
+        let projected = proj.project_events(&[
+            EventKind::Teleported {
+                slot: SlotId::of::<5>(),
+                landed: true,
+            },
+            EventKind::Teleported {
+                slot: SlotId::of::<5>(),
+                landed: false,
+            },
+        ]);
+        assert_eq!(
+            projected,
+            vec![EventKind::Teleported {
+                slot: SlotId::of::<5>(),
+                landed: want_landed,
+            }],
+            "{label}: replay must emit only the sighted body's landed={want_landed}"
+        );
+    }
+
+    // 3. Mixed same-tick when BOTH ended teleports had ticks_left == 1 (one lands, the other is
+    //    interrupted on its final tick): PositionDiscontinuity identifies which destination landed.
+    for (label, jump_dest, want_landed) in [
+        (
+            "seen lands at ticks_left=1, fog interrupted at ticks_left=1",
+            seen_dest,
+            true,
+        ),
+        (
+            "fog lands at ticks_left=1, seen interrupted at ticks_left=1",
+            fog_dest,
+            false,
+        ),
+    ] {
+        let mut proj = SideProjector::for_replay(Team::Radiant);
+        let seen_tp = mk_tp(seen_tower_id, seen_dest, 1);
+        let fog_tp = mk_tp(fog_tower_id, fog_dest, 1);
+        assert_eq!(
+            proj.project_view(&make_view(
+                300,
+                start_pos,
+                offset_xy(start_pos, 0, 150),
+                Some(seen_tp),
+                Some(fog_tp)
+            ))
+            .teleports
+            .len(),
+            1
+        );
+        let (h_pos, d_pos) = if jump_dest == seen_dest {
+            (seen_dest, offset_xy(start_pos, 0, 150))
+        } else {
+            (start_pos, fog_dest)
+        };
+        assert_eq!(
+            proj.project_view(&make_view(301, h_pos, d_pos, None, None))
+                .tick,
+            Tick::new(301)
+        );
+        let jumper = if jump_dest == seen_dest {
+            dire_hero_id
+        } else {
+            dire_double_id
+        };
+        let projected = proj.project_events(&[
+            EventKind::Teleported {
+                slot: SlotId::of::<5>(),
+                landed: true,
+            },
+            EventKind::Teleported {
+                slot: SlotId::of::<5>(),
+                landed: false,
+            },
+            EventKind::PositionDiscontinuity {
+                entity: jumper,
+                from: Some(start_pos),
+                to: Some(jump_dest),
+                cause: RelocationCause::Teleport,
+                inflictor: Some(Inflictor::Item(ItemId::TOWN_PORTAL_SCROLL)),
+            },
+        ]);
+        let teleports: Vec<EventKind> = projected
+            .into_iter()
+            .filter(|e| matches!(e, EventKind::Teleported { .. }))
+            .collect();
+        assert_eq!(
+            teleports,
+            vec![EventKind::Teleported {
+                slot: SlotId::of::<5>(),
+                landed: want_landed,
+            }],
+            "{label}: replay must emit only the sighted body's landed={want_landed}"
+        );
+    }
+
+    // 4. Single body interrupted on its final tick (ticks_left == 1, landed: false) at a sighted
+    //    tower must still be delivered.
+    {
+        let mut proj = SideProjector::for_replay(Team::Radiant);
+        let seen_tp = mk_tp(seen_tower_id, seen_dest, 1);
+        assert_eq!(
+            proj.project_view(&make_view(
+                400,
+                start_pos,
+                offset_xy(start_pos, 0, 150),
+                Some(seen_tp),
+                None
+            ))
+            .teleports
+            .len(),
+            1
+        );
+        assert_eq!(
+            proj.project_view(&make_view(
+                401,
+                start_pos,
+                offset_xy(start_pos, 0, 150),
+                None,
+                None
+            ))
+            .tick,
+            Tick::new(401)
+        );
+        let broken = EventKind::Teleported {
+            slot: SlotId::of::<5>(),
+            landed: false,
+        };
+        assert_eq!(
+            proj.project_events(std::slice::from_ref(&broken)),
+            vec![broken],
+            "single sighted body interrupted on its final tick must still emit Teleported(false)"
+        );
+    }
+}
+
+fn offset_xy(pos: Vec2, dx: i32, dy: i32) -> Vec2 {
+    Vec2 {
+        x: Fixed {
+            raw: pos.x.raw + Fixed::from_int(dx).raw,
+        },
+        y: Fixed {
+            raw: pos.y.raw + Fixed::from_int(dy).raw,
+        },
+    }
+}

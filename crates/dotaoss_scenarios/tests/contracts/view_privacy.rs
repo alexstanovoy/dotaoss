@@ -5219,7 +5219,9 @@ fn multi_body_tp_dedup_enemy_tp_channel_and_invoker_orb_stacks_in_live_and_repla
 
 #[test]
 fn multi_body_tp_split_destinations_preserve_live_and_replay_parity() {
+    use dotaoss_client_sdk::IssuedOrder;
     use dotaoss_proto::{ActionPhase, ItemSlot, Order, Target};
+    use std::collections::BTreeMap;
 
     let map = dotaoss_core::map_of(DOTA_ID);
     let tower = |lane, tier| {
@@ -5232,9 +5234,11 @@ fn multi_body_tp_split_destinations_preserve_live_and_replay_parity() {
     let mid1 = tower(rules::LANE_MID, 1);
     let far = tower(rules::LANE_MID, 3);
 
-    for (label, hero_to, double_to) in [
-        ("hero fogged, double seen", far, mid1),
-        ("hero seen, double fogged", mid1, far),
+    for (label, hero_to, double_to, double_first) in [
+        ("hero fogged, double seen (hero first)", far, mid1, false),
+        ("hero seen, double fogged (double first)", mid1, far, true),
+        ("hero fogged, double seen (double first)", far, mid1, true),
+        ("hero seen, double fogged (hero first)", mid1, far, false),
     ] {
         let (mut s, [arc, foe]) = TestServer::arena([
             Seat::rad(HeroId::ARC_WARDEN)
@@ -5256,7 +5260,6 @@ fn multi_body_tp_split_destinations_preserve_live_and_replay_parity() {
         .build();
         s.hero(arc).refresh();
         s.advance(100.ms());
-        let mark = s.checkpoint();
         s.hero(arc)
             .cast_on(Ab::TEMPEST_DOUBLE, offset(ARENA_WEST, 0, 150))
             .until_cast();
@@ -5271,14 +5274,30 @@ fn multi_body_tp_split_destinations_preserve_live_and_replay_parity() {
             .expect("Tempest Double spawned")
             .id;
         let dh = s.unit_handle(arc, double);
-        s.hero(arc).order(Order::Use {
+
+        // Face each body directly toward its target tower so both begin channelling on the exact
+        // same tick when ordered simultaneously and land on the exact same tick.
+        s.hero(arc).face_toward(hero_to);
+        s.unit(dh).face_toward(double_to);
+        s.advance(33.ms());
+
+        let mark = s.checkpoint();
+        let hero_tp = IssuedOrder::hero(Order::Use {
             slot: ItemSlot::TOWN_PORTAL,
             target: Target::Pos(hero_to),
         });
-        s.unit(dh).order(Order::Use {
-            slot: ItemSlot::TOWN_PORTAL,
-            target: Target::Pos(double_to),
-        });
+        let double_tp = IssuedOrder::unit(
+            Some(double),
+            Order::Use {
+                slot: ItemSlot::TOWN_PORTAL,
+                target: Target::Pos(double_to),
+            },
+        );
+        if double_first {
+            s.step_issued(arc, &[double_tp, hero_tp]);
+        } else {
+            s.step_issued(arc, &[hero_tp, double_tp]);
+        }
         s.wait_until(1.s(), "both Arc Warden bodies channel TP", |s| {
             s.view(arc).action.map(|a| a.phase) == Some(ActionPhase::Channel)
                 && s.unit_view(dh).action.map(|a| a.phase) == Some(ActionPhase::Channel)
@@ -5309,8 +5328,262 @@ fn multi_body_tp_split_destinations_preserve_live_and_replay_parity() {
             "{label}: replayed enemy view must match live enemy's sighted teleport row"
         );
 
-        // Advance through completion to verify Teleported event parity as well.
+        // Advance through completion to verify same-tick Teleported event parity.
         s.advance(4.s());
+
+        let mut own_lands_by_time: BTreeMap<Duration, Vec<bool>> = BTreeMap::new();
+        for ev in s.events_for(arc).since(mark).all() {
+            if let EventKind::Teleported { landed, .. } = ev.kind {
+                own_lands_by_time.entry(ev.time).or_default().push(landed);
+            }
+        }
+        let (&same_time, own_flags) = own_lands_by_time
+            .iter()
+            .find(|(_, flags)| flags.len() == 2)
+            .unwrap_or_else(|| {
+                panic!(
+                    "{label}: expected both bodies to land on the exact same tick, got {own_lands_by_time:?}"
+                )
+            });
+        assert_eq!(
+            own_flags.as_slice(),
+            &[true, true],
+            "{label}: expected both same-tick own Teleported events to have landed=true"
+        );
+
+        let live_foe_tps: Vec<bool> = s
+            .events_for(foe)
+            .since(mark)
+            .all()
+            .filter_map(|ev| match ev.kind {
+                EventKind::Teleported { landed, .. } if ev.time == same_time => Some(landed),
+                _ => None,
+            })
+            .collect();
+        let replay_foe_tps: Vec<bool> = s
+            .project_replay_events(Team::Dire)
+            .into_iter()
+            .filter_map(|ev| match ev.kind {
+                EventKind::Teleported { landed, .. } if ev.time == same_time => Some(landed),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            live_foe_tps,
+            vec![true],
+            "{label}: live enemy must see exactly one Teleported on the shared landing tick"
+        );
+        assert_eq!(
+            replay_foe_tps,
+            vec![true],
+            "{label}: replayed enemy must see exactly one Teleported on the shared landing tick"
+        );
+
+        s.assert_all_replay_parity_since(mark);
+    }
+}
+
+#[test]
+fn multi_body_tp_same_tick_land_and_interrupt_preserves_live_and_replay_parity() {
+    use dotaoss_client_sdk::IssuedOrder;
+    use dotaoss_proto::{ActionPhase, ItemSlot, Order, Target, Ticks};
+    use std::collections::BTreeMap;
+
+    let map = dotaoss_core::map_of(DOTA_ID);
+    let tower = |lane, tier| {
+        map.radiant_towers
+            .iter()
+            .find(|&&(l, t, _)| l == lane && t == tier)
+            .expect("Radiant tower")
+            .2
+    };
+    let mid1 = tower(rules::LANE_MID, 1);
+    let far = tower(rules::LANE_MID, 3);
+
+    // Covers both early interruption (ticks_left > 1) and final-tick interruption (ticks_left == 1)
+    // alongside a same-tick natural landing, in both visibility polarities.
+    for (label, hero_to, double_to, staggered, want_landed) in [
+        (
+            "sighted lands, fogged interrupted early",
+            mid1,
+            far,
+            true,
+            true,
+        ),
+        (
+            "fogged lands, sighted interrupted early",
+            far,
+            mid1,
+            true,
+            false,
+        ),
+        (
+            "sighted lands, fogged interrupted on final tick",
+            mid1,
+            far,
+            false,
+            true,
+        ),
+        (
+            "fogged lands, sighted interrupted on final tick",
+            far,
+            mid1,
+            false,
+            false,
+        ),
+    ] {
+        let (mut s, [arc, foe]) = TestServer::arena([
+            Seat::rad(HeroId::ARC_WARDEN)
+                .at(ARENA_WEST)
+                .level(18)
+                .max_abilities()
+                .item(ItemId::TOWN_PORTAL_SCROLL)
+                .no_auto_attack()
+                .held(),
+            Seat::dire(HeroId::AXE)
+                .at(offset(mid1, 500, 500))
+                .level(18)
+                .no_auto_attack()
+                .held(),
+        ])
+        .day()
+        .with_fog()
+        .with_replay_parity()
+        .build();
+        s.hero(arc).refresh();
+        s.advance(100.ms());
+        s.hero(arc)
+            .cast_on(Ab::TEMPEST_DOUBLE, offset(ARENA_WEST, 0, 150))
+            .until_cast();
+        s.advance(200.ms());
+        let me = s.view(arc).id;
+        let double = s
+            .view_of(arc)
+            .as_view()
+            .units
+            .iter()
+            .find(|u| u.team == Team::Radiant && u.hero == Some(HeroId::ARC_WARDEN) && u.id != me)
+            .expect("Tempest Double spawned")
+            .id;
+        let dh = s.unit_handle(arc, double);
+
+        // Face each body directly toward its target tower so TP channels begin with zero turn
+        // delay.
+        s.hero(arc).face_toward(hero_to);
+        s.unit(dh).face_toward(double_to);
+        s.advance(33.ms());
+
+        let mark = s.checkpoint();
+        let hero_tp = Order::Use {
+            slot: ItemSlot::TOWN_PORTAL,
+            target: Target::Pos(hero_to),
+        };
+        let double_tp = Order::Use {
+            slot: ItemSlot::TOWN_PORTAL,
+            target: Target::Pos(double_to),
+        };
+        if staggered {
+            s.hero(arc).order(hero_tp);
+            s.advance(1.s());
+            s.unit(dh).order(double_tp);
+        } else {
+            s.step_issued(
+                arc,
+                &[
+                    IssuedOrder::hero(hero_tp),
+                    IssuedOrder::unit(Some(double), double_tp),
+                ],
+            );
+        }
+        s.wait_until(1.s(), "both Arc Warden bodies channel TP", |s| {
+            s.view(arc).action.map(|a| a.phase) == Some(ActionPhase::Channel)
+                && s.unit_view(dh).action.map(|a| a.phase) == Some(ActionPhase::Channel)
+        });
+
+        // Advance until the hero's primary TeleportView row has 1 tick left, then cancel the
+        // Tempest Double so hero lands and double breaks off on the exact same tick.
+        s.wait_until(4.s(), "hero TP reaches final tick", |s| {
+            s.view_of(arc)
+                .as_view()
+                .teleports
+                .iter()
+                .any(|tp| tp.ticks_left == Ticks::new(1))
+        });
+        if !staggered {
+            // Confirm both bodies genuinely reached ticks_left == 1 on the exact same tick
+            // (foe sees whichever body goes to mid1).
+            assert_eq!(
+                s.view_of(foe)
+                    .as_view()
+                    .teleports
+                    .iter()
+                    .map(|tp| tp.ticks_left)
+                    .collect::<Vec<_>>(),
+                vec![Ticks::new(1)],
+                "{label}: expected sighted body to also be at ticks_left == 1"
+            );
+        } else if hero_to != mid1 {
+            // When the sighted double started 1s later, confirm it is still well above 1 tick.
+            assert!(
+                s.view_of(foe)
+                    .as_view()
+                    .teleports
+                    .iter()
+                    .all(|tp| tp.ticks_left.count() > 1),
+                "{label}: expected staggered sighted double to still have ticks_left > 1"
+            );
+        }
+        s.unit(dh).stop();
+        s.advance(500.ms());
+
+        let mut own_by_time: BTreeMap<Duration, Vec<bool>> = BTreeMap::new();
+        for ev in s.events_for(arc).since(mark).all() {
+            if let EventKind::Teleported { landed, .. } = ev.kind {
+                own_by_time.entry(ev.time).or_default().push(landed);
+            }
+        }
+        let (&same_time, own_flags) = own_by_time
+            .iter()
+            .find(|(_, flags)| flags.contains(&true) && flags.contains(&false))
+            .unwrap_or_else(|| {
+                panic!(
+                    "{label}: expected hero landing and double interrupt on the same tick, got {own_by_time:?}"
+                )
+            });
+        assert_eq!(
+            own_flags.len(),
+            2,
+            "{label}: expected exactly two own Teleported events on the mixed tick"
+        );
+
+        let live_foe_tps: Vec<bool> = s
+            .events_for(foe)
+            .since(mark)
+            .all()
+            .filter_map(|ev| match ev.kind {
+                EventKind::Teleported { landed, .. } if ev.time == same_time => Some(landed),
+                _ => None,
+            })
+            .collect();
+        let replay_foe_tps: Vec<bool> = s
+            .project_replay_events(Team::Dire)
+            .into_iter()
+            .filter_map(|ev| match ev.kind {
+                EventKind::Teleported { landed, .. } if ev.time == same_time => Some(landed),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            live_foe_tps,
+            vec![want_landed],
+            "{label}: live enemy must observe landed={want_landed} only"
+        );
+        assert_eq!(
+            replay_foe_tps,
+            vec![want_landed],
+            "{label}: replayed enemy must observe landed={want_landed} only"
+        );
+
         s.assert_all_replay_parity_since(mark);
     }
 }

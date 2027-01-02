@@ -1724,12 +1724,265 @@ pub(super) fn sort_level_up_runs(events: &mut [EventKind], runs: &[core::ops::Ra
     }
 }
 
+struct SlotTeleportPlan {
+    landed_keep: Vec<bool>,
+    landed_next: usize,
+    broken_keep: Vec<bool>,
+    broken_next: usize,
+}
+
+impl SlotTeleportPlan {
+    fn take(&mut self, landed: bool) -> bool {
+        if landed {
+            let keep = self
+                .landed_keep
+                .get(self.landed_next)
+                .copied()
+                .unwrap_or(false);
+            self.landed_next += 1;
+            keep
+        } else {
+            let keep = self
+                .broken_keep
+                .get(self.broken_next)
+                .copied()
+                .unwrap_or(false);
+            self.broken_next += 1;
+            keep
+        }
+    }
+}
+
+fn plan_slot_teleports(
+    slot: SlotId,
+    events: &[EventKind],
+    ctx: &EventProjectionCtx<'_>,
+) -> SlotTeleportPlan {
+    let mut n_landed = 0usize;
+    let mut n_broken = 0usize;
+    for ev in events {
+        if let EventKind::Teleported { slot: s, landed } = *ev
+            && s == slot
+        {
+            if landed {
+                n_landed += 1;
+            } else {
+                n_broken += 1;
+            }
+        }
+    }
+
+    let prev_for_slot: Vec<&TeleportView> = ctx
+        .prev_teleports
+        .iter()
+        .filter(|tp| tp.slot == slot)
+        .collect();
+    let cur_for_slot: Vec<&TeleportView> =
+        ctx.teleports.iter().filter(|tp| tp.slot == slot).collect();
+    let mut prev_continuing = vec![false; prev_for_slot.len()];
+    let mut cur_used = vec![false; cur_for_slot.len()];
+
+    // Pass 1: match continuing channels whose total matches and remaining ticks decreased.
+    for (pi, prev) in prev_for_slot.iter().enumerate() {
+        if let Some(ci) = cur_for_slot.iter().enumerate().find_map(|(ci, cur)| {
+            (!cur_used[ci]
+                && cur.building == prev.building
+                && cur.destination == prev.destination
+                && cur.ticks_total == prev.ticks_total
+                && cur.ticks_left < prev.ticks_left)
+                .then_some(ci)
+        }) {
+            prev_continuing[pi] = true;
+            cur_used[ci] = true;
+        }
+    }
+    // Pass 2: match any remaining unchanged (building, destination) pair.
+    for (pi, prev) in prev_for_slot.iter().enumerate() {
+        if prev_continuing[pi] {
+            continue;
+        }
+        if let Some(ci) = cur_for_slot.iter().enumerate().find_map(|(ci, cur)| {
+            (!cur_used[ci] && cur.building == prev.building && cur.destination == prev.destination)
+                .then_some(ci)
+        }) {
+            prev_continuing[pi] = true;
+            cur_used[ci] = true;
+        }
+    }
+
+    struct EndedTeleport {
+        tp: TeleportView,
+        seen: bool,
+        due: bool,
+        aim: Vec2,
+    }
+
+    let teleport_seen = |tp: &TeleportView| {
+        teleport_visible_to(ctx.team, tp.team, || {
+            ctx.oracle.sees_action_point(tp.destination)
+        })
+    };
+    let teleport_aim = |tp: &TeleportView| {
+        ctx.raw_unit_meta
+            .get(&tp.building)
+            .filter(|meta| !crate::kind_def(meta.kind).structure)
+            .map_or(tp.destination, |meta| meta.pos)
+    };
+
+    let mut ended: Vec<EndedTeleport> = prev_for_slot
+        .iter()
+        .enumerate()
+        .filter(|&(pi, _)| !prev_continuing[pi])
+        .map(|(_, tp)| EndedTeleport {
+            tp: **tp,
+            seen: teleport_seen(tp),
+            due: tp.ticks_left.count() <= 1,
+            aim: teleport_aim(tp),
+        })
+        .collect();
+
+    if ended.is_empty() {
+        let fallback = if !cur_for_slot.is_empty() {
+            &cur_for_slot
+        } else {
+            &prev_for_slot
+        };
+        for tp in fallback {
+            ended.push(EndedTeleport {
+                tp: **tp,
+                seen: teleport_seen(tp),
+                due: tp.ticks_left.count() <= 1,
+                aim: teleport_aim(tp),
+            });
+        }
+    }
+
+    let dist_sq = |a: Vec2, b: Vec2| -> u128 {
+        let dx = i128::from(a.x.raw) - i128::from(b.x.raw);
+        let dy = i128::from(a.y.raw) - i128::from(b.y.raw);
+        (dx * dx + dy * dy) as u128
+    };
+    let landing_reach = Fixed::from_int(crate::clear_space::CLEAR_SPACE_REACH + 256);
+
+    let mut used = vec![false; ended.len()];
+    let mut landed_keep = Vec::with_capacity(n_landed);
+
+    if n_landed > 0 {
+        let is_slot_unit =
+            |entity: EntityId| -> bool { ctx.raw_meta(entity).and_then(|m| m.owner) == Some(slot) };
+        let is_explicit_tp_inflictor = |inflictor: Option<dotaoss_proto::Inflictor>| -> bool {
+            match inflictor {
+                Some(dotaoss_proto::Inflictor::Item(item)) => crate::item_def(item)
+                    .is_some_and(|def| matches!(def.effect, crate::UseSpec::Teleport(_))),
+                Some(dotaoss_proto::Inflictor::Ability(AbilityId::KEEN_TELEPORT)) => true,
+                _ => false,
+            }
+        };
+        let collect_jumps = |allow_none_inflictor: bool| -> Vec<Vec2> {
+            events
+                .iter()
+                .filter_map(|ev| match *ev {
+                    EventKind::PositionDiscontinuity {
+                        entity,
+                        to: Some(to),
+                        cause: dotaoss_proto::RelocationCause::Teleport,
+                        inflictor,
+                        ..
+                    } if is_slot_unit(entity)
+                        && (is_explicit_tp_inflictor(inflictor)
+                            || (allow_none_inflictor && inflictor.is_none())) =>
+                    {
+                        Some(to)
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut jumps = collect_jumps(false);
+        if jumps.is_empty() {
+            jumps = collect_jumps(true);
+        }
+
+        // Match teleport jumps in chronological order to preserve exact event order and
+        // disambiguate same-tick completions vs final-tick interrupts (ticks_left == 1).
+        for to in jumps {
+            if landed_keep.len() >= n_landed {
+                break;
+            }
+            let best = ended
+                .iter()
+                .enumerate()
+                .filter(|&(i, row)| !used[i] && to.within(row.aim, landing_reach))
+                .min_by_key(|&(_, row)| (!row.due, dist_sq(to, row.aim)))
+                .map(|(i, _)| i);
+            if let Some(idx) = best {
+                used[idx] = true;
+                landed_keep.push(ended[idx].seen);
+            }
+        }
+
+        // Any landed event without a matching jump (e.g., zero-distance landing or event-only
+        // projection) claims channels due to complete (ticks_left <= 1) before earlier ones.
+        if landed_keep.len() < n_landed {
+            let slot_unit_positions: Vec<Vec2> = ctx
+                .raw_unit_meta
+                .values()
+                .filter(|meta| meta.owner == Some(slot))
+                .map(|meta| meta.pos)
+                .collect();
+            let min_unit_dist_sq = |aim: Vec2| -> u128 {
+                slot_unit_positions
+                    .iter()
+                    .map(|&pos| dist_sq(pos, aim))
+                    .min()
+                    .unwrap_or(u128::MAX)
+            };
+            let mut remaining: Vec<usize> = (0..ended.len()).filter(|&i| !used[i]).collect();
+            remaining.sort_by_key(|&i| {
+                let row = &ended[i];
+                (
+                    !row.due,
+                    row.tp.ticks_left.count(),
+                    min_unit_dist_sq(row.aim),
+                )
+            });
+            for idx in remaining {
+                if landed_keep.len() >= n_landed {
+                    break;
+                }
+                used[idx] = true;
+                landed_keep.push(ended[idx].seen);
+            }
+        }
+    }
+
+    let mut broken_keep = Vec::with_capacity(n_broken);
+    if n_broken > 0 {
+        let seen_broken = ended
+            .iter()
+            .enumerate()
+            .filter(|&(i, row)| !used[i] && row.seen)
+            .count();
+        for k in 0..n_broken {
+            broken_keep.push(k < seen_broken);
+        }
+    }
+
+    SlotTeleportPlan {
+        landed_keep,
+        landed_next: 0,
+        broken_keep,
+        broken_next: 0,
+    }
+}
+
 pub(super) fn project_events_inner(
     events: &[EventKind],
     ctx: &EventProjectionCtx<'_>,
 ) -> (Vec<EventKind>, Vec<core::ops::Range<usize>>) {
     let mut out = Vec::with_capacity(events.len());
     let mut level_up_runs = Vec::new();
+    let mut teleport_plans: Vec<(SlotId, SlotTeleportPlan)> = Vec::new();
     for ev in events {
         let mut ev = ev.clone();
         let mut extra_level_ups: Option<(u8, &[EntityId])> = None;
@@ -2044,34 +2297,19 @@ pub(super) fn project_events_inner(
                     true
                 }
             }
-            EventKind::Teleported { slot, .. } => {
+            EventKind::Teleported { slot, landed } => {
                 ctx.team_slots.contains(slot) || {
-                    let is_ended = |prev: &&TeleportView| {
-                        prev.slot == *slot
-                            && !ctx.teleports.iter().any(|cur| {
-                                cur.slot == prev.slot
-                                    && cur.building == prev.building
-                                    && cur.destination == prev.destination
-                            })
-                    };
-                    let mut ended = ctx.prev_teleports.iter().filter(is_ended).peekable();
-                    if ended.peek().is_some() {
-                        ended.any(|tp| {
-                            teleport_visible_to(ctx.team, tp.team, || {
-                                ctx.oracle.sees_action_point(tp.destination)
-                            })
-                        })
-                    } else {
-                        ctx.teleports
-                            .iter()
-                            .chain(ctx.prev_teleports)
-                            .filter(|tp| tp.slot == *slot)
-                            .any(|tp| {
-                                teleport_visible_to(ctx.team, tp.team, || {
-                                    ctx.oracle.sees_action_point(tp.destination)
-                                })
-                            })
-                    }
+                    let plan =
+                        if let Some(idx) = teleport_plans.iter().position(|(at, _)| *at == *slot) {
+                            &mut teleport_plans[idx].1
+                        } else {
+                            teleport_plans.push((*slot, plan_slot_teleports(*slot, events, ctx)));
+                            &mut teleport_plans
+                                .last_mut()
+                                .expect("just pushed slot teleport plan")
+                                .1
+                        };
+                    plan.take(*landed)
                 }
             }
             EventKind::PositionDiscontinuity {
