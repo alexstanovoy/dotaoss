@@ -35,8 +35,7 @@ pub use item_uses::{ItemUseRefusal, MAX_RECENT_REFUSALS, OrderRefusal};
 pub use missiles::{LootTrack, MissileTrack};
 pub use tracks::{
     AbilityCastObservation, AttackLaunchObservation, DamageObservation, DeathObservation,
-    EntityTrack, HealObservation, ItemUseObservation, ManaRestorationObservation,
-    PossibleAttackLanded, VelocityEstimate,
+    EntityTrack, ItemUseObservation, PossibleAttackLanded, VelocityEstimate,
 };
 
 use item_uses::ItemUses;

@@ -29,27 +29,6 @@ pub struct DamageObservation {
     pub counterpart: Option<EntityId>,
 }
 
-/// One manual health-restoration report; an over-time promise may be interrupted.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HealObservation {
-    pub tick: u32,
-    /// Positive reported health amount, not confirmed tick healing.
-    pub amount: i32,
-    /// Other entity in the healing relation, when one was reported.
-    pub counterpart: Option<EntityId>,
-}
-
-/// One manual mana-restoration report; an over-time promise may be interrupted.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ManaRestorationObservation {
-    /// Tick reporting the manual restoration, not its completion time.
-    pub tick: u32,
-    /// Positive reported mana amount, not confirmed tick regeneration.
-    pub amount: i32,
-    /// Other entity in the report, when supplied; an opaque bookkeeping key.
-    pub counterpart: Option<EntityId>,
-}
-
 /// One observed death.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeathObservation {
@@ -124,14 +103,6 @@ pub struct EntityTrack {
     pub last_damage_taken: Option<DamageObservation>,
     /// Last observed damage tick per source class and player; bounded, with no amount log.
     pub recent_damage: super::RecentDamage,
-    /// Latest positive manual health-restoration report from this entity.
-    pub last_heal_dealt: Option<HealObservation>,
-    /// Latest positive manual health-restoration report targeting this entity.
-    pub last_heal_received: Option<HealObservation>,
-    /// Latest positive manual mana-restoration report from this entity.
-    pub last_mana_restoration_dealt: Option<ManaRestorationObservation>,
-    /// Latest positive manual mana-restoration report targeting this entity.
-    pub last_mana_restoration_received: Option<ManaRestorationObservation>,
     /// Latest death reported for this entity.
     pub last_death: Option<DeathObservation>,
     /// Latest completed ability cast reported for this entity.
@@ -149,9 +120,6 @@ pub struct EntityTrack {
     /// A hero's learned talents as last told while it was seen; empty for anything else.
     /// Talents are never unlearned, so the last told set stands while the hero is unseen.
     pub talents: Talents,
-    /// The tick of the snapshot it was first seen in the cast point it is in
-    /// now; absent while it is not seen casting.
-    pub casting_since: Option<u32>,
 }
 
 /// A currently observed attack target: the unit it has begun to swing at, not one it only walks up to. O(1); the
@@ -247,7 +215,6 @@ impl Tracks {
         self.fresh = fresh;
         assert!(self.entities.len() <= MAX_TRACKED_ENTITIES);
         for entity in self.entities.iter_mut().filter(|entity| !entity.visible) {
-            entity.casting_since = None;
             entity.direction_history.clear();
         }
         self.update_fights(view, viewer);
@@ -428,15 +395,6 @@ impl Tracks {
                 kind,
                 ..
             } => self.update_damage(tick, source, target, amount, kind),
-            EventKind::Healed {
-                source,
-                target,
-                amount,
-                mana,
-                ..
-            } => {
-                self.update_restoration(tick, source, target, amount, mana);
-            }
             EventKind::Died {
                 unit,
                 killer,
@@ -470,10 +428,11 @@ impl Tracks {
                     death.gold = Some(death.gold.unwrap_or(0).saturating_add(amount));
                 }
             }
-            // A miss is not damage and carries no health, mana or death facts; casts are
-            // recorded before any same-tick damage. A teleport's end names no entity, and a
-            // landing is told by the blows it deals. A tree is no unit.
+            // A miss or heal carries no track fields kept here; casts are recorded before any
+            // same-tick damage. A teleport's end names no entity, and a landing is told by the
+            // blows it deals. A tree is no unit.
             EventKind::Missed { .. }
+            | EventKind::Healed { .. }
             | EventKind::AbilityCast { .. }
             | EventKind::LevelUp { .. }
             | EventKind::ItemBought { .. }
@@ -553,38 +512,6 @@ impl Tracks {
             });
         }
     }
-
-    fn update_restoration(
-        &mut self,
-        tick: u32,
-        source: Option<EntityId>,
-        target: EntityId,
-        amount: i32,
-        mana: i32,
-    ) {
-        let heal = |counterpart| {
-            (amount > 0).then_some(HealObservation {
-                tick,
-                amount,
-                counterpart,
-            })
-        };
-        let restore = |counterpart| {
-            (mana > 0).then_some(ManaRestorationObservation {
-                tick,
-                amount: mana,
-                counterpart,
-            })
-        };
-        if let Some(e) = source.and_then(|id| self.get_mut(id)) {
-            e.last_heal_dealt = heal(Some(target)).or(e.last_heal_dealt);
-            e.last_mana_restoration_dealt = restore(Some(target)).or(e.last_mana_restoration_dealt);
-        }
-        if let Some(e) = self.get_mut(target) {
-            e.last_heal_received = heal(source).or(e.last_heal_received);
-            e.last_mana_restoration_received = restore(source).or(e.last_mana_restoration_received);
-        }
-    }
 }
 
 /// Each snapshot unit with its index and tracked entity, if any, in one merge
@@ -598,11 +525,6 @@ pub(crate) fn pair_tracked<T: std::ops::Deref<Target = EntityTrack>>(
         while entities.next_if(|entity| entity.id < unit.id).is_some() {}
         (index, unit, entities.next_if(|entity| entity.id == unit.id))
     })
-}
-
-fn casting(unit: &UnitView) -> bool {
-    unit.action
-        .is_some_and(|action| action.phase == dotaoss_proto::ActionPhase::CastPoint)
 }
 
 fn new_entity(tick: u32, unit: &UnitView) -> EntityTrack {
@@ -622,10 +544,6 @@ fn new_entity(tick: u32, unit: &UnitView) -> EntityTrack {
         last_damage_dealt: None,
         last_damage_taken: None,
         recent_damage: super::RecentDamage::default(),
-        last_heal_dealt: None,
-        last_heal_received: None,
-        last_mana_restoration_dealt: None,
-        last_mana_restoration_received: None,
         last_death: None,
         last_ability_cast: None,
         last_item_use: None,
@@ -634,7 +552,6 @@ fn new_entity(tick: u32, unit: &UnitView) -> EntityTrack {
         fight: None,
         attackers: [0; 2],
         talents: Talents::default(),
-        casting_since: casting(unit).then_some(tick),
     }
 }
 
@@ -656,12 +573,6 @@ fn update_entity(entity: &mut EntityTrack, tick: u32, unit: &UnitView) {
     };
     entity.hp_delta = i64::from(unit.hp) - i64::from(entity.unit.hp);
     entity.mana_delta = i64::from(unit.mana) - i64::from(entity.unit.mana);
-    // Unseen units lose it at the end of every snapshot, so what is held here
-    // was held through the snapshot before.
-    entity.casting_since = match casting(unit) {
-        true => entity.casting_since.or(Some(tick)),
-        false => None,
-    };
     entity.unit.copy_from(unit);
     entity.visible = true;
 }
