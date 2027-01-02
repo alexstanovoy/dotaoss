@@ -605,7 +605,6 @@ fn cold_embrace_heals_by_the_max_health_its_ally_has_at_each_beat() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Spirit Bear prolongs the curse as a creep"]
 fn winters_curse_lasts_a_heros_time_longer_for_a_spirit_bear() {
     let bear_ability = dotaoss_core::ABILITIES
         .iter()

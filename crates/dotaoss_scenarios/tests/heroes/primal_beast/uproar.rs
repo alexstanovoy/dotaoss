@@ -269,7 +269,6 @@ fn beast_and_lion() -> (TestServer, [SeatHandle; 2]) {
 }
 
 #[test]
-#[ignore = "pv3 RED: Uproar gathers no stacks while it roars (live 0 as the roar ends; dotaoss 3, enough to roar again)"]
 fn uproar_gathers_no_stacks_while_it_roars() {
     let (mut s, [pb, foe]) = beast_and_lion();
     s.hero(foe).hit(pb, 120, DamageKind::Pure);
@@ -289,7 +288,6 @@ fn uproar_gathers_no_stacks_while_it_roars() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Uproar counts the blows of any unit a player owns (live a Warlock Golem's fists give stacks; dotaoss none)"]
 fn uproar_gathers_stacks_from_a_warlock_golem() {
     let (mut s, [pb, warlock]) = TestServer::arena([
         beast(),

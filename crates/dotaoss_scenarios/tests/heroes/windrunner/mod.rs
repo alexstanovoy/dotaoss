@@ -1679,7 +1679,6 @@ fn focus_fire_leaves_no_attacks_for_another_enemy_while_its_target_is_in_reach()
 }
 
 #[test]
-#[ignore = "pv3 RED: an illusion's death cuts the cooldown"]
 fn an_illusions_death_leaves_the_focus_fire_cooldown_as_it_was() {
     let (mut s, [windranger, foe]) = TestServer::arena([
         Seat::rad(Hero::WINDRUNNER)

@@ -748,7 +748,6 @@ fn ancient_seal_of_the_scepter_seals_beside_a_target_whose_linkens_sphere_blocke
 }
 
 #[test]
-#[ignore = "pv3 RED: Ancient Seal leaves the magic resistance of a Golem alone (live 268 from a Dagon; dotaoss 344)"]
 fn ancient_seal_leaves_the_magic_resistance_of_a_golem_alone() {
     // Live: a Golem keeps its 33% and a Familiar its 35%, as the tooltip says of creeps. Heroes and
     // the Spirit Bear lose theirs.

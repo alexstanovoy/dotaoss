@@ -1235,7 +1235,6 @@ fn cogs_beside(
 
 /// A cog lives off mana: a hero without any is shocked all the same, a creep is not.
 #[test]
-#[ignore = "pv3 RED: Power Cogs pass over a creep without mana (live 0; dotaoss 229)"]
 fn power_cogs_pass_over_a_creep_without_mana() {
     let (s, ogre) = cogs_beside(|s, sven| {
         let ogre = DemoUnit::Neutral {
@@ -1256,7 +1255,6 @@ fn power_cogs_pass_over_a_creep_without_mana() {
 
 /// An ancient creep, mana or none, is no prey of the cogs.
 #[test]
-#[ignore = "pv3 RED: Power Cogs pass over an ancient creep (live 0; dotaoss 212)"]
 fn power_cogs_pass_over_an_ancient_creep() {
     for kind in [NeutralKind::BlackDragon, NeutralKind::GraniteGolem] {
         let (s, ancient) = cogs_beside(|s, sven| {

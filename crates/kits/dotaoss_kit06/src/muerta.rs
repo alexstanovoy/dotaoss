@@ -319,7 +319,6 @@ impl World {
         if self.muerta.in_gunslinger
             || !self.alive(attacker)
             || !self.passive_active(attacker, Ab::GUNSLINGER)
-            || self.wears_illusion(attacker)
             || !self.gunslinger_enabled(attacker)
         {
             return;
@@ -771,8 +770,7 @@ impl World {
             }
             r.hit.push(other);
             self.magic_hit(r.owner, Ab::DEAD_SHOT, other, r.damage);
-            let is_hero = self.kind.get(other) == Some(&UnitKind::Hero);
-            if is_hero {
+            if self.matches_hero(other, dotaoss_core::HeroTest::Considered) {
                 if r.fear_ticks > 0 {
                     self.lay_stat_mod(other, fear_mod, r.owner, Ab::DEAD_SHOT, r.fear_ticks);
                     self.muerta.fears.retain(|f| f.victim != other);

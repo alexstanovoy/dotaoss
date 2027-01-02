@@ -165,11 +165,12 @@ impl World {
         if !self.alive(necro)
             || !self.has_ability_or_innate(necro, Ab::SADIST)
             || self.wears_illusion(necro)
+            || self.wears_illusion(fall.body)
             || !self.passive_active(necro, Ab::SADIST)
         {
             return;
         }
-        let stacks = if self.is_primary_hero(fall.root) {
+        let stacks = if self.is_primary_hero(fall.root) || self.is_spirit_bear(fall.body) {
             r::SADIST_HERO_MULTIPLIER
         } else {
             1

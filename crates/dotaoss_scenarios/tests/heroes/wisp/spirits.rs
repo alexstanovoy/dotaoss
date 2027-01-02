@@ -441,7 +441,6 @@ fn a_spirit_does_not_take_the_place_of_one_that_went_off() {
 
 /// The Spirits go off at heroes and brush whatever else they meet.
 #[test]
-#[ignore = "pv3 RED: the Spirits of Io burst on a Warlock Golem (live they brush it like a creep)"]
 fn spirits_go_round_past_a_warlock_golem() {
     let (mut s, [io, warlock]) = TestServer::arena([
         Seat::rad(HeroId::WISP).level(18).learn(Ab::WISP_SPIRITS, 4),

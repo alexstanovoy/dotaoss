@@ -774,7 +774,7 @@ impl World {
         let at = self.pos(unit)?;
         (self.alive(unit)
             && self.team.get(unit).is_some_and(|&team| team != side)
-            && self.kind.get(unit) == Some(&UnitKind::Hero)
+            && self.struck_by_area_spells(unit)
             && self.shows(side, unit)
             && !self
                 .stats

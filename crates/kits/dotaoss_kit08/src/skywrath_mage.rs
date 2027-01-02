@@ -18,8 +18,11 @@ impl World {
         let query = AreaQuery::enemies(zone.team, zone.center, reach, zone.pierces_bkb.into());
         let mut victims = self.area_targets(query);
         victims.retain(|&unit| !self.destroy_illusion_on_spell(zone.owner, unit, with));
-        if victims.iter().any(|&unit| self.is_real_hero(unit)) {
-            victims.retain(|&unit| self.is_real_hero(unit));
+        let hero = |unit| self.is_non_illusion_hero(unit) && !self.is_spirit_bear(unit);
+        if victims.iter().any(|&unit| hero(unit)) {
+            victims.retain(|&unit| hero(unit));
+        } else {
+            victims.retain(|&unit| !self.is_creep_hero(unit));
         }
         if !victims.is_empty() {
             let each = Damage::from_parts(zone.damage, zone.damage_fraction)
@@ -259,7 +262,7 @@ impl World {
             self.area_targets_from([])
         };
         for unit in std::iter::once(uc.target).chain(extras) {
-            let delta = if self.is_hero_or_creep_hero(unit) {
+            let delta = if self.is_hero(unit) {
                 resist_debuff
             } else {
                 StatDelta::ZERO

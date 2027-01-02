@@ -408,7 +408,6 @@ fn sturdy(seat: Seat) -> Seat {
 
 /// Sanity's Eclipse "deals damage to enemies", creeps among them.
 #[test]
-#[ignore = "pv3 RED: Sanity's Eclipse damages creeps (dotaoss heroes alone)"]
 fn sanity_eclipse_damages_a_lane_creep() {
     let (mut s, [od, foe]) = TestServer::arena([
         Seat::rad(HeroId::OBSIDIAN_DESTROYER)

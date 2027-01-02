@@ -612,7 +612,6 @@ fn striking_io() -> Seat {
 
 /// The blow of a tethered Spirit Bear has Io strike along, as a hero's does.
 #[test]
-#[ignore = "pv3 RED: Io does not strike along with a tethered Spirit Bear"]
 fn io_strikes_along_with_a_tethered_spirit_bear() {
     let (mut s, [io, druid, axe]) = TestServer::arena([
         striking_io(),

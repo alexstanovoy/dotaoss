@@ -771,7 +771,6 @@ fn melee_creep(s: &mut TestServer, seat: SeatHandle, spot: Vec2) -> UnitHandle {
 
 /// "The Death Ward can be controlled, and made to attack a specific target": a creep too.
 #[test]
-#[ignore = "pv3 RED: a Death Ward told to attack a creep does not"]
 fn death_ward_shoots_at_the_creep_it_is_told_to_attack() {
     let (mut s, [doctor, _foe]) = TestServer::arena([
         Seat::rad(HeroId::WITCH_DOCTOR)

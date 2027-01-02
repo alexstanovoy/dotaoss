@@ -414,7 +414,6 @@ fn storm_surge_damage_is_amplified_by_kaya_spell_amp() {
 /// Storm Surge strikes its trigger and two more, those of the trigger's own kind first: a creep's
 /// spell brings it down on creeps, with three heroes just as near.
 #[test]
-#[ignore = "pv3 RED: Storm Surge strikes units of its trigger's kind first (live a Harpy and two creeps; dotaoss three heroes)"]
 fn storm_surge_set_off_by_a_creep_strikes_creeps_before_heroes() {
     let (mut s, [razor, lion, sven, axe]) = TestServer::arena([
         Seat::rad(HeroId::RAZOR).level(20).learn(Ab::STORM_SURGE, 4),

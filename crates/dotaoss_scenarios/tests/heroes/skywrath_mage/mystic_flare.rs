@@ -289,7 +289,6 @@ fn mystic_flare_of_the_scepter_strikes_two_heroes_standing_in_the_first_flare_tw
 }
 
 #[test]
-#[ignore = "pv3 RED: Mystic Flare does not hurt a creep-hero (live 0, and its tooltip; dotaoss 980)"]
 fn mystic_flare_does_not_hurt_a_creep_hero() {
     // Live, and by the tooltip: a lone Golem, Spirit Bear or Familiar takes nothing.
     let mage = Seat::rad(HeroId::SKYWRATH_MAGE).learn(Ab::MYSTIC_FLARE, 3);

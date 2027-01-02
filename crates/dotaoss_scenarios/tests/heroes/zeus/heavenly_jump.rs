@@ -386,7 +386,6 @@ fn melee_creep(s: &mut TestServer, seat: SeatHandle, spot: Vec2) -> UnitHandle {
 
 /// Heavenly Jump shocks heroes first, and a Spirit Bear is one of them.
 #[test]
-#[ignore = "pv3 RED: Heavenly Jump takes a Spirit Bear for a creep"]
 fn heavenly_jump_shocks_a_spirit_bear_before_a_nearer_creep() {
     let zeus = Seat::rad(HeroId::ZEUS)
         .level(20)

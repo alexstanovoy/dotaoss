@@ -185,7 +185,9 @@ impl World {
     /// anything off him, Vengeful Spirit gains `steal_pct`% of his whole points of armor and of his
     /// attack damage.
     pub fn on_wave_of_terror_hit_hero(&mut self, owner: Entity, victim: Entity) {
-        if !self.alive(owner) || !self.is_hero(victim) || self.blocks_instant_effect(victim, false)
+        if !self.alive(owner)
+            || !self.is_real_hero(victim)
+            || self.blocks_instant_effect(victim, false)
         {
             return;
         }

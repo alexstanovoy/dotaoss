@@ -1299,7 +1299,6 @@ fn rolling_thunder_stands_still_while_fiends_grip_holds_pangolier() {
 /// A lane creep's attack hurts a rolled up Pangolier but does not send him off: only the attack of
 /// a hero, or of a hero's illusion, does.
 #[test]
-#[ignore = "pv3 RED: a creep's attack rolls Pangolier away"]
 fn roll_up_stays_in_place_when_a_lane_creep_attacks() {
     let (mut s, [pangolier, _]) = TestServer::arena([
         Seat::rad(Hero::PANGOLIER).level(20).shard(),
@@ -1319,7 +1318,6 @@ fn roll_up_stays_in_place_when_a_lane_creep_attacks() {
 
 /// Nor does the attack of a creep-hero: Warlock's golem.
 #[test]
-#[ignore = "pv3 RED: a golem's attack rolls Pangolier away"]
 fn roll_up_stays_in_place_when_a_golem_attacks() {
     let (mut s, [pangolier, warlock]) = TestServer::arena([
         Seat::rad(Hero::PANGOLIER).level(20).shard(),

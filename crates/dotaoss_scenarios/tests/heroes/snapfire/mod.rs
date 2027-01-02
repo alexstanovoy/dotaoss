@@ -1704,7 +1704,6 @@ fn stop_ends_mortimer_kisses() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Gobble Up refuses an enemy Golem (live refused; dotaoss swallows it)"]
 fn gobble_up_refuses_an_enemy_golem() {
     // Live: an enemy Golem, Spirit Bear or Familiar cannot be swallowed, one of an ally can.
     let snapfire = Seat::rad(Hero::SNAPFIRE).scepter();

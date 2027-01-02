@@ -53,18 +53,19 @@ impl World {
         if extra > 0 {
             let base_r = self.ability_cast_range(c, Ab::STIFLING_DAGGER, (lvl + 1) as u8, false);
             let r = self.reach_of(c, base_r);
-            let mut others: Vec<(bool, i64, Entity)> = self
+            let mut others: Vec<Entity> = self
                 .enemy_area_targets(c, uc.from, dotaoss_sim::game::Radius::aoe(r), true)
                 .into_iter()
                 .filter(|&e| e != uc.target && self.can_see_of(c, e))
-                .filter_map(|e| {
-                    let d2 = self.pos(e)?.distance_squared(uc.from);
-                    Some((self.kind.get(e) != Some(&UnitKind::Hero), d2, e))
-                })
                 .collect();
-            others.sort();
-            for (_, _, o) in others.into_iter().take(extra as usize) {
-                self.spawn_dagger(c, o, spd, false);
+            let mut choice = self.spell_choice_about(c, uc.target);
+            for _ in 0..extra {
+                if others.is_empty() {
+                    break;
+                }
+                let pick = choice.below(others.len() as u32) as usize;
+                let on = others.remove(pick);
+                self.spawn_dagger(c, on, spd, false);
             }
         }
         WENT_OFF
@@ -181,8 +182,7 @@ impl World {
     /// Ends Blur with an attack on `target`, unless that is one whose nearness makes Blur vanish
     /// anyway: it then goes on through its vanish buffer (Dota 7.42a, build 7029).
     pub fn break_blur_on_attack(&mut self, unit: Entity, target: Entity) {
-        let hero = self.is_hero_or_creep_hero(target);
-        if (hero && !self.is_non_illusion_hero(target)) || self.structure(target) {
+        if self.kind.get(target) == Some(&UnitKind::Roshan) || self.structure(target) {
             self.break_blur(unit);
         }
     }

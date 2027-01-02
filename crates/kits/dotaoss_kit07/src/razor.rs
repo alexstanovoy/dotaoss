@@ -226,9 +226,10 @@ impl World {
                 self.ability_reach(rz, AbilityId::STORM_SURGE, r::STORM_SURGE_RADIUS),
                 Pierce::NoBkb,
             )
-            .prefer_heroes()
             .seeking(rz),
         );
+        let hero = self.is_hero(src);
+        foes.sort_by_key(|&unit| self.is_hero(unit) != hero);
         if let Some(primary) = foes.iter().position(|&unit| unit == src) {
             foes[..=primary].rotate_right(1);
         }

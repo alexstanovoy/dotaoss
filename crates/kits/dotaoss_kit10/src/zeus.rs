@@ -213,7 +213,7 @@ impl World {
             .enemy_area_targets(caster, spot, dotaoss_sim::game::Radius::aoe(spread), true)
             .into_iter()
             .min_by_key(|&e| {
-                let is_hero = self.kind.get(e) == Some(&UnitKind::Hero);
+                let is_hero = self.is_hero(e);
                 let d2 = self.pos(e).map_or(i64::MAX, |p| spot.distance_squared(p));
                 (!is_hero, d2)
             });
@@ -318,7 +318,7 @@ impl World {
             self.enemy_area_targets(caster, pos, dotaoss_sim::game::Radius::aoe(range), true);
         cands.retain(|&e| self.can_see_of(caster, e));
         cands.sort_unstable_by_key(|&e| {
-            let is_hero = self.kind.get(e) == Some(&UnitKind::Hero);
+            let is_hero = self.is_hero(e);
             let d2 = self.pos(e).map_or(i64::MAX, |p| pos.distance_squared(p));
             (!is_hero, d2, e.index().0)
         });

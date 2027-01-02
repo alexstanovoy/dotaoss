@@ -420,7 +420,6 @@ fn wave_of_terror_steals_from_a_spirit_bear() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Wave of Terror steals from an image"]
 fn wave_of_terror_steals_nothing_from_an_image() {
     let (mut s, [vengeful, axe]) = TestServer::arena([
         stealing_vengeful_spirit(),

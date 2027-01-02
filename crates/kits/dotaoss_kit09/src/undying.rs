@@ -412,7 +412,7 @@ impl World {
             let Some(caster) = blow.source else {
                 continue;
             };
-            if self.alive(blow.target) && self.is_hero(blow.target) {
+            if self.alive(blow.target) {
                 self.lay_undying_bite(caster, blow.target);
             }
             if self.alive(caster) {
@@ -629,7 +629,8 @@ impl World {
             .map_or(0, dotaoss_core::Rank::index)
             .min(2);
         let d = &UNDYING_FLESH_GOLEM_V;
-        if dotaoss_core::Rank::learned(self.carried_level(by, Ab::TOMBSTONE)).is_some()
+        if self.kind.get(on) != Some(&UnitKind::Roshan)
+            && dotaoss_core::Rank::learned(self.carried_level(by, Ab::TOMBSTONE)).is_some()
             && self.lv_int(by, &d.spawn_zombie_on_attack, lvl) > 0
         {
             let z_dur = self.lv_ticks(by, &d.zombie_duration, lvl).max(30);

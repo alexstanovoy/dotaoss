@@ -299,7 +299,7 @@ impl World {
             if blow.reflected || blow.removal || !self.hostile(source, blow.target) {
                 continue;
             }
-            if blow.attack {
+            if blow.attack && self.is_hero(source) {
                 self.trigger_rollup_roll_away(blow.target, source);
             }
             if blow.amount > 0

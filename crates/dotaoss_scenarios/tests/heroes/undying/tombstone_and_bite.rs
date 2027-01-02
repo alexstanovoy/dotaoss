@@ -821,7 +821,6 @@ fn zombie_bite_turns_a_spirit_bear_into_a_zombie() {
 
 /// An ancient creep is bitten, not killed, and turned into a zombie.
 #[test]
-#[ignore = "pv3 RED: a bitten ancient creep wears the zombie debuff for 3 s (dotaoss: heroes only)"]
 fn zombie_bite_turns_an_ancient_creep_into_a_zombie() {
     let (mut s, [und, _foe]) = TestServer::arena([
         undying(),

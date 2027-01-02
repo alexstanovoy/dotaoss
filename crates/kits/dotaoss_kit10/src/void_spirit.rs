@@ -7,9 +7,7 @@ use dotaoss_core::{
     point_along, rules,
 };
 use dotaoss_proto::RelocationCause;
-use dotaoss_proto::{
-    AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2,
-};
+use dotaoss_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2};
 use dotaoss_sim::game::systems::void_spirit::{
     AetherPull, AetherRemnant, AstralMarkTarget, DissimilateState, MAX_AETHER_REMNANTS,
     MAX_AETHER_REMNANTS_PER_HERO, MAX_RESONANT_PULSES, ResonantPulseWave, dissimilate_portals,
@@ -544,7 +542,7 @@ impl World {
             / (100 * i64::from(rules::TICKS_PER_SECOND)))
         .max(1) as i32;
         for &e in in_gaze {
-            if self.kind.get(e) != Some(&UnitKind::Hero) {
+            if !self.is_hero_or_creep_hero(e) {
                 self.hits.push_back(Hit::spell_damage(
                     Some(r.owner),
                     dotaoss_core::Credit::Ability(AbilityId::AETHER_REMNANT),
@@ -600,7 +598,7 @@ impl World {
             }
             let trigger_target = in_gaze
                 .into_iter()
-                .find(|&e| !r.shard || self.kind.get(e) == Some(&UnitKind::Hero));
+                .find(|&e| !r.shard || self.is_hero_or_creep_hero(e));
             if let Some(victim) = trigger_target {
                 self.trigger_aether_remnant(r, victim, lvl, impact_dmg);
                 self.void_spirit.remnants.remove(idx);

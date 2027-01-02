@@ -3,7 +3,7 @@ use dotaoss_core::heroes::wisp::data::{
     WISP_OVERCHARGE_V, WISP_RELOCATE_V, WISP_SPIRITS_V, WISP_TETHER_V,
 };
 use dotaoss_core::{ModFlags, ModifierKind, StatDelta, per_tick, rules};
-use dotaoss_proto::{AbilityId, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
+use dotaoss_proto::{AbilityId, EffectId, Fixed, Inflictor, Target, Vec2};
 use dotaoss_sim::game::systems::cast_helpers::dist_units;
 use dotaoss_sim::game::systems::wisp::{
     MAX_SPIRIT_CREEP_TOUCHES, MAX_TETHER_BEAM_TOUCHES, MAX_WISP_RELOCATES, MAX_WISP_SPIRITS,
@@ -442,7 +442,7 @@ impl World {
             || self.wisp.tethers.is_empty()
             || !self.alive(attacker)
             || !self.alive(target)
-            || self.kind.get(attacker) != Some(&UnitKind::Hero)
+            || !self.is_hero(attacker)
         {
             return;
         }
@@ -771,7 +771,7 @@ impl World {
         let radius = self.lv_fixed(caster, &WISP_SPIRITS_V.hero_hit_radius, level);
         self.wisp_enemies_near(caster, pos, radius, candidates, false)
             .into_iter()
-            .any(|enemy| self.is_hero_or_creep_hero(enemy) && !self.wears_illusion(enemy))
+            .any(|enemy| self.is_real_hero(enemy))
     }
 
     fn spirit_hits_creeps(
@@ -794,7 +794,7 @@ impl World {
             candidates,
             true,
         ) {
-            if (self.is_hero_or_creep_hero(enemy) && !self.wears_illusion(enemy))
+            if self.is_real_hero(enemy)
                 || particle
                     .creep_touches
                     .iter()

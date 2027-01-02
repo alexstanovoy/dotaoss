@@ -509,7 +509,7 @@ impl World {
                     self.ensure_stats(other);
                 }
                 if wave.create_wards > 0
-                    && self.is_hero(other)
+                    && self.is_hero_or_creep_hero(other)
                     && self.entities.contains(wave.owner)
                     && let Some(ward_lvl) = self.learned_rank(wave.owner, Ab::PLAGUE_WARD)
                 {

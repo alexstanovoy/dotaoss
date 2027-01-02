@@ -626,7 +626,6 @@ fn mystic_snake_returns_the_mana_of_a_debuff_immune_hero() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Mystic Snake brings mana back from an image"]
 fn mystic_snake_returns_no_mana_of_an_image() {
     let (mut s, [medusa, foe]) = TestServer::arena([
         Seat::rad(HeroId::MEDUSA)

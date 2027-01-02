@@ -441,7 +441,6 @@ fn assert_blur_outlasts_an_attack_on(s: &mut TestServer, assassin: SeatHandle, t
 }
 
 #[test]
-#[ignore = "pv3 RED: an attack on an illusion ends Blur"]
 fn blur_outlasts_an_attack_on_an_illusion() {
     let (mut s, [assassin, lion]) = TestServer::arena([
         Seat::rad(HeroId::PHANTOM_ASSASSIN).level(20),
@@ -461,7 +460,6 @@ fn blur_outlasts_an_attack_on_an_illusion() {
 }
 
 #[test]
-#[ignore = "pv3 RED: an attack on a golem ends Blur"]
 fn blur_outlasts_an_attack_on_a_golem() {
     let (mut s, [assassin, warlock]) = TestServer::arena([
         Seat::rad(HeroId::PHANTOM_ASSASSIN).level(20),

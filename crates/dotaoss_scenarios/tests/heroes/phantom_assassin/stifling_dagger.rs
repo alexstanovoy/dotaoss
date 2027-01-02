@@ -367,7 +367,6 @@ fn stifling_dagger_l25l_extra_daggers_widen_with_gleipnir() {
 /// The two extra daggers fly at random visible enemies in reach. With three creeps and one hero to
 /// choose from, twelve casts that all pick the hero are no chance: that would be 1 in 4096.
 #[test]
-#[ignore = "pv3 RED: the extra daggers always pick a hero first"]
 fn stifling_dagger_l25l_extra_daggers_pick_enemies_at_random() {
     let (mut s, [assassin, target, hero]) = TestServer::arena([
         Seat::rad(HeroId::PHANTOM_ASSASSIN)

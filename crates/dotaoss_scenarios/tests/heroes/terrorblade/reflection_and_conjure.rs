@@ -446,7 +446,6 @@ fn reflection_passes_by_an_invisible_hero() {
 
 /// Reflection copies heroes, and no other creep-hero than the Spirit Bear.
 #[test]
-#[ignore = "pv3 RED: Reflection copies a Warlock Golem (live heroes and the Spirit Bear alone)"]
 fn reflection_passes_by_a_warlock_golem() {
     let (mut s, [terrorblade, warlock]) = TestServer::arena([
         Seat::rad(HeroId::TERRORBLADE)

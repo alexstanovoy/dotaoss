@@ -898,7 +898,7 @@ impl World {
             return false;
         }
         if let Some((center, radius)) = attack.arena {
-            return self.is_hero(target) && at.within(center, rules::units(radius));
+            return self.is_hero_or_creep_hero(target) && at.within(center, rules::units(radius));
         }
         if self.structure(target) {
             return self

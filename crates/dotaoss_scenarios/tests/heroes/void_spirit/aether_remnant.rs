@@ -203,7 +203,6 @@ fn with_spirit_bear(seats: [Seat; 2], bear_at: i32) -> (TestServer, [SeatHandle;
 }
 
 #[test]
-#[ignore = "pv3 RED: a Shard's Aether Remnant burns a Spirit Bear like a creep"]
 fn aether_remnant_with_a_shard_is_set_off_by_a_spirit_bear() {
     let (mut s, [void, _, _], bear) = with_spirit_bear(
         [

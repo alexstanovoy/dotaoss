@@ -291,7 +291,6 @@ fn dire(hero: HeroId) -> SeatSpec {
 
 /// Roshan's flesh raises no zombie.
 #[test]
-#[ignore = "pv3 RED: an attack of the Flesh Golem on Roshan raises no zombie (dotaoss 1)"]
 fn flesh_golem_raises_no_zombie_from_roshan() {
     let (mut s, [und, _foe]) = TestServer::arena([
         rad(HeroId::UNDYING)

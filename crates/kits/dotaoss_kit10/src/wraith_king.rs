@@ -327,8 +327,7 @@ impl World {
         if cur_charges >= max_charges {
             return;
         }
-        let is_enemy_hero =
-            fallen_kind == UnitKind::Hero && self.team.get(fallen) != self.team.get(wk);
+        let is_enemy_hero = self.is_hero(fallen) && self.team.get(fallen) != self.team.get(wk);
         let (next_charges, next_half) = if is_enemy_hero {
             (cur_charges.saturating_add(2).min(max_charges), cur_half)
         } else if cur_half > 0 {
@@ -464,7 +463,7 @@ impl World {
             {
                 let lifesteal_bp = self.vampiric_spirit_lifesteal_bp(wk);
                 if lifesteal_bp > 0 {
-                    let creep_pct = if self.kind.get(blow.target) == Some(&UnitKind::Hero) {
+                    let creep_pct = if self.is_hero(blow.target) {
                         100
                     } else {
                         rules::LIFESTEAL_CREEP_PCT
@@ -570,7 +569,9 @@ impl World {
         root: Entity,
         killer: Option<Entity>,
     ) -> bool {
-        if !self.is_primary_hero(root) || self.has_wraith_delay(entity) {
+        if (!self.is_primary_hero(root) && !self.is_spirit_bear(entity))
+            || self.has_wraith_delay(entity)
+        {
             return false;
         }
         // Break disables only Vampiric Spirit's lifesteal, never its Wraith Delay.
@@ -705,7 +706,7 @@ impl World {
         for enemy in self.enemy_area_targets(wk, at, dotaoss_sim::game::Radius::aoe(radius), false)
         {
             self.lay_stat_mod(enemy, slow_mod, wk, Ab::REINCARNATION, slow_ticks);
-            if self.is_non_illusion_hero(enemy) {
+            if self.matches_hero(enemy, dotaoss_core::HeroTest::Considered) {
                 if skel_per_hero > 0
                     && let (Some(bg_lvl), Some(epos)) = (bone_guard, self.pos(enemy))
                 {
@@ -762,8 +763,7 @@ impl World {
                     ally != wk
                         && self.alive(ally)
                         && self.team.get(ally) == Some(&side)
-                        && self.kind.get(ally) == Some(&UnitKind::Hero)
-                        && !self.wears_illusion(ally)
+                        && self.is_real_hero(ally)
                         && self.pos(ally).is_some_and(|p| p.within(at, reach))
                 })
                 .collect();

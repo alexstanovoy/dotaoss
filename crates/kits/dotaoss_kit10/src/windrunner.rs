@@ -519,7 +519,7 @@ impl World {
                 true
             }
         });
-        let hero_kill = self.is_hero(fallen);
+        let hero_kill = self.is_real_hero(fallen);
         for (caster, lvl) in ended {
             self.remove_focus_fire_effect(caster, RemovalReason::Teardown);
             let cd_red = self.lv_ticks(

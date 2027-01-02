@@ -434,7 +434,6 @@ fn melee_creep(s: &mut TestServer, seat: SeatHandle, spot: Vec2) -> UnitHandle {
 
 /// Cast on the ground, the bolt goes to the nearest enemy hero, which a Spirit Bear counts as.
 #[test]
-#[ignore = "pv3 RED: a Lightning Bolt cast on the ground takes a Spirit Bear for a creep"]
 fn lightning_bolt_on_the_ground_strikes_a_spirit_bear_before_a_nearer_creep() {
     let zeus = Seat::rad(HeroId::ZEUS)
         .level(20)

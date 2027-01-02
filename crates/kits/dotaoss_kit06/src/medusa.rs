@@ -492,7 +492,8 @@ impl World {
         if self.alive(target) && !self.blocks_instant_effect(target, false) {
             // 7.42a: Mystic Snake restores mana to Medusa based on each target's max mana without
             // draining the target's mana pool.
-            if let Some(max_mana) = self.stats.get(target).map(|st| st.max_mana)
+            if !self.wears_illusion(target)
+                && let Some(max_mana) = self.stats.get(target).map(|st| st.max_mana)
                 && max_mana > Fixed::ZERO
                 && snake.mana_steal_pct > 0
             {

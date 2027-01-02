@@ -1039,7 +1039,6 @@ fn toss_passes_by_an_invisible_enemy_tiny_does_not_see() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Toss picks up an ancient creep"]
 fn toss_passes_by_an_ancient_creep() {
     let (mut s, [tiny, sven, pudge]) = TestServer::arena([
         Seat::rad(HeroId::TINY).level(18).learn(Ab::TINY_TOSS, 4),
@@ -1060,7 +1059,6 @@ fn toss_passes_by_an_ancient_creep() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Toss picks up the familiars of Visage"]
 fn toss_passes_by_a_familiar() {
     let familiars = ability("visage_summon_familiars");
     let (mut s, [tiny, visage, sven, pudge]) = TestServer::arena([

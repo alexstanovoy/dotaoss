@@ -597,31 +597,40 @@ impl World {
         let limit = self.lv(caster, &data.max_duration, idx).0;
         let hero_bonus = self.lv(caster, &data.bonus_duration_per_hero, idx).0;
         let creep_bonus = self.lv(caster, &data.bonus_duration_per_creep, idx).0;
-        let Some(duration) = self
+        let Some(at) = self
             .winter_wyvern
             .curse_durations
-            .iter_mut()
-            .find(|duration| duration.target == cursed)
+            .iter()
+            .position(|duration| duration.target == cursed)
         else {
             return;
         };
-        let before = duration.duration_ms;
+        let before = self.winter_wyvern.curse_durations[at].duration_ms;
         for &ally in allies {
+            let duration = &self.winter_wyvern.curse_durations[at];
             if duration.duration_ms >= limit || duration.entrants.len() == MAX_CURSE_ENTRANTS {
                 break;
             }
             if duration.entrants.contains(&ally) {
                 continue;
             }
-            let bonus = match self.kind.get(ally).copied() {
-                Some(UnitKind::Hero) => hero_bonus,
-                Some(kind) if dotaoss_core::kind_def(kind).creep => creep_bonus,
-                _ => continue,
+            let bonus = if self.is_hero(ally) {
+                hero_bonus
+            } else if self
+                .kind
+                .get(ally)
+                .is_some_and(|&kind| dotaoss_core::kind_def(kind).creep)
+            {
+                creep_bonus
+            } else {
+                continue;
             };
+            let duration = &mut self.winter_wyvern.curse_durations[at];
             duration.entrants.push(ally);
             duration.duration_ms = (duration.duration_ms + bonus).min(limit);
         }
-        if duration.duration_ms == before {
+        let after = self.winter_wyvern.curse_durations[at].duration_ms;
+        if after == before {
             return;
         }
         let Some(curse) = self.modifiers.get_mut(cursed).and_then(|mods| {
@@ -632,7 +641,7 @@ impl World {
         };
         // Status resistance shortens the curse as it is laid, and nothing of what its allies add.
         let ticks = |milliseconds| dotaoss_core::Dec(milliseconds).secs().ticks();
-        curse.prolong(ticks(duration.duration_ms).saturating_sub(ticks(before)));
+        curse.prolong(ticks(after).saturating_sub(ticks(before)));
     }
 
     /// Per-tick maintenance: Winter's Curse taunt aura

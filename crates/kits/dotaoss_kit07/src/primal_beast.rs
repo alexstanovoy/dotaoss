@@ -393,6 +393,7 @@ impl World {
             || !self.alive(unit)
             || self.wears_illusion(unit)
             || !self.passive_active(unit, Ab::UPROAR)
+            || self.has_effect(unit, Ef::UPROAR_ROAR)
         {
             return;
         }
@@ -436,7 +437,7 @@ impl World {
                 || !self.alive(target)
                 || self.wears_illusion(target)
                 || !self.passive_active(target, Ab::UPROAR)
-                || !self.is_hero(attacker)
+                || !self.is_player_owned_unit(attacker)
             {
                 continue;
             }

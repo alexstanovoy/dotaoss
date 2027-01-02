@@ -740,6 +740,12 @@ impl World {
             .iter()
             .filter(|&enemy| {
                 self.valid_area_enemy(side, enemy, false)
+                    && (self.is_hero(enemy)
+                        || (!self.is_ancient(enemy)
+                            && self
+                                .stats
+                                .get(enemy)
+                                .is_some_and(|stats| stats.max_mana > Fixed::ZERO)))
                     && !self.blocks_instant_effect(enemy, false)
                     && !shocked.contains(&enemy)
                     && !self.has_effect(enemy, Ef::POWER_COG_PUSH)

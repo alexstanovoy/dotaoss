@@ -540,7 +540,7 @@ impl World {
         let Some(&kind) = self.kind.get(on) else {
             return false;
         };
-        if kind == UnitKind::Hero {
+        if self.is_hero_or_creep_hero(on) {
             self.team.get(on) == Some(&caster_side)
                 && !self.blocks_ally_targeting(on)
                 && !self.in_duel(on)

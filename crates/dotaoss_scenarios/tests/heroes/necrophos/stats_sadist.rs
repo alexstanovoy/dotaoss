@@ -226,7 +226,6 @@ fn manta_images(s: &mut TestServer, owner: SeatHandle) -> [UnitHandle; 2] {
 
 /// Live: an illusion killed by Necrophos leaves him without a stack, a creep gives one.
 #[test]
-#[ignore = "pv3 RED: Necrophos gains a Sadist stack for killing an illusion"]
 fn sadist_gives_nothing_for_an_illusion() {
     let (mut s, [necrophos, foe]) = TestServer::arena([
         rad(HeroId::NECROPHOS).level(10),
@@ -253,7 +252,6 @@ fn bear_at(s: &mut TestServer, druid: SeatHandle, east: i32) -> UnitHandle {
 
 /// Live: four stacks for a Spirit Bear, as for a hero; one for a golem.
 #[test]
-#[ignore = "pv3 RED: Sadist counts a Spirit Bear as a hero (live 4 stacks; dotaoss 1)"]
 fn sadist_counts_a_spirit_bear_as_a_hero() {
     let (mut s, [necrophos, druid]) = TestServer::arena([
         Seat::rad(HeroId::NECROPHOS).level(10),

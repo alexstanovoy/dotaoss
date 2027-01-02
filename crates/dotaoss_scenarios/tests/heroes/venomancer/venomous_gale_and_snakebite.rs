@@ -552,7 +552,6 @@ fn venomous_gale_shard_wards_stand_on_both_sides_of_its_path() {
 
 /// The Shard's Gale leaves its two wards at creep-heroes too.
 #[test]
-#[ignore = "pv3 RED: the Shard's Venomous Gale leaves no wards at a Warlock Golem (live two)"]
 fn venomous_gale_shard_raises_wards_at_a_warlock_golem() {
     let (mut s, [venomancer, warlock]) = TestServer::arena([
         Seat::rad(HeroId::VENOMANCER)

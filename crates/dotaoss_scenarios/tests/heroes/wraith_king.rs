@@ -1348,7 +1348,6 @@ fn call_bear(s: &mut TestServer, druid: SeatHandle) -> UnitHandle {
 
 /// Vampiric Spirit mends in full off a creep-hero's curse, as it does off its master's.
 #[test]
-#[ignore = "pv3 RED: the curse on a Spirit Bear mends Wraith King at the rate of a creep"]
 fn mortal_strike_curse_on_a_spirit_bear_mends_at_the_rate_of_a_hero() {
     let (mut s, [wk, druid]) = TestServer::arena([
         wraith_king(20).learn(Ab::MORTAL_STRIKE, 4).shard(),
@@ -1458,7 +1457,6 @@ fn wraith_delay_leaves_a_silence_on() {
 
 /// The aura of Aghanim's Scepter puts off the death of a Spirit Bear as it does a hero's.
 #[test]
-#[ignore = "pv3 RED: a Spirit Bear dies inside the wraith aura of Aghanim's Scepter"]
 fn scepter_wraith_aura_holds_an_allied_spirit_bear() {
     let (mut s, [_wk, druid, foe]) = TestServer::arena([
         wraith_king(20).scepter(),
@@ -1512,7 +1510,6 @@ fn melee_creep(s: &mut TestServer, seat: SeatHandle, spot: Vec2) -> UnitHandle {
 
 /// A Spirit Bear slain is a hero slain: two charges, where a creep is half of one.
 #[test]
-#[ignore = "pv3 RED: Bone Guard counts a Spirit Bear slain as a creep"]
 fn bone_guard_gains_two_charges_from_a_spirit_bear() {
     let wk = wraith_king(20).learn(Ab::BONE_GUARD, 4);
     let (mut s, wk, bear) = against_a_bear(wk, arena_east(300));
@@ -1527,7 +1524,6 @@ fn bone_guard_gains_two_charges_from_a_spirit_bear() {
 
 /// With a Shard skeletons rise beside creep-heroes as beside heroes.
 #[test]
-#[ignore = "pv3 RED: Reincarnation raises no skeletons beside a Warlock Golem (live four)"]
 fn reincarnation_raises_skeletons_beside_a_warlock_golem() {
     let (mut s, [wraith_king, warlock]) = TestServer::arena([
         Seat::rad(HeroId::WRAITH_KING)

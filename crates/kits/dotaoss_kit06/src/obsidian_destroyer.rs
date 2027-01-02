@@ -5,7 +5,7 @@ use dotaoss_core::heroes::obsidian_destroyer::data::{
 };
 use dotaoss_core::heroes::obsidian_destroyer::stats::PrisonForm;
 use dotaoss_core::{BarrierKind, Dispel, Laying, ModFlags, ModifierKind, rules};
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target};
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::systems::obsidian_destroyer::{
     AstralManaSteal, AstralPrison, MAX_ASTRAL_PRISONS, MAX_ASTRAL_STEALS,
@@ -403,11 +403,12 @@ impl World {
         let mult_milli = self.lv(caster, &data.damage_multiplier, idx).0;
         let caster_max_mp = self.stats.get(caster).map_or(0, |s| s.max_mana.to_int());
 
-        let mut victims =
-            self.enemy_area_targets(caster, aim, dotaoss_sim::game::Radius::aoe(radius), true);
-        victims.retain(|&e| self.kind.get(e) == Some(&UnitKind::Hero));
+        let mut victims: Vec<Entity> = self
+            .enemy_area_targets(caster, aim, dotaoss_sim::game::Radius::aoe(radius), true)
+            .into_iter()
+            .collect();
 
-        // Sanity's Eclipse also hits enemy heroes currently banished in Astral Imprisonment.
+        // Sanity's Eclipse also hits enemies currently banished in Astral Imprisonment.
         let wide_r = self.ability_reach(caster, AbilityId::SANITY_ECLIPSE, radius);
         let imprisoned: Vec<Entity> = self
             .obsidian_destroyer
@@ -417,7 +418,6 @@ impl World {
                 let bound = self.hull.get(p.victim).map_or(Fixed::ZERO, |h| h.bound);
                 self.foes(caster, p.victim)
                     && self.alive(p.victim)
-                    && self.kind.get(p.victim) == Some(&UnitKind::Hero)
                     && self
                         .pos(p.victim)
                         .is_some_and(|pos| pos.within(aim, wide_r + bound))

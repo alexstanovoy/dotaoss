@@ -100,7 +100,9 @@ impl World {
     pub fn cast_repel(&mut self, cast: CastCx) -> CastResult {
         let (caster, level) = (cast.caster, cast.level);
         let uc = self.unit_aimed(cast)?;
-        if self.team.get(uc.target) != self.team.get(caster) || !self.is_hero(uc.target) {
+        if self.team.get(uc.target) != self.team.get(caster)
+            || !self.is_hero_or_creep_hero(uc.target)
+        {
             return None;
         }
         let duration = self.lv_ticks(caster, &REPEL_V.duration, level);

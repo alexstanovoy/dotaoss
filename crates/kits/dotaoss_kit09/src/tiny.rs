@@ -184,6 +184,7 @@ impl World {
                 u != caster
                     && self.alive(u)
                     && !self.is_tossed(u)
+                    && !self.is_ancient(u)
                     && self
                         .kind
                         .get(u)

@@ -1625,7 +1625,6 @@ fn manta_images(s: &mut TestServer, owner: SeatHandle) -> [UnitHandle; 2] {
 
 /// Live: the illusion is struck, wears no fear, and the hero 400 units behind it is struck and feared.
 #[test]
-#[ignore = "pv3 RED: an illusion stops the Dead Shot ricochet"]
 fn dead_shot_ricochet_passes_through_an_illusion() {
     let (mut s, [muerta, first, decoy, behind]) = TestServer::arena([
         rad(Hero::MUERTA).level(10).learn(Ab::DEAD_SHOT, 4),
@@ -1648,7 +1647,6 @@ fn dead_shot_ricochet_passes_through_an_illusion() {
 
 /// Live: the bear is struck and feared, and nobody behind it is touched.
 #[test]
-#[ignore = "pv3 RED: the Dead Shot ricochet flies on through a Spirit Bear and does not fear it"]
 fn dead_shot_ricochet_fears_a_spirit_bear() {
     let (mut s, [muerta, first, druid]) = TestServer::arena([
         rad(Hero::MUERTA).level(10).learn(Ab::DEAD_SHOT, 4),
@@ -1665,7 +1663,6 @@ fn dead_shot_ricochet_fears_a_spirit_bear() {
 
 /// Live: of 35 swings of an illusion with rank 4, 17 fired the second gun too.
 #[test]
-#[ignore = "pv3 RED: Muerta's illusions never fire the second gun of Gunslinger"]
 fn gunslinger_fires_the_second_gun_of_an_illusion() {
     let (mut s, [muerta, foe]) = TestServer::arena([
         rad(Hero::MUERTA)

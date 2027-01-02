@@ -58,11 +58,7 @@ impl World {
         let slow_mod = self.laid_mod(Ef::REFLECTION_SLOW, caster, lvl);
         let mut enemies =
             self.enemy_area_targets(caster, aim, dotaoss_sim::game::Radius::aoe(radius), true);
-        enemies.retain(|&e| {
-            self.is_hero_or_creep_hero(e)
-                && !self.wears_illusion(e)
-                && !self.reflection_suppressed(e)
-        });
+        enemies.retain(|&e| self.is_real_hero(e) && !self.reflection_suppressed(e));
         for enemy in enemies {
             self.start_reflection(
                 ReflectionLink {
