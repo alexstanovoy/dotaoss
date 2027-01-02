@@ -170,12 +170,17 @@ impl QuicServer {
     }
 
     /// Completes the QUIC handshake (and HTTP/3 WebTransport upgrade for `b"h3"` peers), validating
-    /// path and origin and returning HTTP/3 `403` on rejection.
+    /// path and origin and returning HTTP/3 `403` on rejection. All stages share a single
+    /// `handshake_timeout` deadline.
     pub async fn complete_handshake(
         &self,
         incoming: quinn::Incoming,
     ) -> Result<AcceptedPeer, AcceptError> {
-        let conn = incoming.await.map_err(AcceptError::Handshake)?;
+        let deadline = h3::deadline_after(self.state.config.handshake_timeout);
+        let Ok(conn_res) = tokio::time::timeout_at(deadline, incoming).await else {
+            return Err(AcceptError::Handshake(quinn::ConnectionError::TimedOut));
+        };
+        let conn = conn_res.map_err(AcceptError::Handshake)?;
         let alpn = negotiated_alpn(&conn);
         if alpn.as_deref() == Some(self.state.config.native_alpn.as_slice()) {
             return Ok(AcceptedPeer::Native(Peer::native(conn)));
@@ -185,10 +190,9 @@ impl QuicServer {
             return Err(AcceptError::UnknownProtocol);
         }
 
-        let Some(asked) = h3::accept(conn, self.state.config.handshake_timeout).await else {
+        let Some(asked) = h3::accept_until(conn, deadline).await else {
             return Err(AcceptError::WebHandshakeFailed);
         };
-        self.log_first_browser_settings(&asked.request, &asked.settings);
 
         if !path_matches(&asked.request.path, self.state.config.web_path.as_bytes()) {
             asked.refuse().await;
@@ -204,6 +208,7 @@ impl QuicServer {
         let Some(session) = asked.welcome().await else {
             return Err(AcceptError::WelcomeFailed);
         };
+        self.log_first_browser_settings(&request, &settings);
         Ok(AcceptedPeer::Web {
             peer: Peer::web(session),
             request,

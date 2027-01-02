@@ -25,6 +25,14 @@ fn loopback() -> SocketAddr {
 }
 
 fn h3_client(cert_der: rustls::pki_types::CertificateDer<'static>, alpn: &[u8]) -> quinn::Endpoint {
+    h3_client_with_window(cert_der, alpn, None)
+}
+
+fn h3_client_with_window(
+    cert_der: rustls::pki_types::CertificateDer<'static>,
+    alpn: &[u8],
+    receive_window: Option<u32>,
+) -> quinn::Endpoint {
     let mut roots = rustls::RootCertStore::empty();
     roots.add(cert_der).expect("add self-signed cert");
     let provider = Arc::new(rustls::crypto::ring::default_provider());
@@ -36,7 +44,14 @@ fn h3_client(cert_der: rustls::pki_types::CertificateDer<'static>, alpn: &[u8]) 
     tls.alpn_protocols = vec![alpn.to_vec()];
     let crypto = quinn::crypto::rustls::QuicClientConfig::try_from(tls).expect("quic client tls");
     let mut config = quinn::ClientConfig::new(Arc::new(crypto));
-    config.transport_config(TransportLimits::default().build().expect("transport"));
+    if let Some(window) = receive_window {
+        let mut transport = quinn::TransportConfig::default();
+        transport.keep_alive_interval(Some(Duration::from_secs(2)));
+        transport.receive_window(window.into());
+        config.transport_config(Arc::new(transport));
+    } else {
+        config.transport_config(TransportLimits::default().build().expect("transport"));
+    }
     let mut endpoint = quinn::Endpoint::client(loopback()).expect("bind client");
     endpoint.set_default_client_config(config);
     endpoint
@@ -57,7 +72,11 @@ fn literal(name: &str, value: &str) -> Vec<u8> {
     out
 }
 
-fn framed_connect_request(path: &str, origin: Option<&str>) -> Vec<u8> {
+fn framed_connect_request_with_ua(
+    path: &str,
+    origin: Option<&str>,
+    user_agent: Option<&str>,
+) -> Vec<u8> {
     let mut headers = vec![0, 0, 0xc0 | 15, 0xc0 | 23];
     // Static name ref 0 (:authority) and 1 (:path).
     headers.push(0x50);
@@ -70,11 +89,18 @@ fn framed_connect_request(path: &str, origin: Option<&str>) -> Vec<u8> {
     if let Some(origin) = origin {
         headers.extend_from_slice(&literal("origin", origin));
     }
+    if let Some(ua) = user_agent {
+        headers.extend_from_slice(&literal("user-agent", ua));
+    }
     let mut frame = Vec::new();
     write_quic_varint(&mut frame, FRAME_HEADERS);
     write_quic_varint(&mut frame, headers.len() as u64);
     frame.extend_from_slice(&headers);
     frame
+}
+
+fn framed_connect_request(path: &str, origin: Option<&str>) -> Vec<u8> {
+    framed_connect_request_with_ua(path, origin, None)
 }
 
 /// Drives a raw H3 client sending arbitrary uni-streams and an optional request bi-stream
@@ -786,4 +812,477 @@ fn der_to_pem(label: &str, der: &[u8]) -> String {
     }
     pem.push_str(&format!("-----END {label}-----\n"));
     pem
+}
+
+fn run_paused<F: std::future::Future<Output = ()>>(future: F) {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .start_paused(true)
+        .build()
+        .expect("paused tokio runtime")
+        .block_on(future);
+}
+
+#[test]
+fn hostile_page_tiny_receive_window_cannot_stall_accept_or_close() {
+    run_paused(async {
+        // 1. 21-byte window (just enough for server SETTINGS, blocks 200 OK welcome write).
+        {
+            let cert =
+                ServerCertificate::self_signed(&["localhost", "127.0.0.1"], SELF_SIGNED_DAYS)
+                    .expect("cert");
+            let leaf = cert.chain()[0].clone();
+            let mut cfg = ServerConfig::new(TEST_ALPN, TEST_PATH, cert);
+            cfg.handshake_timeout = Duration::from_millis(300);
+            let server = QuicServer::bind(loopback(), cfg).expect("bind server");
+            let addr = server.local_addr().expect("addr");
+
+            let client = h3_client_with_window(leaf, WEBTRANSPORT_ALPN, Some(21));
+            let accept_task = tokio::spawn(async move { server.accept().await });
+
+            let conn = client
+                .connect(addr, "localhost")
+                .expect("connect")
+                .await
+                .expect("connected");
+            let mut ctrl = conn.open_uni().await.expect("open uni");
+            ctrl.write_all(CLIENT_SETTINGS_WITH_DATAGRAMS)
+                .await
+                .expect("settings");
+            let (mut send, _recv) = conn.open_bi().await.expect("open bi");
+            send.write_all(&framed_connect_request(
+                TEST_PATH,
+                Some("http://127.0.0.1:8080"),
+            ))
+            .await
+            .expect("request");
+
+            let outcome = tokio::time::timeout(Duration::from_secs(5), accept_task)
+                .await
+                .expect("welcome with 21-byte window must not hang accept()")
+                .expect("no panic")
+                .expect("incoming");
+            assert!(
+                matches!(outcome, Err(AcceptError::WelcomeFailed)),
+                "expected WelcomeFailed, got {:?}",
+                outcome.err()
+            );
+            drop((ctrl, send, conn, client));
+        }
+
+        // 2. 21-byte window with wrong path (blocks 403 refuse write).
+        {
+            let cert =
+                ServerCertificate::self_signed(&["localhost", "127.0.0.1"], SELF_SIGNED_DAYS)
+                    .expect("cert");
+            let leaf = cert.chain()[0].clone();
+            let mut cfg = ServerConfig::new(TEST_ALPN, TEST_PATH, cert);
+            cfg.handshake_timeout = Duration::from_millis(300);
+            let server = QuicServer::bind(loopback(), cfg).expect("bind server");
+            let addr = server.local_addr().expect("addr");
+
+            let client = h3_client_with_window(leaf, WEBTRANSPORT_ALPN, Some(21));
+            let accept_task = tokio::spawn(async move { server.accept().await });
+
+            let conn = client
+                .connect(addr, "localhost")
+                .expect("connect")
+                .await
+                .expect("connected");
+            let mut ctrl = conn.open_uni().await.expect("open uni");
+            ctrl.write_all(CLIENT_SETTINGS_WITH_DATAGRAMS)
+                .await
+                .expect("settings");
+            let (mut send, _recv) = conn.open_bi().await.expect("open bi");
+            send.write_all(&framed_connect_request(
+                "/elsewhere",
+                Some("http://127.0.0.1:8080"),
+            ))
+            .await
+            .expect("request");
+
+            let outcome = tokio::time::timeout(Duration::from_secs(5), accept_task)
+                .await
+                .expect("refuse with 21-byte window must not hang accept()")
+                .expect("no panic")
+                .expect("incoming");
+            assert!(
+                matches!(outcome, Err(AcceptError::RejectedPath)),
+                "expected RejectedPath, got {:?}",
+                outcome.err()
+            );
+            drop((ctrl, send, conn, client));
+        }
+
+        // 3. 26-byte window (21 settings + 5 bytes 200 OK; blocks close capsule write).
+        {
+            let cert =
+                ServerCertificate::self_signed(&["localhost", "127.0.0.1"], SELF_SIGNED_DAYS)
+                    .expect("cert");
+            let leaf = cert.chain()[0].clone();
+            let mut cfg = ServerConfig::new(TEST_ALPN, TEST_PATH, cert);
+            cfg.handshake_timeout = Duration::from_millis(300);
+            let server = QuicServer::bind(loopback(), cfg).expect("bind server");
+            let addr = server.local_addr().expect("addr");
+
+            let client = h3_client_with_window(leaf, WEBTRANSPORT_ALPN, Some(26));
+            let server_task = tokio::spawn(async move {
+                let peer = server
+                    .accept()
+                    .await
+                    .expect("incoming")
+                    .expect("accepted with 26-byte window")
+                    .into_peer();
+                peer.close(7, b"bye").await;
+            });
+
+            let conn = client
+                .connect(addr, "localhost")
+                .expect("connect")
+                .await
+                .expect("connected");
+            let mut ctrl = conn.open_uni().await.expect("open uni");
+            ctrl.write_all(CLIENT_SETTINGS_WITH_DATAGRAMS)
+                .await
+                .expect("settings");
+            let (mut send, _recv) = conn.open_bi().await.expect("open bi");
+            send.write_all(&framed_connect_request(
+                TEST_PATH,
+                Some("http://127.0.0.1:8080"),
+            ))
+            .await
+            .expect("request");
+
+            tokio::time::timeout(Duration::from_secs(5), server_task)
+                .await
+                .expect("close() with 26-byte window must not hang")
+                .expect("no panic");
+            // Server must have closed the underlying QUIC connection when CLOSE_GRACE expired.
+            let _ = tokio::time::timeout(Duration::from_secs(5), conn.closed())
+                .await
+                .expect("client must observe QUIC connection close");
+            drop((ctrl, send, conn, client));
+        }
+
+        // 4. 21-byte window with malformed request (missing :protocol) must not stall on 403 write.
+        {
+            let cert =
+                ServerCertificate::self_signed(&["localhost", "127.0.0.1"], SELF_SIGNED_DAYS)
+                    .expect("cert");
+            let leaf = cert.chain()[0].clone();
+            let mut cfg = ServerConfig::new(TEST_ALPN, TEST_PATH, cert);
+            cfg.handshake_timeout = Duration::from_millis(300);
+            let server = QuicServer::bind(loopback(), cfg).expect("bind server");
+            let addr = server.local_addr().expect("addr");
+
+            let client = h3_client_with_window(leaf, WEBTRANSPORT_ALPN, Some(21));
+            let accept_task = tokio::spawn(async move { server.accept().await });
+
+            let conn = client
+                .connect(addr, "localhost")
+                .expect("connect")
+                .await
+                .expect("connected");
+            let mut ctrl = conn.open_uni().await.expect("open uni");
+            ctrl.write_all(CLIENT_SETTINGS_WITH_DATAGRAMS)
+                .await
+                .expect("settings");
+            let (mut send, _recv) = conn.open_bi().await.expect("open bi");
+            let mut missing_proto = vec![0, 0, 0xc0 | 15, 0xc0 | 23, 0x50, 1, b'h', 0xc0 | 1];
+            let mut frame = Vec::new();
+            write_quic_varint(&mut frame, FRAME_HEADERS);
+            write_quic_varint(&mut frame, missing_proto.len() as u64);
+            frame.append(&mut missing_proto);
+            send.write_all(&frame).await.expect("request");
+
+            let outcome = tokio::time::timeout(Duration::from_secs(5), accept_task)
+                .await
+                .expect("malformed request with 21-byte window must not hang accept()")
+                .expect("no panic")
+                .expect("incoming");
+            assert!(
+                matches!(outcome, Err(AcceptError::WebHandshakeFailed)),
+                "expected WebHandshakeFailed, got {:?}",
+                outcome.err()
+            );
+            drop((ctrl, send, conn, client));
+        }
+
+        // 5. Stalled QUIC handshake (only initial packet arrives): bounded by handshake_timeout.
+        {
+            let cert =
+                ServerCertificate::self_signed(&["localhost", "127.0.0.1"], SELF_SIGNED_DAYS)
+                    .expect("cert");
+            let leaf = cert.chain()[0].clone();
+            let mut cfg = ServerConfig::new(TEST_ALPN, TEST_PATH, cert);
+            cfg.handshake_timeout = Duration::from_millis(200);
+            let server = QuicServer::bind(loopback(), cfg).expect("bind server");
+            let server_addr = server.local_addr().expect("addr");
+
+            // One-packet UDP relay: forwards only the first client Initial packet, drops the rest.
+            let relay = tokio::net::UdpSocket::bind(loopback())
+                .await
+                .expect("bind relay");
+            let relay_addr = relay.local_addr().expect("relay addr");
+            let relay_task = tokio::spawn(async move {
+                let mut buf = [0u8; 2048];
+                if let Ok((n, _from)) = relay.recv_from(&mut buf).await {
+                    let _sent = relay.send_to(&buf[..n], server_addr).await;
+                }
+                // Hold socket open without forwarding any reply/handshake packets.
+                tokio::time::sleep(Duration::from_secs(60)).await;
+            });
+
+            let client = h3_client(leaf, WEBTRANSPORT_ALPN);
+            let _dialing = client
+                .connect(relay_addr, "localhost")
+                .expect("start connect");
+
+            let incoming = tokio::time::timeout(Duration::from_secs(2), server.accept_incoming())
+                .await
+                .expect("incoming arrived")
+                .expect("some incoming");
+            let outcome =
+                tokio::time::timeout(Duration::from_secs(2), server.complete_handshake(incoming))
+                    .await
+                    .expect("complete_handshake must enforce handshake_timeout on incoming.await");
+            assert!(
+                matches!(
+                    outcome,
+                    Err(AcceptError::Handshake(quinn::ConnectionError::TimedOut))
+                ),
+                "expected Handshake(TimedOut), got {:?}",
+                outcome.err()
+            );
+            relay_task.abort();
+            drop(client);
+        }
+    });
+}
+
+#[test]
+fn hostile_page_malformed_request_receives_403() {
+    run_async(async {
+        let mut missing_proto = vec![0, 0, 0xc0 | 15, 0xc0 | 23, 0x50, 1, b'h', 0xc0 | 1];
+        let mut frame_missing = Vec::new();
+        write_quic_varint(&mut frame_missing, FRAME_HEADERS);
+        write_quic_varint(&mut frame_missing, missing_proto.len() as u64);
+        frame_missing.append(&mut missing_proto);
+
+        let mut dup_path = vec![
+            0,
+            0,
+            0xc0 | 15,
+            0xc0 | 23,
+            0x50,
+            1,
+            b'h',
+            0xc0 | 1,
+            0xc0 | 1,
+        ];
+        dup_path.extend_from_slice(&literal(":protocol", "webtransport"));
+        let mut frame_dup_path = Vec::new();
+        write_quic_varint(&mut frame_dup_path, FRAME_HEADERS);
+        write_quic_varint(&mut frame_dup_path, dup_path.len() as u64);
+        frame_dup_path.append(&mut dup_path);
+
+        let mut dup_ua = vec![0, 0, 0xc0 | 15, 0xc0 | 23, 0x50, 1, b'h', 0xc0 | 1];
+        dup_ua.extend_from_slice(&literal(":protocol", "webtransport"));
+        dup_ua.extend_from_slice(&literal("origin", "http://127.0.0.1:8080"));
+        dup_ua.extend_from_slice(&literal("user-agent", "Firefox/120"));
+        dup_ua.extend_from_slice(&literal("user-agent", "Chrome/120"));
+        let mut frame_dup_ua = Vec::new();
+        write_quic_varint(&mut frame_dup_ua, FRAME_HEADERS);
+        write_quic_varint(&mut frame_dup_ua, dup_ua.len() as u64);
+        frame_dup_ua.append(&mut dup_ua);
+
+        for (case, frame) in [
+            ("missing :protocol", frame_missing),
+            ("duplicate :path", frame_dup_path),
+            ("duplicate user-agent", frame_dup_ua),
+        ] {
+            let cert =
+                ServerCertificate::self_signed(&["localhost", "127.0.0.1"], SELF_SIGNED_DAYS)
+                    .expect("cert");
+            let leaf = cert.chain()[0].clone();
+            let server =
+                QuicServer::bind(loopback(), ServerConfig::new(TEST_ALPN, TEST_PATH, cert))
+                    .expect("bind server");
+            let addr = server.local_addr().expect("addr");
+            let accepted = tokio::spawn(async move { server.accept().await.expect("incoming") });
+
+            let client = h3_client(leaf, WEBTRANSPORT_ALPN);
+            let conn = client
+                .connect(addr, "localhost")
+                .expect("connect")
+                .await
+                .expect("connected");
+            let mut ctrl = conn.open_uni().await.expect("open uni");
+            ctrl.write_all(CLIENT_SETTINGS_WITH_DATAGRAMS)
+                .await
+                .expect("settings");
+            let (mut send, mut recv) = conn.open_bi().await.expect("open bi");
+            send.write_all(&frame).await.expect("request");
+
+            let response = tokio::time::timeout(hang_guard(), recv.read_to_end(64))
+                .await
+                .expect("403 response did not hang")
+                .expect("read response");
+            assert_eq!(
+                response,
+                vec![0x01, 0x04, 0x00, 0x00, 0xff, 0x05],
+                "{case}: expected HTTP/3 :status 403"
+            );
+            conn.close(0u32.into(), b"done");
+
+            let outcome = tokio::time::timeout(hang_guard(), accepted)
+                .await
+                .expect("server join")
+                .expect("no panic");
+            assert!(
+                matches!(outcome, Err(AcceptError::WebHandshakeFailed)),
+                "{case}: expected WebHandshakeFailed"
+            );
+            drop((ctrl, send, client));
+        }
+    });
+}
+
+#[test]
+fn unauthorized_peer_does_not_consume_first_browser_settings_log() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct CountSettingsLogs {
+        count: Arc<AtomicUsize>,
+    }
+
+    impl tracing::Subscriber for CountSettingsLogs {
+        fn enabled(&self, _metadata: &tracing::Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, _span: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+            tracing::span::Id::from_u64(1)
+        }
+        fn record(&self, _span: &tracing::span::Id, _values: &tracing::span::Record<'_>) {}
+        fn record_follows_from(&self, _span: &tracing::span::Id, _follows: &tracing::span::Id) {}
+        fn event(&self, event: &tracing::Event<'_>) {
+            struct Check(bool);
+            impl tracing::field::Visit for Check {
+                fn record_debug(
+                    &mut self,
+                    field: &tracing::field::Field,
+                    value: &dyn std::fmt::Debug,
+                ) {
+                    if field.name() == "message"
+                        && format!("{value:?}")
+                            .contains("first WebTransport draft settings negotiated")
+                    {
+                        self.0 = true;
+                    }
+                }
+            }
+            let mut check = Check(false);
+            event.record(&mut check);
+            if check.0 {
+                self.count.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        fn enter(&self, _span: &tracing::span::Id) {}
+        fn exit(&self, _span: &tracing::span::Id) {}
+    }
+
+    run_async(async {
+        let count = Arc::new(AtomicUsize::new(0));
+        let cert = ServerCertificate::self_signed(&["localhost", "127.0.0.1"], SELF_SIGNED_DAYS)
+            .expect("cert");
+        let leaf = cert.chain()[0].clone();
+        let server = QuicServer::bind(loopback(), ServerConfig::new(TEST_ALPN, TEST_PATH, cert))
+            .expect("bind server");
+        let addr = server.local_addr().expect("addr");
+        let client = h3_client(leaf, WEBTRANSPORT_ALPN);
+
+        let drive = |path: &'static str, origin: &'static str, expect_ok: bool| {
+            let server = server.clone();
+            let client = client.clone();
+            let subscriber = CountSettingsLogs {
+                count: Arc::clone(&count),
+            };
+            async move {
+                let client_task = tokio::spawn(async move {
+                    let conn = client
+                        .connect(addr, "localhost")
+                        .expect("connect")
+                        .await
+                        .expect("connected");
+                    let mut ctrl = conn.open_uni().await.expect("open uni");
+                    ctrl.write_all(CLIENT_SETTINGS_WITH_DATAGRAMS)
+                        .await
+                        .expect("settings");
+                    let (mut send, mut recv) = conn.open_bi().await.expect("open bi");
+                    send.write_all(&framed_connect_request_with_ua(
+                        path,
+                        Some(origin),
+                        Some("Mozilla/5.0 Chrome/120.0.0.0"),
+                    ))
+                    .await
+                    .expect("request");
+                    if expect_ok {
+                        let mut head = [0u8; 5];
+                        recv.read_exact(&mut head).await.expect("200 ok");
+                    } else {
+                        let _resp = recv.read_to_end(64).await;
+                    }
+                    conn.close(0u32.into(), b"done");
+                    drop((ctrl, send));
+                });
+
+                let incoming = server.accept_incoming().await.expect("incoming");
+                let dispatch = tracing::Dispatch::new(subscriber);
+                let _guard = tracing::dispatcher::set_default(&dispatch);
+                let outcome = server.complete_handshake(incoming).await;
+                client_task.await.expect("client task");
+                outcome
+            }
+        };
+
+        // 1. Wrong path with forged Chrome UA must NOT consume the log slot.
+        let r1 = tokio::time::timeout(
+            hang_guard(),
+            drive("/elsewhere", "http://127.0.0.1:8080", false),
+        )
+        .await
+        .expect("r1");
+        assert!(matches!(r1, Err(AcceptError::RejectedPath)));
+        assert_eq!(count.load(Ordering::SeqCst), 0);
+
+        // 2. Foreign origin with forged Chrome UA must NOT consume the log slot.
+        let r2 = tokio::time::timeout(
+            hang_guard(),
+            drive(TEST_PATH, "https://evil.example", false),
+        )
+        .await
+        .expect("r2");
+        assert!(matches!(r2, Err(AcceptError::RejectedOrigin)));
+        assert_eq!(count.load(Ordering::SeqCst), 0);
+
+        // 3. First authorized Chrome peer DOES consume the log slot.
+        let r3 = tokio::time::timeout(
+            hang_guard(),
+            drive(TEST_PATH, "http://127.0.0.1:8080", true),
+        )
+        .await
+        .expect("r3");
+        assert!(matches!(r3, Ok(AcceptedPeer::Web { .. })));
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+
+        // 4. Second authorized Chrome peer does not log again.
+        let r4 = tokio::time::timeout(
+            hang_guard(),
+            drive(TEST_PATH, "http://127.0.0.1:8080", true),
+        )
+        .await
+        .expect("r4");
+        assert!(matches!(r4, Ok(AcceptedPeer::Web { .. })));
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+    });
 }

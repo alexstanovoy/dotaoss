@@ -829,6 +829,23 @@ mod server_io {
 
     const CLOSE_GRACE: Duration = Duration::from_secs(1);
 
+    pub(crate) fn deadline_after(timeout: Duration) -> tokio::time::Instant {
+        let now = tokio::time::Instant::now();
+        now.checked_add(timeout)
+            .or_else(|| now.checked_add(Duration::from_secs(86_400)))
+            .unwrap_or(now)
+    }
+
+    async fn refuse_stream(conn: &Connection, mut send: SendStream, grace: Duration) {
+        let _grace = tokio::time::timeout(grace, async {
+            let _write = send.write_all(&RESPONSE_FORBIDDEN).await;
+            let _finish = send.finish();
+            let _closed = conn.closed().await;
+        })
+        .await;
+        conn.close(super::H3_NO_ERROR.into(), b"");
+    }
+
     async fn read_varint(stream: &mut RecvStream) -> Option<u64> {
         let mut buf = [0u8; 8];
         let first = buf.get_mut(..1)?;
@@ -887,21 +904,35 @@ mod server_io {
         conn: Connection,
         send: SendStream,
         recv: RecvStream,
+        deadline: tokio::time::Instant,
         _held: (SendStream, Vec<RecvStream>),
     }
 
     impl Asked {
-        /// Replies with HTTP/3 `:status 403` and waits briefly for the peer to close.
-        pub async fn refuse(mut self) {
-            let _write = self.send.write_all(&RESPONSE_FORBIDDEN).await;
-            let _finish = self.send.finish();
-            let _closed = tokio::time::timeout(CLOSE_GRACE, self.conn.closed()).await;
+        /// Replies with HTTP/3 `:status 403`, waits briefly for the peer to close, and
+        /// unconditionally closes the QUIC connection when the grace period expires.
+        pub async fn refuse(self) {
+            let remaining = self
+                .deadline
+                .saturating_duration_since(tokio::time::Instant::now());
+            let grace = CLOSE_GRACE.min(remaining);
+            refuse_stream(&self.conn, self.send, grace).await;
         }
 
-        /// Replies with HTTP/3 `:status 200` and upgrades into a live WebTransport session.
+        /// Replies with HTTP/3 `:status 200` within the handshake deadline and upgrades into a
+        /// live WebTransport session.
         pub async fn welcome(mut self) -> Option<WebSession> {
-            self.send.write_all(&RESPONSE_OK).await.ok()?;
-            let session_id = self.send.id().index().checked_mul(4)?;
+            match tokio::time::timeout_at(self.deadline, self.send.write_all(&RESPONSE_OK)).await {
+                Ok(Ok(())) => {}
+                Ok(Err(_)) | Err(_) => {
+                    self.conn.close(super::H3_NO_ERROR.into(), b"");
+                    return None;
+                }
+            }
+            let Some(session_id) = self.send.id().index().checked_mul(4) else {
+                self.conn.close(super::H3_NO_ERROR.into(), b"");
+                return None;
+            };
             Some(WebSession {
                 session_id,
                 asked: self,
@@ -917,10 +948,23 @@ mod server_io {
     /// Negotiates server-side HTTP/3 `SETTINGS` and accepts one WebTransport `CONNECT` request
     /// within `timeout`.
     pub async fn accept(conn: Connection, timeout: Duration) -> Option<Asked> {
-        tokio::time::timeout(timeout, greet(conn)).await.ok()?
+        accept_until(conn, deadline_after(timeout)).await
     }
 
-    async fn greet(conn: Connection) -> Option<Asked> {
+    pub(crate) async fn accept_until(
+        conn: Connection,
+        deadline: tokio::time::Instant,
+    ) -> Option<Asked> {
+        match tokio::time::timeout_at(deadline, greet(conn.clone(), deadline)).await {
+            Ok(Some(asked)) => Some(asked),
+            Ok(None) | Err(_) => {
+                conn.close(super::H3_NO_ERROR.into(), b"");
+                None
+            }
+        }
+    }
+
+    async fn greet(conn: Connection, deadline: tokio::time::Instant) -> Option<Asked> {
         let mut control = conn.open_uni().await.ok()?;
         let hello = encode_server_settings_stream();
         control.write_all(&hello).await.ok()?;
@@ -951,15 +995,22 @@ mod server_io {
         let settings = settings?;
         let (send, mut recv) = request_stream?;
         if !supports_datagrams(&settings) {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            refuse_stream(&conn, send, CLOSE_GRACE.min(remaining)).await;
             return None;
         }
-        let request = read_request(&mut recv).await?;
+        let Some(request) = read_request(&mut recv).await else {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            refuse_stream(&conn, send, CLOSE_GRACE.min(remaining)).await;
+            return None;
+        };
         Some(Asked {
             request,
             settings,
             conn,
             send,
             recv,
+            deadline,
             _held: (control, held),
         })
     }
@@ -1084,12 +1135,15 @@ mod server_io {
         }
 
         /// Sends a `CLOSE_WEBTRANSPORT_SESSION` capsule, waits briefly for peer acknowledgment,
-        /// and closes the underlying QUIC connection with `H3_NO_ERROR`.
+        /// and unconditionally closes the underlying QUIC connection with `H3_NO_ERROR`.
         pub async fn close(mut self, code: u32, reason: &[u8]) {
             let frame = encode_close_capsule(code, reason);
-            let _write = self.asked.send.write_all(&frame).await;
-            let _finish = self.asked.send.finish();
-            let _closed = tokio::time::timeout(CLOSE_GRACE, self.asked.conn.closed()).await;
+            let _grace = tokio::time::timeout(CLOSE_GRACE, async {
+                let _write = self.asked.send.write_all(&frame).await;
+                let _finish = self.asked.send.finish();
+                let _closed = self.asked.conn.closed().await;
+            })
+            .await;
             self.asked.conn.close(super::H3_NO_ERROR.into(), b"");
         }
     }
@@ -1097,6 +1151,8 @@ mod server_io {
 
 #[cfg(feature = "quic-server")]
 pub use server_io::{Asked, WebSession, accept};
+#[cfg(feature = "quic-server")]
+pub(crate) use server_io::{accept_until, deadline_after};
 
 #[cfg(test)]
 mod tests {
