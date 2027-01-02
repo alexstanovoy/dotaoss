@@ -1485,10 +1485,14 @@ fn ground_zone_views_bound_only_the_authorized_zones() {
     assert_eq!((full[0].team, full[0].at), (Team::Dire, near));
 
     // A fogged enemy Split Earth echo stays withheld from the opposing team's view while remaining
-    // present in the full snapshot.
-    world.spawn_ground_zone(
-        GroundZone::new(foe, Team::Dire, AbilityId::SPLIT_EARTH, far, 100, 1).with_impact(
-            world.tick,
+    // present in the full snapshot, and a sighted one is disclosed with remaining timer redacted.
+    let mut echo_world = crate::game::World::new(&crate::KITS);
+    let _observer = super::support::hero_at(&mut echo_world, near);
+    let echo_foe = echo_world.spawn_hero(Team::Dire, far, SlotId::of::<1>(), HeroId::PUDGE);
+    echo_world.settle();
+    echo_world.spawn_ground_zone(
+        GroundZone::new(echo_foe, Team::Dire, AbilityId::SPLIT_EARTH, far, 100, 50).with_impact(
+            echo_world.tick,
             crate::game::GroundImpactPayload::SplitEarth {
                 repeats_left: 0,
                 interval: 0,
@@ -1496,25 +1500,22 @@ fn ground_zone_views_bound_only_the_authorized_zones() {
             },
         ),
     );
-    let full = world.view_full().ground_zones;
-    let radiant = world.view(Team::Radiant).ground_zones;
-    assert_eq!((full.len(), radiant.len()), (cap, cap));
+    let full = echo_world.view_full().ground_zones;
+    let radiant = echo_world.view(Team::Radiant).ground_zones;
+    assert_eq!(full.len(), 1);
     assert!(
         full.iter()
             .any(|z| z.inflictor == dotaoss_proto::Inflictor::Ability(AbilityId::SPLIT_EARTH)),
         "full view retains fogged Split Earth echo"
     );
     assert!(
-        radiant
-            .iter()
-            .all(|z| z.inflictor != dotaoss_proto::Inflictor::Ability(AbilityId::SPLIT_EARTH)),
+        radiant.is_empty(),
         "fogged Split Earth echo must not leak to Radiant"
     );
 
-    // A sighted enemy Split Earth echo is disclosed with its remaining timer redacted.
-    world.spawn_ground_zone(
-        GroundZone::new(foe, Team::Dire, AbilityId::SPLIT_EARTH, near, 100, 1).with_impact(
-            world.tick,
+    echo_world.spawn_ground_zone(
+        GroundZone::new(echo_foe, Team::Dire, AbilityId::SPLIT_EARTH, near, 100, 50).with_impact(
+            echo_world.tick,
             crate::game::GroundImpactPayload::SplitEarth {
                 repeats_left: 0,
                 interval: 0,
@@ -1522,11 +1523,13 @@ fn ground_zone_views_bound_only_the_authorized_zones() {
             },
         ),
     );
-    let radiant = world.view(Team::Radiant).ground_zones;
-    let seen_echo = radiant
-        .iter()
-        .find(|z| z.inflictor == dotaoss_proto::Inflictor::Ability(AbilityId::SPLIT_EARTH))
-        .expect("sighted Split Earth echo must be disclosed");
+    let radiant = echo_world.view(Team::Radiant).ground_zones;
+    assert_eq!(radiant.len(), 1);
+    let seen_echo = &radiant[0];
+    assert_eq!(
+        seen_echo.inflictor,
+        dotaoss_proto::Inflictor::Ability(AbilityId::SPLIT_EARTH)
+    );
     assert_eq!(seen_echo.at, near);
     assert_eq!(seen_echo.remaining, dotaoss_proto::Ticks::ZERO);
 }
