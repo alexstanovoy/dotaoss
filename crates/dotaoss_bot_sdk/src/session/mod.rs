@@ -30,7 +30,7 @@ use dotaoss_client_sdk::{
 pub use activity::{Activity, ActivityClock, ActivityPhase, ActivityProfile, CurrentActivity};
 pub use damage::{DamageSource, RecentDamage};
 pub use dotaoss_client_sdk::{DEFAULT_FORGET_AFTER_TICKS, INSTANT_MOVE_DISTANCE, ObservedEvent};
-pub use item_uses::{ItemUseRefusal, MAX_RECENT_REFUSALS, OrderRefusal};
+pub use item_uses::{ItemUseRefusal, MAX_RECENT_REFUSALS, OrderRefusal, Refusal, RefusedBy};
 pub use missiles::{LootTrack, MissileTrack};
 pub use team::{SeatHeroTrack, TeamMemory};
 pub use tracks::{
@@ -319,7 +319,8 @@ impl BotSession {
                 let ingested = self.session.ingest(other, obs)?;
                 match &ingested {
                     Ingested::Rejected { seq, reason } => {
-                        self.item_uses.reject(*seq, *reason);
+                        let told = self.session.tick().unwrap_or(Tick::ZERO);
+                        self.item_uses.reject(*seq, *reason, told);
                     }
                     Ingested::Passed(msg)
                         if matches!(
@@ -572,7 +573,8 @@ impl BotSession {
 
     /// Rolls back an order the server refused.
     pub fn ingest_rejection(&mut self, seq: u32, reason: RejectReason) -> Ingested {
-        self.item_uses.reject(seq, reason);
+        let told = self.session.tick().unwrap_or(Tick::ZERO);
+        self.item_uses.reject(seq, reason, told);
         self.session.ingest_rejection(seq, reason)
     }
 
@@ -603,6 +605,11 @@ impl BotSession {
     /// Recent refused orders for this seat, from both local admission checks and server rejections.
     pub fn refusals(&self) -> &[OrderRefusal] {
         self.item_uses.all_refusals()
+    }
+
+    /// Typed bot-order refusals for this seat, with origin (`Check` or `Server`) and ticks.
+    pub fn order_refusals(&self) -> &[Refusal] {
+        self.item_uses.typed_refusals()
     }
 
     /// Refusal of each body's latest unqueued item request, correlated by its sequence.

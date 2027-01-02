@@ -4,10 +4,31 @@ use std::collections::VecDeque;
 
 use dotaoss_client_sdk::IssuedOrder;
 use dotaoss_core::admission::MAX_PENDING_ORDERS;
-use dotaoss_proto::{EntityId, Order, RejectReason, SlotId};
+use dotaoss_proto::{EntityId, Order, RejectReason, SlotId, Tick};
+
+use crate::view::BotOrder;
 
 /// Maximum recent refused orders retained per seat.
 pub const MAX_RECENT_REFUSALS: usize = dotaoss_proto::limits::MAX_ORDERS_PER_TICK;
+
+/// Whether a bot order was refused by a local admission check or by the server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RefusedBy {
+    Check,
+    Server,
+}
+
+/// One refused bot order, naming the seat, acting body, order, reason, origin, and ticks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Refusal {
+    pub seat: SlotId,
+    pub body: Option<EntityId>,
+    pub order: BotOrder,
+    pub reason: RejectReason,
+    pub by: RefusedBy,
+    pub given: Tick,
+    pub told: Tick,
+}
 
 /// One refused order from either a local admission check or a server rejection.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,6 +77,7 @@ pub(super) struct ItemUses {
     refused: [Option<ItemUseRefusal>; 2],
     sent: VecDeque<SentOrder>,
     recent: Vec<OrderRefusal>,
+    typed: Vec<Refusal>,
 }
 
 impl ItemUses {
@@ -86,7 +108,25 @@ impl ItemUses {
         }
     }
 
-    fn push_refusal(&mut self, refusal: OrderRefusal) {
+    fn push_refusal(&mut self, refusal: OrderRefusal, told: Tick) {
+        if let Ok(order) = BotOrder::try_from(&refusal.order) {
+            if self.typed.len() >= MAX_RECENT_REFUSALS {
+                self.typed.remove(0);
+            }
+            self.typed.push(Refusal {
+                seat: refusal.slot,
+                body: refusal.source,
+                order,
+                reason: refusal.reason,
+                by: if refusal.sequence.is_some() {
+                    RefusedBy::Server
+                } else {
+                    RefusedBy::Check
+                },
+                given: Tick::new(refusal.issued_at),
+                told,
+            });
+        }
         if self.recent.len() >= MAX_RECENT_REFUSALS {
             self.recent.remove(0);
         }
@@ -141,17 +181,20 @@ impl ItemUses {
     ) {
         self.bind(bodies);
         let source = Self::resolve_source(&issued, bodies[0]);
-        self.push_refusal(OrderRefusal {
-            slot,
-            source,
-            sequence: None,
-            issued_at: seen,
-            order: issued,
-            reason,
-        });
+        self.push_refusal(
+            OrderRefusal {
+                slot,
+                source,
+                sequence: None,
+                issued_at: seen,
+                order: issued,
+                reason,
+            },
+            Tick::new(seen),
+        );
     }
 
-    pub fn reject(&mut self, sequence: u32, reason: RejectReason) {
+    pub fn reject(&mut self, sequence: u32, reason: RejectReason, told: Tick) {
         for (index, request) in self.requests.iter().enumerate() {
             if let Some(request) = request
                 && request.sequence == sequence
@@ -172,14 +215,17 @@ impl ItemUses {
             .position(|entry| entry.sequence == sequence)
             && let Some(entry) = self.sent.remove(pos)
         {
-            self.push_refusal(OrderRefusal {
-                slot: entry.slot,
-                source: entry.source,
-                sequence: Some(sequence),
-                issued_at: entry.issued_at,
-                order: entry.order,
-                reason,
-            });
+            self.push_refusal(
+                OrderRefusal {
+                    slot: entry.slot,
+                    source: entry.source,
+                    sequence: Some(sequence),
+                    issued_at: entry.issued_at,
+                    order: entry.order,
+                    reason,
+                },
+                told,
+            );
         }
     }
 
@@ -189,6 +235,10 @@ impl ItemUses {
 
     pub fn all_refusals(&self) -> &[OrderRefusal] {
         &self.recent
+    }
+
+    pub fn typed_refusals(&self) -> &[Refusal] {
+        &self.typed
     }
 }
 
@@ -217,10 +267,10 @@ mod tests {
         let bodies = [Some(hero), Some(courier)];
         uses.record_sent(slot, 10, 20, issued(None), bodies);
         uses.record_sent(slot, 11, 20, issued(Some(courier)), bodies);
-        uses.reject(9, RejectReason::Disabled);
+        uses.reject(9, RejectReason::Disabled, Tick::new(20));
         assert_eq!(uses.refusals(), [None, None]);
         assert!(uses.all_refusals().is_empty());
-        uses.reject(10, RejectReason::OnCooldown);
+        uses.reject(10, RejectReason::OnCooldown, Tick::new(21));
         assert_eq!(
             uses.refusals()[0].as_ref().unwrap().reason,
             RejectReason::OnCooldown
@@ -228,10 +278,13 @@ mod tests {
         assert_eq!(uses.refusals()[1], None);
         assert_eq!(uses.all_refusals().len(), 1);
         assert_eq!(uses.all_refusals()[0].sequence, Some(10));
+        assert_eq!(uses.typed_refusals().len(), 1);
+        assert_eq!(uses.typed_refusals()[0].by, RefusedBy::Server);
+        assert_eq!(uses.typed_refusals()[0].told, Tick::new(21));
         uses.record_sent(slot, 12, 21, issued(None), bodies);
-        uses.reject(10, RejectReason::EmptySlot);
+        uses.reject(10, RejectReason::EmptySlot, Tick::new(22));
         assert_eq!(uses.refusals(), [None, None]);
-        uses.reject(11, RejectReason::Disabled);
+        uses.reject(11, RejectReason::Disabled, Tick::new(22));
         assert_eq!(uses.refusals()[1].as_ref().unwrap().source, courier);
         let replacement = EntityId::new(courier.index(), 1);
         uses.record_sent(
@@ -241,7 +294,7 @@ mod tests {
             issued(Some(replacement)),
             [Some(hero), Some(replacement)],
         );
-        uses.reject(11, RejectReason::Disabled);
+        uses.reject(11, RejectReason::Disabled, Tick::new(23));
         assert_eq!(uses.refusals(), [None, None]);
     }
 
@@ -256,8 +309,15 @@ mod tests {
         });
         uses.record_local(slot, 15, buy.clone(), RejectReason::NotEnoughGold, bodies);
         uses.record_sent(slot, 3, 16, buy.clone(), bodies);
-        uses.reject(3, RejectReason::OutOfStock);
+        uses.reject(3, RejectReason::OutOfStock, Tick::new(17));
         assert_eq!(uses.all_refusals().len(), 2);
+        assert_eq!(uses.typed_refusals().len(), 2);
+        assert_eq!(uses.typed_refusals()[0].by, RefusedBy::Check);
+        assert_eq!(uses.typed_refusals()[0].given, Tick::new(15));
+        assert_eq!(uses.typed_refusals()[0].told, Tick::new(15));
+        assert_eq!(uses.typed_refusals()[1].by, RefusedBy::Server);
+        assert_eq!(uses.typed_refusals()[1].given, Tick::new(16));
+        assert_eq!(uses.typed_refusals()[1].told, Tick::new(17));
         assert_eq!(
             uses.all_refusals()[0],
             OrderRefusal {

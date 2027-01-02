@@ -1,9 +1,8 @@
 //! Deterministic bot turns over filtered client sessions.
 //!
 //! ```rust
-//! use dotaoss_bot_sdk::{Bot, BotError, Commands, Turn};
-//! use dotaoss_client_sdk::IssuedOrder;
-//! use dotaoss_proto::{AttackTarget, Order, SlotId};
+//! use dotaoss_bot_sdk::{Bot, BotError, Commands, Turn, attack};
+//! use dotaoss_proto::{AttackTarget, SlotId};
 //!
 //! struct Advance([SlotId; 1]);
 //!
@@ -13,10 +12,18 @@
 //!     }
 //!
 //!     fn think(&mut self, turn: Turn<'_>, out: &mut Commands) -> Result<(), BotError> {
-//!         let session = turn.validate(self.seats(), out)?;
-//!         let target = dotaoss_core::fountain_pos(session.map(), session.enemy());
-//!         let order = Order::Attack { target: AttackTarget::Pos(target) };
-//!         out.push(self.0[0], IssuedOrder::hero(order)).map_err(BotError::new)
+//!         for seat in turn.seats() {
+//!             let Some(hero) = seat.hero() else { continue };
+//!             let prey = seat.units().enemies().within(hero.pos, 1_200).nearest(hero.pos);
+//!             let target = prey.map_or(AttackTarget::Pos(seat.enemy_fountain()), |u| {
+//!                 AttackTarget::Unit(u.id)
+//!             });
+//!             let order = attack(target);
+//!             if seat.admit(order).refusal().is_none() {
+//!                 out.push(seat.slot(), order).map_err(BotError::new)?;
+//!             }
+//!         }
+//!         Ok(())
 //!     }
 //! }
 //! ```
@@ -52,6 +59,7 @@ pub mod tactics;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 mod unit_queries;
+pub mod view;
 
 pub use ability_read::*;
 pub use direction_stability::{DIRECTION_HISTORY_CAPACITY, DirectionHistory};
@@ -69,41 +77,148 @@ pub use play::{play_at, play_link};
 pub use reservations::Reservations;
 pub use session::*;
 pub use unit_queries::*;
+pub use view::{
+    Blow, BotOrder, Changes, OmniscientView, SeatView, SpectatorSession, SpectatorView, TeamView,
+    Units, UnitsIter, attack, move_to,
+};
 
 use dotaoss_client_sdk::{IssuedOrder, Lobby};
 use dotaoss_proto::{
-    Line, MatchAction, SlotId, Tick,
+    EventKind, HeroId, Line, MatchAction, SlotId, Team, Tick,
     limits::{MAX_ORDERS_PER_TICK, MAX_SEATS},
 };
 use rand_chacha::{
     ChaCha12Rng,
     rand_core::{Rng, SeedableRng},
 };
-use std::{error::Error, fmt, num::NonZeroU64};
+use std::{
+    error::Error,
+    fmt,
+    num::{NonZeroU64, NonZeroUsize},
+};
+
+/// The seats a controller receives once its team and heroes are known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Roster<'a> {
+    pub team: Team,
+    pub seats: &'a [draft::BotSeat],
+}
+
+/// Public lobby state observed during hero selection / draft before the first match tick.
+#[derive(Clone, Copy, Debug)]
+pub struct LobbyView<'a> {
+    pub tick: Tick,
+    pub lobby: &'a Lobby,
+}
+
+/// Draft picks and Captains Mode actions staged by [`Bot::draft`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Picks {
+    heroes: Vec<(SlotId, HeroId)>,
+    cm_actions: Vec<draft::CmAction>,
+}
+
+impl Picks {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn pick(&mut self, slot: SlotId, hero: HeroId) {
+        self.heroes.push((slot, hero));
+    }
+
+    pub fn cm(&mut self, action: draft::CmAction) {
+        self.cm_actions.push(action);
+    }
+
+    #[must_use]
+    pub fn heroes(&self) -> &[(SlotId, HeroId)] {
+        &self.heroes
+    }
+
+    #[must_use]
+    pub fn cm_actions(&self) -> &[draft::CmAction] {
+        &self.cm_actions
+    }
+
+    pub fn clear(&mut self) {
+        self.heroes.clear();
+        self.cm_actions.clear();
+    }
+}
 
 /// A controller owns the same nonempty, ascending list of seats throughout a match.
-pub trait Bot {
+pub trait Bot: Send {
     fn seats(&self) -> &[SlotId];
-    /// Called during hero selection / draft before the first match tick.
-    ///
-    /// Current runners (`play`, `dotaoss_gym`) do not invoke `draft` yet; overriding this method
-    /// is a no-op until lobby-draft runner wiring lands.
-    fn draft(&mut self, turn: DraftTurn<'_>, out: &mut Commands) -> Result<(), BotError> {
-        let _ = (turn, out);
+    /// Called at each step of the draft; without an answer the runner falls back.
+    fn draft(&mut self, lobby: LobbyView<'_>, out: &mut Picks) -> Result<(), BotError> {
+        let _ = (lobby, out);
         Ok(())
     }
+    /// Tells the controller that its previous turn was not sent: what it ordered did not happen.
+    fn unsent(&mut self) {}
+    /// Optional minimum native stack size required by the thread driving [`Bot::think`].
+    fn stack_size(&self) -> Option<NonZeroUsize> {
+        None
+    }
     /// Informs the controller of the native stack size (in bytes) of the thread driving
-    /// [`Bot::think`]. Stack-guarded controllers (such as AOT Lua) use this to anchor their
-    /// native stack floor to the worker thread; pure-Rust controllers ignore it.
+    /// [`Bot::think`]. Stack-guarded controllers use this to anchor their native stack floor to
+    /// the worker thread; pure-Rust controllers ignore it.
     fn set_stack_bytes(&mut self, _bytes: usize) {}
     fn think(&mut self, turn: Turn<'_>, out: &mut Commands) -> Result<(), BotError>;
 }
 
-/// Lobby state observed during hero selection / draft before the first match tick.
-pub struct DraftTurn<'a> {
-    pub tick: Tick,
-    pub lobby: &'a Lobby,
-    pub rng: &'a mut BotRng,
+impl<B: Bot + ?Sized> Bot for Box<B> {
+    fn seats(&self) -> &[SlotId] {
+        (**self).seats()
+    }
+
+    fn draft(&mut self, lobby: LobbyView<'_>, out: &mut Picks) -> Result<(), BotError> {
+        (**self).draft(lobby, out)
+    }
+
+    fn unsent(&mut self) {
+        (**self).unsent();
+    }
+
+    fn stack_size(&self) -> Option<NonZeroUsize> {
+        (**self).stack_size()
+    }
+
+    fn set_stack_bytes(&mut self, bytes: usize) {
+        (**self).set_stack_bytes(bytes);
+    }
+
+    fn think(&mut self, turn: Turn<'_>, out: &mut Commands) -> Result<(), BotError> {
+        (**self).think(turn, out)
+    }
+}
+
+impl<B: Bot + ?Sized> Bot for &mut B {
+    fn seats(&self) -> &[SlotId] {
+        (**self).seats()
+    }
+
+    fn draft(&mut self, lobby: LobbyView<'_>, out: &mut Picks) -> Result<(), BotError> {
+        (**self).draft(lobby, out)
+    }
+
+    fn unsent(&mut self) {
+        (**self).unsent();
+    }
+
+    fn stack_size(&self) -> Option<NonZeroUsize> {
+        (**self).stack_size()
+    }
+
+    fn set_stack_bytes(&mut self, bytes: usize) {
+        (**self).set_stack_bytes(bytes);
+    }
+
+    fn think(&mut self, turn: Turn<'_>, out: &mut Commands) -> Result<(), BotError> {
+        (**self).think(turn, out)
+    }
 }
 
 /// The runner supplies only the controller's seats, in the order returned by [`Bot::seats`].
@@ -175,8 +290,12 @@ impl Commands {
         &self.seats
     }
 
-    pub fn push(&mut self, seat: SlotId, order: IssuedOrder) -> Result<(), CommandError> {
-        Self::stage(&self.seats, &mut self.orders, seat, order)
+    pub fn push(
+        &mut self,
+        seat: SlotId,
+        order: impl Into<IssuedOrder>,
+    ) -> Result<(), CommandError> {
+        Self::stage(&self.seats, &mut self.orders, seat, order.into())
     }
 
     pub fn action(&mut self, seat: SlotId, action: MatchAction) -> Result<(), CommandError> {
@@ -261,6 +380,45 @@ impl Error for BotError {
 }
 
 impl<'a> Turn<'a> {
+    /// Random number stream for this turn.
+    pub fn rng(&mut self) -> &mut BotRng {
+        self.rng
+    }
+
+    /// Read-only team view over this turn's sessions, if all seats share a valid current tick.
+    #[must_use]
+    pub fn team_view(&self) -> Option<TeamView<'a>> {
+        TeamView::from_sessions(self.sessions)
+    }
+
+    /// Read-only view for each seat controlled by this bot on this tick.
+    pub fn seats(&self) -> impl Iterator<Item = SeatView<'a>> + use<'a> {
+        self.sessions
+            .iter()
+            .filter_map(|session| SeatView::from_session(session))
+    }
+
+    /// Events observed on this tick for this side.
+    #[must_use]
+    pub fn events(&self) -> &'a [EventKind] {
+        self.sessions
+            .first()
+            .map_or(&[], |session| session.current_events())
+    }
+
+    /// Recent refused orders across all controlled seats.
+    pub fn refusals(&self) -> impl Iterator<Item = Refusal> + use<'a> {
+        self.sessions
+            .iter()
+            .flat_map(|session| session.order_refusals().iter().copied())
+    }
+
+    /// Units that appeared, changed, or left sight since the preceding tick.
+    #[must_use]
+    pub fn changed(&self) -> Option<Changes<'a>> {
+        self.team_view().map(TeamView::changed)
+    }
+
     /// Check a controller's entire input before the first session is used for shared team reads.
     pub fn validate(&self, seats: &[SlotId], out: &Commands) -> Result<&'a BotSession, BotError> {
         let invalid = || BotError::new(CommandError::InvalidSeatSet);

@@ -227,7 +227,7 @@ pub fn delivery(session: &BotSession, order: IssuedOrder) -> Delivery {
 }
 
 /// Whether the seat's own view shows the body carrying out `order`. What the view does not show is not assumed.
-fn carried_out(session: &BotSession, order: &IssuedOrder) -> bool {
+pub(crate) fn carried_out(session: &BotSession, order: &IssuedOrder) -> bool {
     let (Some(view), Some((unit, order, _))) = (session.current(), order.as_unit()) else {
         return false;
     };

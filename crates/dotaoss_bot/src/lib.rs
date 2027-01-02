@@ -726,6 +726,12 @@ impl StockBot {
         })
     }
 
+    /// Creates a boxed built-in bot for the seats of `roster`.
+    pub fn sit(roster: dotaoss_bot_sdk::Roster<'_>) -> Result<Box<dyn Bot>, BotError> {
+        let slots = roster.seats.iter().map(|seat| seat.slot).collect();
+        Ok(Box::new(Self::new(slots)?))
+    }
+
     /// Run one single-seat turn and return all staged orders and tactical chat lines.
     pub fn think_seat(
         &mut self,
