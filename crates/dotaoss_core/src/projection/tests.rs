@@ -5714,3 +5714,147 @@ fn project_view_for_team_exposes_visible_enemy_learned_talents_without_learnabil
         ]
     );
 }
+
+#[test]
+fn cold_start_and_hero_absent_illusion_never_backfill_sheet_from_fogged_hero() {
+    let rad_id = EntityId::new(1, 1);
+    let dire_hero_id = EntityId::new(2, 1);
+    let dire_ill_id = EntityId::new(9, 1);
+    let seen_both = SeenBy {
+        radiant: true,
+        dire: true,
+    };
+    let fogged = SeenBy {
+        radiant: false,
+        dire: true,
+    };
+    let make_ill = |tick: u32| {
+        let mut ill = test_hero(
+            dire_ill_id,
+            Team::Dire,
+            SlotId::of::<5>(),
+            HeroId::SHADOW_FIEND,
+            seen_both,
+        );
+        ill.level = 12;
+        ill.armor = Fixed::from_int(15);
+        ill.is_illusion = true;
+        ill.effects = vec![EffectView {
+            id: EffectId::ILLUSION,
+            key: 1,
+            time: Some(CooldownView {
+                left: Ticks::new(400u32.saturating_sub(tick)),
+                total: Ticks::new(600),
+            }),
+            stacks: None,
+            caster: Some(dire_hero_id),
+            inflictor: Some(Inflictor::Item(ItemId::MANTA)),
+            effective_controls: 0,
+        }];
+        ill
+    };
+    let make_hero = |level: u8, armor: i32| {
+        let mut hero = test_hero(
+            dire_hero_id,
+            Team::Dire,
+            SlotId::of::<5>(),
+            HeroId::SHADOW_FIEND,
+            fogged,
+        );
+        hero.level = level;
+        hero.armor = Fixed::from_int(armor);
+        hero.effects.clear();
+        hero
+    };
+    let make_view = |tick: u32, include_hero: bool, hero_level: u8, hero_armor: i32| {
+        let mut units = vec![test_hero(
+            rad_id,
+            Team::Radiant,
+            SlotId::of::<0>(),
+            HeroId::PUDGE,
+            seen_both,
+        )];
+        if include_hero {
+            units.push(make_hero(hero_level, hero_armor));
+        }
+        units.push(make_ill(tick));
+        WorldView {
+            tick: Tick::new(tick),
+            viewer: None,
+            units,
+            players: vec![
+                test_player(SlotId::of::<0>(), Team::Radiant, HeroId::PUDGE, rad_id),
+                test_player(
+                    SlotId::of::<5>(),
+                    Team::Dire,
+                    HeroId::SHADOW_FIEND,
+                    dire_hero_id,
+                ),
+            ],
+            ..Default::default()
+        }
+    };
+
+    // 1. Cold-start replay projector starting mid-match must never backfill the standing
+    //    illusion from the fogged hero across subsequent snapshots.
+    let mut cold = SideProjector::for_replay(Team::Radiant);
+    for tick in 100..105 {
+        let projected = cold.project_view(&make_view(tick, true, 18, 29));
+        let shown = projected
+            .units
+            .iter()
+            .find(|u| u.hero == Some(HeroId::SHADOW_FIEND))
+            .expect("visible Shadow Fiend illusion");
+        assert_eq!(shown.level, 12, "cold-start tick {tick} leaked hero level");
+        assert_eq!(
+            shown.armor,
+            Fixed::from_int(15),
+            "cold-start tick {tick} leaked hero armor"
+        );
+    }
+
+    // 2. An illusion born while its hero was absent (dead) must never backfill later when
+    //    the hero returns in fog with upgraded stats.
+    let mut dead_birth = SideProjector::for_replay(Team::Radiant);
+    let _ = dead_birth.project_view(&WorldView {
+        tick: Tick::new(50),
+        viewer: None,
+        units: vec![test_hero(
+            rad_id,
+            Team::Radiant,
+            SlotId::of::<0>(),
+            HeroId::PUDGE,
+            seen_both,
+        )],
+        players: vec![
+            test_player(SlotId::of::<0>(), Team::Radiant, HeroId::PUDGE, rad_id),
+            test_player(
+                SlotId::of::<5>(),
+                Team::Dire,
+                HeroId::SHADOW_FIEND,
+                dire_hero_id,
+            ),
+        ],
+        ..Default::default()
+    });
+    // Tick 51: illusion spawns while hero has no unit row (dead).
+    let _ = dead_birth.project_view(&make_view(51, false, 12, 15));
+    // Ticks 52..55: hero respawns in fog at level 18 with 29 armor.
+    for tick in 52..56 {
+        let projected = dead_birth.project_view(&make_view(tick, true, 18, 29));
+        let shown = projected
+            .units
+            .iter()
+            .find(|u| u.hero == Some(HeroId::SHADOW_FIEND))
+            .expect("visible Shadow Fiend illusion");
+        assert_eq!(
+            shown.level, 12,
+            "post-respawn tick {tick} leaked hero level"
+        );
+        assert_eq!(
+            shown.armor,
+            Fixed::from_int(15),
+            "post-respawn tick {tick} leaked hero armor"
+        );
+    }
+}

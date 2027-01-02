@@ -969,26 +969,18 @@ pub(super) fn project_view_inner_into(
                 }
                 if let Some(raw_hero) = src.units.iter().find(|u| u.id == real_id) {
                     let has_prev = !mem.prev_raw_units.is_empty();
-                    let born_now = |ill: EntityId| {
-                        has_prev
-                            || src
-                                .units
-                                .iter()
-                                .find(|u| u.id == ill)
-                                .and_then(|u| u.effects.iter().find(|e| e.id == EffectId::ILLUSION))
-                                .and_then(|e| e.time)
-                                .is_none_or(|t| t.left >= t.total)
-                    };
-                    if bodies.iter().any(|&ill| {
-                        ill != real_id && !mem.illusion_sheets.contains_key(&ill) && born_now(ill)
-                    }) {
-                        for &ill in bodies {
-                            if ill != real_id && born_now(ill) {
-                                let (ill_mana, _, ill_evasion) = raw_ill_state(ill);
-                                mem.illusion_sheets.entry(ill).or_insert_with(|| {
-                                    make_cached_sheet(raw_hero, false, ill_mana, ill_evasion)
-                                });
-                            }
+                    let born_now =
+                        |ill: EntityId| has_prev && !mem.prev_raw_units.contains_key(&ill);
+                    for &ill in bodies {
+                        if ill != real_id
+                            && !mem.illusion_sheets.contains_key(&ill)
+                            && born_now(ill)
+                        {
+                            let (ill_mana, _, ill_evasion) = raw_ill_state(ill);
+                            mem.illusion_sheets.insert(
+                                ill,
+                                make_cached_sheet(raw_hero, false, ill_mana, ill_evasion),
+                            );
                         }
                     }
                 }

@@ -6,9 +6,10 @@
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 
+use dotaoss_core::projection::SideProjector;
 use dotaoss_proto::{
-    AbilityId, Aim, EffectId, EventKind, HeroId, Inflictor, ItemId, SlotId, Team, UnitKind,
-    UnitView, Vec2, WorldView,
+    AbilityId, Aim, EffectId, EventKind, HeroId, Inflictor, ItemId, ReplayRecord, ServerMsg,
+    SlotId, Team, UnitKind, UnitView, Vec2, WorldView,
 };
 use dotaoss_scenarios::Build as _;
 use dotaoss_testkit::{ARENA_EAST, DurationExt, Seat, SeatHandle, TestServer, offset};
@@ -849,4 +850,122 @@ fn twin_worlds_split_scrubs_airborne_missile_and_curse_sources_live_and_replay()
             "ticking curse after split must not name caster (got source={source:?}, inflictor={inflictor:?})"
         );
     }
+}
+
+#[test]
+fn replay_seek_cold_start_does_not_leak_fogged_hero_sheet_onto_standing_illusion() {
+    let hero = HeroId::SHADOW_FIEND;
+    let near = offset(ARENA_EAST, -320, 0);
+    let plate = ItemId::from_key("item_platemail").expect("item_platemail");
+    let (mut s, [rad, dire]) = TestServer::arena([
+        Seat::rad(hero)
+            .level(12)
+            .max_abilities()
+            .items([ItemId::MANTA])
+            .no_auto_attack()
+            .held(),
+        Seat::dire(HeroId::PUDGE)
+            .at(ARENA_EAST)
+            .no_auto_attack()
+            .held(),
+    ])
+    .seed(53)
+    .with_fog()
+    .with_replay_parity()
+    .build();
+
+    s.hero(rad).at(FOG_SPOT);
+    s.advance(200.ms());
+    let ills = s.spawn_manta_illusions(rad);
+    s.unit(ills[0]).at(near);
+    s.advance(200.ms());
+    let before_armor = s
+        .view_of(dire)
+        .as_view()
+        .units
+        .iter()
+        .find(|u| u.owner == Some(SlotId::of::<0>()) && u.hero == Some(hero))
+        .expect("visible illusion before fog upgrade")
+        .armor;
+
+    // Level up and buy Platemail while completely in fog.
+    s.hero(rad).level(18).item(plate);
+    s.advance(500.ms());
+
+    let fogged_real_armor = s.view(rad).armor;
+    assert!(
+        fogged_real_armor > before_armor,
+        "fogged hero armor must increase after leveling up and buying Platemail"
+    );
+
+    let check_illusion = |label: &str, view: &WorldView| {
+        let images: Vec<&UnitView> = view
+            .units
+            .iter()
+            .filter(|u| {
+                u.owner == Some(SlotId::of::<0>())
+                    && u.hero == Some(hero)
+                    && u.kind == UnitKind::Hero
+            })
+            .collect();
+        assert_eq!(images.len(), 1, "{label}: expected one visible illusion");
+        let img = images[0];
+        assert_eq!(
+            img.level, 12,
+            "{label}: illusion leaked fogged hero's new level"
+        );
+        assert_eq!(
+            img.armor, before_armor,
+            "{label}: illusion leaked fogged hero's new armor (got {:?}, hero has {:?})",
+            img.armor, fogged_real_armor
+        );
+        assert!(
+            !img.items.iter().flatten().any(|i| i.id == plate),
+            "{label}: illusion leaked fogged hero's Platemail"
+        );
+    };
+
+    check_illusion("live", s.view_of(dire).as_view());
+
+    // Simulate a keyframe seek / cold-start replay projector beginning mid-match while the hero
+    // stays in fog and the standing illusion is visible to Dire.
+    let records = s.replay_records();
+    let match_start = records
+        .iter()
+        .find(|r| matches!(r, ReplayRecord::Msg(ServerMsg::MatchStart { .. })))
+        .cloned()
+        .expect("MatchStart record");
+    let spectates: Vec<usize> = records
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| matches!(r, ReplayRecord::Msg(ServerMsg::Spectate(_))))
+        .map(|(i, _)| i)
+        .collect();
+    assert!(spectates.len() >= 8, "expected at least 8 snapshots");
+    let seek_spectate = spectates[spectates.len() - 8];
+    let from = (0..seek_spectate)
+        .rev()
+        .take_while(|&i| matches!(records[i], ReplayRecord::SideFacts(_)))
+        .last()
+        .unwrap_or(seek_spectate);
+
+    let mut projector = SideProjector::for_replay(Team::Dire);
+    let _ = projector.project_record(&match_start);
+    let mut snapshots_checked = 0usize;
+    for rec in &records[from..] {
+        if let Some(ServerMsg::Tick(tick_rec)) = projector.project_record(rec) {
+            check_illusion(
+                &format!("cold-start replay snapshot #{snapshots_checked}"),
+                &tick_rec.view,
+            );
+            snapshots_checked += 1;
+            if snapshots_checked >= 6 {
+                break;
+            }
+        }
+    }
+    assert!(
+        snapshots_checked >= 4,
+        "must verify at least 4 snapshots after replay seek (checked {snapshots_checked})"
+    );
 }

@@ -77,6 +77,9 @@ pub struct Handles {
     /// Cached enemy-redacted hero sheets per active opposing disguising illusion, kept beside
     /// handles (outside simulation world state) and pruned every tick to living illusions.
     illusion_sheets: [Vec<(EntityId, CachedHeroSheet)>; 2],
+    /// Disguising illusions already observed on prior ticks so a standing sheetless illusion is
+    /// never treated as newly born and backfilled from a fogged hero later.
+    known_illusions: Vec<EntityId>,
     /// Reusable projection scratch for hero-sheet caching so illusion churn allocates nothing.
     sheet_scratch: SheetScratch,
     /// Every hero with illusions of it standing, as of the tick last told.
@@ -98,6 +101,12 @@ impl Handles {
             .map(|entity| entity.index().0 + 1)
             .max()
             .unwrap_or(0);
+        let mut known_illusions = Vec::new();
+        for (entity, _) in world.illusion.iter() {
+            if world.entities.contains(entity) && world.shows_as(entity) != entity {
+                known_illusions.push(crate::game::wire_id(entity));
+            }
+        }
         Handles {
             key,
             sides: [
@@ -110,6 +119,7 @@ impl Handles {
             curr_visible: [Vec::new(), Vec::new()],
             curr_own_units: [Vec::new(), Vec::new()],
             illusion_sheets: [Vec::new(), Vec::new()],
+            known_illusions,
             sheet_scratch: SheetScratch::default(),
             disguised: Vec::new(),
             vanished_disguise_bodies: Vec::new(),
@@ -166,6 +176,11 @@ impl Handles {
             self.disguised_at = Some(world.tick);
         }
         disguises_into(world, &mut self.disguised);
+        self.known_illusions.retain(|ill| {
+            self.disguised
+                .iter()
+                .any(|group| group.illusions.contains(ill))
+        });
         let tick = dotaoss_proto::Tick::new(world.tick);
         let tick_rate = dotaoss_core::rules::TICKS_PER_SECOND;
         for side in [Side::Radiant, Side::Dire] {
@@ -194,10 +209,11 @@ impl Handles {
                 };
                 let hero_seen = world.shows(viewer, hero_entity)
                     && !world.mischief_disguises(Some(viewer), hero_entity);
+                let is_new = |ill: EntityId| !self.known_illusions.contains(&ill);
                 let has_new = group
                     .illusions
                     .iter()
-                    .any(|ill| !sheets.iter().any(|(id, _)| id == ill));
+                    .any(|&ill| !sheets.iter().any(|(id, _)| *id == ill) && is_new(ill));
                 if !(hero_seen || has_new) {
                     for &ill in &group.illusions {
                         if let Some((_, sheet)) = sheets.iter_mut().find(|(id, _)| *id == ill) {
@@ -237,7 +253,7 @@ impl Handles {
                         } else {
                             sheet.advance_mana(ill_mana, ill_regen, tick, tick_rate);
                         }
-                    } else {
+                    } else if hero_seen || is_new(ill) {
                         let buffers = self.sheet_scratch.0.take_sheet_buffers();
                         let fresh = CachedHeroSheet::from_template_with_buffers(
                             &template,
@@ -250,6 +266,13 @@ impl Handles {
                     }
                 }
                 self.sheet_scratch.0.save_unit(&mut template.body);
+            }
+        }
+        for group in &self.disguised {
+            for &ill in &group.illusions {
+                if !self.known_illusions.contains(&ill) {
+                    self.known_illusions.push(ill);
+                }
             }
         }
     }
