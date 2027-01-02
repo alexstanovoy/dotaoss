@@ -66,9 +66,7 @@ pub use play::{
 pub use play::{init_tracing, write_stdout_line};
 #[cfg(all(feature = "play", not(target_arch = "wasm32")))]
 pub use play::{play_at, play_link};
-pub use reservations::{
-    Reservations, order_mana_is_affordable, order_mana_is_affordable_with_neutral,
-};
+pub use reservations::Reservations;
 pub use session::*;
 pub use unit_queries::*;
 

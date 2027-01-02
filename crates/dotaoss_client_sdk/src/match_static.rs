@@ -2,65 +2,17 @@
 
 use std::sync::Arc;
 
-use dotaoss_core::{Catalogue, CellGrid, ShopEntry, ShopZone, rules};
+use dotaoss_core::{Catalogue, ShopEntry, ShopZone, rules};
 use dotaoss_proto::{
     Fixed, ItemId, MapId, MatchInfo, MatchRules, ObjectiveSet, Pick, RuneSet, SlotId, Team,
     TickMode, Ticks, Vec2, WorldView,
 };
 
-use dotaoss_core::match_info::{MatchGeometry, MatchInfoError};
+use dotaoss_core::match_info::MatchGeometry;
+pub use dotaoss_core::match_info::{MatchInfoError, RawExtent, cell_xy, map_maximum_raw};
 
 use crate::limits::MAX_SEATS;
 use crate::session::SessionError;
-
-/// The cell a position falls into, if it is on an `axis` by `axis` field.
-pub fn cell_xy(axis: usize, position: Vec2) -> Option<(usize, usize)> {
-    CellGrid::cell_of(position).filter(|&(x, y)| x < axis && y < axis)
-}
-
-/// Inclusive raw fixed-point bounds shared by both axes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RawExtent {
-    minimum: i64,
-    maximum: i64,
-}
-
-impl RawExtent {
-    /// Raw coordinate bounds of the map.
-    pub fn map(cells: u32) -> Self {
-        Self {
-            minimum: 0,
-            maximum: map_maximum_raw(cells),
-        }
-    }
-
-    const fn from_bounds(minimum: i64, maximum: i64) -> Self {
-        Self { minimum, maximum }
-    }
-
-    /// Widens both ends by `units` whole world units.
-    pub fn widened(self, units: i32) -> Self {
-        let margin = i64::from(units) * i64::from(Fixed::ONE.raw);
-        Self {
-            minimum: self.minimum - margin,
-            maximum: self.maximum + margin,
-        }
-    }
-
-    fn contains(self, raw: i32) -> bool {
-        (self.minimum..=self.maximum).contains(&i64::from(raw))
-    }
-
-    pub const fn minimum(self) -> i64 {
-        self.minimum
-    }
-
-    pub const fn maximum(self) -> i64 {
-        self.maximum
-    }
-}
-
-pub use dotaoss_core::match_info::map_maximum_raw;
 
 /// The public terms of a match, without its identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -322,25 +274,6 @@ impl AsRef<MatchGeometry> for MatchStatic {
     }
 }
 
-pub(crate) fn validate_positions(
-    field: &'static str,
-    positions: impl IntoIterator<Item = Vec2>,
-    extent: RawExtent,
-) -> Result<(), SessionError> {
-    for (index, position) in positions.into_iter().enumerate() {
-        if !extent.contains(position.x.raw) || !extent.contains(position.y.raw) {
-            return Err(SessionError::PositionOutOfMap {
-                field,
-                index,
-                x_raw: position.x.raw,
-                y_raw: position.y.raw,
-                extent,
-            });
-        }
-    }
-    Ok(())
-}
-
 /// Fails when `actual` of a bounded field exceeds its `limit`.
 pub fn check_limit(field: &'static str, actual: usize, limit: usize) -> Result<(), SessionError> {
     if actual > limit {
@@ -355,51 +288,7 @@ pub fn check_limit(field: &'static str, actual: usize, limit: usize) -> Result<(
 
 impl From<MatchInfoError> for SessionError {
     fn from(error: MatchInfoError) -> Self {
-        match error {
-            MatchInfoError::ZeroTickRate => Self::ZeroTickRate,
-            MatchInfoError::UnsupportedMap(map) => Self::UnsupportedMap(map),
-            MatchInfoError::SeatCount(count) => Self::SeatCount(count),
-            MatchInfoError::DuplicatePickSlot(slot) => Self::DuplicatePickSlot(slot),
-            MatchInfoError::PickSlotOutOfRange(slot) => Self::PickSlotOutOfRange(slot),
-            MatchInfoError::LimitExceeded {
-                field,
-                actual,
-                limit,
-            } => Self::LimitExceeded {
-                field,
-                actual,
-                limit,
-            },
-            MatchInfoError::OtherCatalogue { told } => Self::OtherCatalogue { told },
-            MatchInfoError::ShopPastCatalogue(item) => Self::ShopPastCatalogue(item),
-            MatchInfoError::UnknownRuleKinds { field, bits } => {
-                Self::UnknownRuleKinds { field, bits }
-            }
-            MatchInfoError::Stream(why) => Self::Stream(why),
-            MatchInfoError::RuleOutOfRange(error) => Self::RuleOutOfRange(error),
-            MatchInfoError::TerrainAxis(cells) => Self::TerrainAxis(cells),
-            MatchInfoError::ZeroTerrainRun(index) => Self::ZeroTerrainRun(index),
-            MatchInfoError::TerrainCoverage { actual, expected } => {
-                Self::TerrainCoverage { actual, expected }
-            }
-            MatchInfoError::OpaqueCellOutOfRange { x, y, cells } => {
-                Self::OpaqueCellOutOfRange { x, y, cells }
-            }
-            MatchInfoError::PositionOutOfMap {
-                field,
-                index,
-                x_raw,
-                y_raw,
-                extent,
-            } => Self::PositionOutOfMap {
-                field,
-                index,
-                x_raw,
-                y_raw,
-                extent: RawExtent::from_bounds(extent.minimum(), extent.maximum()),
-            },
-            MatchInfoError::InvalidShop(why) => Self::InvalidShop(why),
-        }
+        Self::MatchInfo(error)
     }
 }
 

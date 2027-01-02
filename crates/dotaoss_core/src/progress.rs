@@ -1,6 +1,6 @@
 //! Progress inside an action, counted in beats.
 
-use crate::{Behavior, CarriedItem, ability_def, carried_bonus, item_def, rules};
+use crate::{Behavior, Carried, CarriedItem, ability_def, carried_bonus, item_def, rules};
 use dotaoss_proto::{
     AbilityId, ActionPhase, ActivityView, Beat, Fixed, GameSpan, Inflictor, Tick, TickRate, Ticks,
     UnitView,
@@ -165,6 +165,33 @@ pub fn cast_rate_bp(nominal_ms: u32, effective_ms: u32) -> u32 {
     ((num + den / 2) / den).clamp(1, u64::from(u32::MAX)) as u32
 }
 
+fn working_carried_items(unit: &UnitView) -> impl Iterator<Item = CarriedItem> + '_ {
+    unit.items
+        .iter()
+        .take(rules::INVENTORY_SLOTS)
+        .flatten()
+        .filter(|item| item.mute_left().is_zero())
+        .map(|item| CarriedItem {
+            id: item.id,
+            level: item.level,
+            charges: item.charges.unwrap_or(0),
+            passive: true,
+            mode: item.mode,
+        })
+}
+
+fn is_ranged_hero(unit: &UnitView) -> bool {
+    unit.hero
+        .and_then(crate::hero_def)
+        .is_some_and(|def| def.unit.projectile_speed.is_some())
+}
+
+/// What the items in `unit`'s working inventory add: muted stacks and the backpack are inert.
+#[must_use]
+pub fn carried_of(unit: &UnitView) -> Carried {
+    carried_bonus(working_carried_items(unit), is_ranged_hero(unit))
+}
+
 /// Effective cast-point duration in milliseconds for `inflictor` as cast by `unit`.
 ///
 /// When `unit` is actively in [`ActionPhase::CastPoint`] for `inflictor` and carries a
@@ -205,23 +232,8 @@ pub fn unit_cast_point_ms(unit: &UnitView, inflictor: Inflictor) -> Option<u32> 
     if nominal == 0 {
         return Some(0);
     }
-    let ranged = unit
-        .hero
-        .and_then(crate::hero_def)
-        .is_some_and(|def| def.unit.projectile_speed.is_some());
-    let bag = unit
-        .items
-        .iter()
-        .take(rules::INVENTORY_SLOTS)
-        .flatten()
-        .filter(|item| item.mute_left().is_zero())
-        .map(|item| CarriedItem {
-            id: item.id,
-            level: item.level,
-            charges: item.charges.unwrap_or(0),
-            passive: true,
-            mode: item.mode,
-        });
+    let ranged = is_ranged_hero(unit);
+    let bag = working_carried_items(unit);
     let neutral_art = unit.neutral.and_then(|n| n.artifact).map(|id| CarriedItem {
         id,
         level: 1,

@@ -51,7 +51,7 @@ fn by_key<T>(word: &str, prefix: &str, lookup: fn(&str) -> Option<T>) -> Option<
 
 /// Why a typed line is no command; the player's own word is kept as data.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum CommandError {
+pub enum ChatCommandError {
     /// Nothing was typed.
     Empty,
     /// A switch was given a word that is neither 1 nor 0.
@@ -91,7 +91,7 @@ pub enum CursorUse {
 /// Turns one typed line into an order, with this crate's own names. A
 /// leading dash is allowed and ignored, so `-gold 500` and `gold 500` ask
 /// the same.
-pub fn parse_console(line: &str) -> Result<crate::IssuedOrder, CommandError> {
+pub fn parse_console(line: &str) -> Result<crate::IssuedOrder, ChatCommandError> {
     parse_command(line, &Plain).map(crate::IssuedOrder::cheat)
 }
 
@@ -137,12 +137,12 @@ pub const CHAT_COMMANDS: [&str; 24] = [
 
 /// Turns a typed command into the cheat it asks for: Dota's chat form with
 /// or without its dash, or its console form.
-pub fn parse_command(line: &str, cx: &dyn CommandContext) -> Result<Cheat, CommandError> {
+pub fn parse_command(line: &str, cx: &dyn CommandContext) -> Result<Cheat, ChatCommandError> {
     let line = line.trim();
     let line = line.strip_prefix('-').unwrap_or(line);
     let mut words = line.split_whitespace();
     let Some(first) = words.next() else {
-        return Err(CommandError::Empty);
+        return Err(ChatCommandError::Empty);
     };
     let first = first.to_ascii_lowercase();
     // `dota_dev hero_level 3` reads as its second word.
@@ -159,7 +159,7 @@ pub fn parse_command(line: &str, cx: &dyn CommandContext) -> Result<Cheat, Comma
     let on = |word: Option<&str>| match word {
         None | Some("1") => Ok(true),
         Some("0") => Ok(false),
-        Some(other) => Err(CommandError::NotOnOff(other.to_string())),
+        Some(other) => Err(ChatCommandError::NotOnOff(other.to_string())),
     };
     let cheat = match command.as_str() {
         "gold" | "player_givegold" => Cheat::Gold {
@@ -179,37 +179,37 @@ pub fn parse_command(line: &str, cx: &dyn CommandContext) -> Result<Cheat, Comma
         "suicide" | "dota_hero_suicide" => Cheat::Suicide,
         "resetbuyback" | "dota_hero_reset_buyback_cooldown" => Cheat::ResetBuyback,
         "item" | "dota_create_item" => {
-            let name = arg.ok_or(CommandError::NoItemNamed)?;
+            let name = arg.ok_or(ChatCommandError::NoItemNamed)?;
             Cheat::Item {
                 item: cx
                     .item(name)
-                    .ok_or_else(|| CommandError::UnknownItem(name.to_string()))?,
+                    .ok_or_else(|| ChatCommandError::UnknownItem(name.to_string()))?,
             }
         }
         "createhero" | "dota_create_unit" => {
-            let name = arg.ok_or(CommandError::NoHeroNamed)?;
+            let name = arg.ok_or(ChatCommandError::NoHeroNamed)?;
             let hero = cx
                 .hero(name)
-                .ok_or_else(|| CommandError::UnknownHero(name.to_string()))?;
+                .ok_or_else(|| ChatCommandError::UnknownHero(name.to_string()))?;
             let enemy = match rest.get(1).copied() {
                 None | Some("ally") => false,
                 Some("enemy") => true,
-                Some(other) => return Err(CommandError::NotAllyOrEnemy(other.to_string())),
+                Some(other) => return Err(ChatCommandError::NotAllyOrEnemy(other.to_string())),
             };
             let at = cx
                 .cursor()
-                .ok_or(CommandError::NeedsCursor(CursorUse::CreateHero))?;
+                .ok_or(ChatCommandError::NeedsCursor(CursorUse::CreateHero))?;
             Cheat::CreateHero { hero, enemy, at }
         }
         "dota_spawn_rune" => {
-            let name = arg.ok_or(CommandError::NoRuneNamed)?;
+            let name = arg.ok_or(ChatCommandError::NoRuneNamed)?;
             let kind = dotaoss_proto::RuneKind::ALL
                 .into_iter()
                 .find(|kind| kind.name().eq_ignore_ascii_case(name))
-                .ok_or_else(|| CommandError::UnknownRune(name.to_string()))?;
+                .ok_or_else(|| ChatCommandError::UnknownRune(name.to_string()))?;
             let at = cx
                 .cursor()
-                .ok_or(CommandError::NeedsCursor(CursorUse::SpawnRune))?;
+                .ok_or(ChatCommandError::NeedsCursor(CursorUse::SpawnRune))?;
             Cheat::SpawnRune { kind, at }
         }
         "spawncreeps" | "dota_spawn_creeps" => Cheat::SpawnCreeps,
@@ -223,7 +223,7 @@ pub fn parse_command(line: &str, cx: &dyn CommandContext) -> Result<Cheat, Comma
                 Some("radiant") => CreepSide::Radiant,
                 Some("dire") => CreepSide::Dire,
                 Some("neutral") => CreepSide::Neutral,
-                Some(other) => return Err(CommandError::NotCreepSide(other.to_string())),
+                Some(other) => return Err(ChatCommandError::NotCreepSide(other.to_string())),
             },
         },
         "startgame" | "forcegamestart" => Cheat::StartGame,
@@ -233,21 +233,21 @@ pub fn parse_command(line: &str, cx: &dyn CommandContext) -> Result<Cheat, Comma
         "teleport" | "hero_teleport" => Cheat::Teleport {
             at: cx
                 .cursor()
-                .ok_or(CommandError::NeedsCursor(CursorUse::Teleport))?,
+                .ok_or(ChatCommandError::NeedsCursor(CursorUse::Teleport))?,
         },
         "invulnerable" => Cheat::Invulnerable { on: true },
         "vulnerable" => Cheat::Invulnerable { on: false },
-        other => return Err(CommandError::UnknownCommand(other.to_string())),
+        other => return Err(ChatCommandError::UnknownCommand(other.to_string())),
     };
     Ok(cheat)
 }
 
 /// The number typed after a command, or the usual one when none was.
-fn number<T: std::str::FromStr>(word: Option<&str>, usual: T) -> Result<T, CommandError> {
+fn number<T: std::str::FromStr>(word: Option<&str>, usual: T) -> Result<T, ChatCommandError> {
     match word {
         None => Ok(usual),
         Some(word) => word
             .parse()
-            .map_err(|_| CommandError::NotANumber(word.to_string())),
+            .map_err(|_| ChatCommandError::NotANumber(word.to_string())),
     }
 }

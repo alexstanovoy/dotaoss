@@ -1,81 +1,16 @@
 //! Bounded reservations for purchases issued before the next received snapshot.
 
 use crate::memory::{Player, Snapshot};
-use dotaoss_core::{Berth, Counts, HeldItem, PurchaseCarrier, PurchaseContext, Shelf, ShopAccess};
+use dotaoss_core::{Berth, PlannedStack, PurchaseCarrier, PurchaseContext, Shelf, ShopAccess};
 use dotaoss_proto::{
     Attribute, HeroUpgrades, ItemId, ItemView, RejectReason, SlotId, StockView, Team, Ticks,
     UnitKind, UnitView,
 };
 
-#[derive(Clone, Copy)]
-struct StoredItem {
-    counts: Counts,
-    owner: SlotId,
-    mode: Option<Attribute>,
-    selling: bool,
-    locked: bool,
-}
-
-impl StoredItem {
-    fn observed(item: &ItemView) -> Self {
-        Self {
-            counts: Counts {
-                id: item.id,
-                charges: item
-                    .dispenser
-                    .map_or(item.charges.unwrap_or(0), |counts| counts.observers),
-                sentries: item.dispenser.map_or(0, |counts| counts.sentries),
-            },
-            owner: item.owner,
-            mode: item.mode,
-            selling: item.selling() == Some(true),
-            locked: item.locked() == Some(true),
-        }
-    }
-    fn bought(id: ItemId, owner: SlotId) -> Option<Self> {
-        let item = dotaoss_core::item_def(id)?;
-        Some(Self {
-            counts: Counts {
-                id,
-                charges: item.charges,
-                sentries: 0,
-            },
-            owner,
-            mode: item.mode,
-            selling: false,
-            locked: false,
-        })
-    }
-}
-
-impl HeldItem for StoredItem {
-    fn id(&self) -> ItemId {
-        self.counts.id
-    }
-    fn charges(&self) -> u8 {
-        self.counts.charges
-    }
-    fn sentries(&self) -> u8 {
-        self.counts.sentries
-    }
-    fn owner(&self) -> SlotId {
-        self.owner
-    }
-    fn mode(&self) -> Option<Attribute> {
-        self.mode
-    }
-    fn for_sale(&self) -> bool {
-        self.selling
-    }
-    fn locked(&self) -> bool {
-        self.locked
-    }
-}
-
 #[derive(Clone)]
 struct Bag {
-    slots: Vec<Option<StoredItem>>,
-    portal: Option<StoredItem>,
+    slots: Vec<Option<PlannedStack>>,
+    portal: Option<PlannedStack>,
 }
 
 impl Bag {
@@ -83,30 +18,28 @@ impl Bag {
         Self {
             slots: slots
                 .iter()
-                .map(|item| item.as_ref().map(StoredItem::observed))
+                .map(|item| item.as_ref().map(PlannedStack::held))
                 .collect(),
-            portal: portal.map(StoredItem::observed),
+            portal: portal.map(PlannedStack::held),
         }
     }
-    fn shelf(&self, portal: bool, combines: bool) -> Shelf<'_, StoredItem> {
+    fn shelf(&self, portal: bool, combines: bool) -> Shelf<'_, PlannedStack> {
         Shelf {
             slots: &self.slots,
             town_portal: portal.then_some(&self.portal),
             combines,
         }
     }
-    fn put(&mut self, slot: usize, incoming: StoredItem, combines: bool) -> Option<()> {
+    fn put(&mut self, slot: usize, incoming: PlannedStack, combines: bool) -> Option<()> {
         let held = if slot == dotaoss_core::rules::TOWN_PORTAL_SLOT {
             &mut self.portal
         } else {
             self.slots.get_mut(slot)?
         };
         if let Some(previous) = held {
-            let room = dotaoss_core::merge_room(previous, &incoming, combines);
-            if room == 0 {
+            if !previous.merge_into(incoming, combines) {
                 return None;
             }
-            previous.counts = dotaoss_core::merge_counts(previous.counts, incoming.counts, room).0;
         } else {
             *held = Some(incoming);
         }
@@ -198,7 +131,7 @@ impl Inventory {
 
     /// What `buyer` can reach: a purchase is placed by the shops that unit touches and into its own bag, never
     /// by the other unit's, though the world lets either of the seat's units pay.
-    fn context(&self, universal_shop: bool, buyer: Buyer) -> PurchaseContext<'_, StoredItem> {
+    fn context(&self, universal_shop: bool, buyer: Buyer) -> PurchaseContext<'_, PlannedStack> {
         let hero = self
             .hero_shop
             .or(self.respawning.then_some(ShopAccess::default()))
@@ -273,7 +206,8 @@ impl Inventory {
 
     fn apply(&mut self, plan: PurchasePlan) -> Option<()> {
         for (part, berth) in plan.parts.into_iter().zip(plan.berths) {
-            let item = StoredItem::bought(part, self.slot)?;
+            let def = dotaoss_core::item_def(part)?;
+            let item = PlannedStack::bought(self.slot, def);
             match berth {
                 Berth::Consumed => (),
                 Berth::Bag(slot) => self.bag.put(slot, item, true)?,
@@ -401,7 +335,7 @@ impl Plan {
 }
 
 const _: () = assert!(
-    4 * (10 * (std::mem::size_of::<Inventory>() + 22 * std::mem::size_of::<StoredItem>())
+    4 * (10 * (std::mem::size_of::<Inventory>() + 22 * std::mem::size_of::<PlannedStack>())
         + dotaoss_proto::limits::MAX_VIEW_STOCK * std::mem::size_of::<StockView>())
         < 1 << 20
 );

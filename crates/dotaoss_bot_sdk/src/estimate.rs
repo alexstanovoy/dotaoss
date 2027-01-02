@@ -10,7 +10,6 @@ use dotaoss_core::{Pierces, UseSpec, rules};
 use dotaoss_proto::{DamageKind, StatusFlags, UnitView};
 
 use crate::memory::Snapshot;
-pub use crate::tactics::effective_hp;
 use dotaoss_core::admission::{UnknownReason, Verdict};
 
 // This targetless boolean is a readiness hint. Unexposed body controls do not

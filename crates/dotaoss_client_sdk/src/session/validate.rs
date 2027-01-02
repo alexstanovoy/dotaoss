@@ -13,8 +13,9 @@ use crate::limits::{
     MAX_SNAPSHOT_RUNES, MAX_STATIC_TREES, MAX_TRACKED_ENTITIES, OWN_ITEM_SLOTS,
     PROJECTILE_MAP_MARGIN, STASH_ITEM_SLOTS,
 };
-use crate::match_static::{MatchStatic, RawExtent, check_limit, validate_positions};
+use crate::match_static::{MatchStatic, RawExtent, check_limit};
 use crate::session::{Owner, SessionError};
+use dotaoss_core::match_info::validate_positions;
 
 /// What a snapshot is checked against.
 pub(crate) struct Expect<'a> {
@@ -1363,7 +1364,8 @@ fn snapshot_positions(cells: u32, view: &WorldView) -> Result<(), SessionError> 
             .iter()
             .flat_map(|scan| scan.radars.iter().map(|radar| radar.at)),
         map,
-    )
+    )?;
+    Ok(())
 }
 
 fn restoration_reports(events: &[EventKind]) -> Result<(), SessionError> {

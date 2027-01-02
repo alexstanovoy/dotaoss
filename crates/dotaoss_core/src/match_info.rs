@@ -236,7 +236,10 @@ impl fmt::Display for MatchInfoError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::ZeroTickRate => f.write_str("MatchInfo.tick_rate must be positive"),
-            Self::UnsupportedMap(map) => write!(f, "unsupported map id {}", map.0),
+            Self::UnsupportedMap(map) => match crate::validate_map_id(*map) {
+                Err(error) => write!(f, "{error}"),
+                Ok(def) => write!(f, "unexpected map id {} ({})", map.0, def.name),
+            },
             Self::SeatCount(n) => {
                 write!(f, "MatchInfo.picks has {n} seats; expected 1..={MAX_SEATS}")
             }

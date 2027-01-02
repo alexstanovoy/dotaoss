@@ -4,12 +4,10 @@ use core::convert::Infallible;
 use core::fmt;
 use std::error::Error;
 
-use dotaoss_proto::{
-    EntityId, HeroId, ItemId, MapId, RejectReason, Team, Tick, TickMode, build_id_short_hex,
-};
+use dotaoss_core::match_info::MatchInfoError;
+use dotaoss_proto::{EntityId, HeroId, RejectReason, Team, Tick, TickMode, build_id_short_hex};
 
-use crate::limits::{MAX_RESTORATION_REPORT, MAX_SEATS, MAX_TERRAIN_AXIS};
-use crate::match_static::RawExtent;
+use crate::limits::{MAX_RESTORATION_REPORT, MAX_SEATS};
 
 /// A rejected session input: match terms, a snapshot, an event batch, an
 /// order or the order of the stream itself.
@@ -26,12 +24,8 @@ pub enum SessionError {
         actual: usize,
         limit: usize,
     },
-    /// Match tick rate was zero.
-    ZeroTickRate,
-    /// Match named a retired or unknown map id.
-    UnsupportedMap(MapId),
-    /// Seat count was outside the supported interval.
-    SeatCount(usize),
+    /// Match opening terms or geometry failed core validation.
+    MatchInfo(MatchInfoError),
     /// Own seat was outside the supported interval.
     OwnSlotOutOfRange(u8),
     /// Match metadata did not contain the own seat.
@@ -43,43 +37,6 @@ pub enum SessionError {
     },
     /// Own seat had no playable team.
     InvalidOwnTeam(Team),
-    /// Match metadata contained a repeated slot.
-    DuplicatePickSlot(u8),
-    /// Match metadata contained an out-of-range slot.
-    PickSlotOutOfRange(u8),
-    /// Terrain axis was outside the supported interval.
-    TerrainAxis(u32),
-    /// Terrain run lengths did not cover the terrain grid.
-    TerrainCoverage {
-        actual: u64,
-        expected: u64,
-    },
-    /// A terrain run had zero length.
-    ZeroTerrainRun(usize),
-    /// A rule set names a kind there is none of.
-    UnknownRuleKinds {
-        field: &'static str,
-        bits: u16,
-    },
-    /// A numeric rule field is outside its valid bounds.
-    RuleOutOfRange(dotaoss_core::RuleBoundError),
-    /// The shop repeats an item, names a part it does not sell, or builds an
-    /// item from itself.
-    InvalidShop(&'static str),
-    /// An opaque cell was outside the terrain grid.
-    OpaqueCellOutOfRange {
-        x: u16,
-        y: u16,
-        cells: u32,
-    },
-    /// A geometry input was outside its allowed fixed-point extent.
-    PositionOutOfMap {
-        field: &'static str,
-        index: usize,
-        x_raw: i32,
-        y_raw: i32,
-        extent: RawExtent,
-    },
     /// Snapshot viewer was absent or belonged to a different team.
     WrongViewer(Option<Team>, Team),
     /// Snapshot tick did not strictly increase.
@@ -233,13 +190,6 @@ pub enum SessionError {
     },
     /// The server refused the connection's `Hello`.
     Refused(RejectReason),
-    /// The match plays an item count this build does not hold.
-    OtherCatalogue {
-        /// The match's item count, as told.
-        told: u16,
-    },
-    /// The match's shop lists an item past the match's catalogue.
-    ShopPastCatalogue(ItemId),
 }
 
 /// A session input refused by the session or by the observer it called.
@@ -285,10 +235,7 @@ impl<E: Error + 'static> Error for IngestError<E> {
 impl fmt::Display for SessionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::ZeroTickRate => f.write_str("MatchInfo.tick_rate must be positive"),
-            Self::SeatCount(n) => {
-                write!(f, "MatchInfo.picks has {n} seats; expected 1..={MAX_SEATS}")
-            }
+            Self::MatchInfo(error) => fmt::Display::fmt(error, f),
             Self::OwnSlotOutOfRange(slot) => {
                 write!(
                     f,
@@ -303,42 +250,6 @@ impl fmt::Display for SessionError {
                 Named(*expected)
             ),
             Self::InvalidOwnTeam(team) => write!(f, "own slot has non-playable team {team:?}"),
-            Self::DuplicatePickSlot(slot) => write!(f, "MatchInfo.picks repeats SlotId({slot})"),
-            Self::PickSlotOutOfRange(slot) => {
-                write!(f, "MatchInfo.picks contains unsupported SlotId({slot})")
-            }
-            Self::TerrainAxis(cells) => write!(
-                f,
-                "MatchInfo.terrain_cells is {cells}; expected 1..={MAX_TERRAIN_AXIS}"
-            ),
-            Self::TerrainCoverage { actual, expected } => write!(
-                f,
-                "MatchInfo.terrain_rle covers {actual} cells; expected {expected}"
-            ),
-            Self::ZeroTerrainRun(index) => {
-                write!(f, "MatchInfo.terrain_rle entry {index} has zero run length")
-            }
-            Self::UnknownRuleKinds { field, bits } => {
-                write!(f, "{field} names kinds there are none of: bits {bits:#x}")
-            }
-            Self::RuleOutOfRange(error) => write!(f, "{error}"),
-            Self::InvalidShop(why) => write!(f, "MatchInfo.shop {why}"),
-            Self::OpaqueCellOutOfRange { x, y, cells } => write!(
-                f,
-                "MatchInfo.opaque_cells contains ({x}, {y}) outside {cells}x{cells} terrain"
-            ),
-            Self::PositionOutOfMap {
-                field,
-                index,
-                x_raw,
-                y_raw,
-                extent,
-            } => write!(
-                f,
-                "{field}[{index}] position raw ({x_raw}, {y_raw}) is outside {}..={}",
-                extent.minimum(),
-                extent.maximum()
-            ),
             Self::WrongViewer(actual, expected) => write!(
                 f,
                 "snapshot viewer {actual:?} differs from tracker team {expected:?}"
@@ -567,19 +478,6 @@ impl fmt::Display for SessionError {
                 build_id_short_hex(ours),
             ),
             Self::Refused(reason) => write!(f, "the server refused this client: {reason:?}"),
-            Self::OtherCatalogue { told } => write!(
-                f,
-                "the match plays {told} items that this build does not hold",
-            ),
-            Self::ShopPastCatalogue(item) => write!(
-                f,
-                "the match's shop lists item {} past the match's items",
-                item.0
-            ),
-            Self::UnsupportedMap(map) => match dotaoss_core::validate_map_id(*map) {
-                Err(error) => write!(f, "{error}"),
-                Ok(def) => write!(f, "unexpected map id {} ({})", map.0, def.name),
-            },
         }
     }
 }

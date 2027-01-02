@@ -6,11 +6,11 @@
 use dotaoss_core::admission::cast_def;
 use dotaoss_core::{order_halts as is_halt, order_is_cast as is_cast, rules::MAX_QUEUED_ORDERS};
 use dotaoss_proto::{
-    AbilityId, ActionPhase, EntityId, Inflictor, ItemSlot, ItemView, Order, StatusFlags,
-    UnitActionView, UnitView,
+    AbilityId, ActionPhase, EntityId, Inflictor, ItemSlot, Order, StatusFlags, UnitActionView,
+    UnitView,
 };
 
-use crate::reservations::order_mana_is_affordable_with_neutral;
+use crate::reservations::order_mana_is_affordable;
 use dotaoss_client_sdk::{ControlledUnit, IssuedOrder, neutral_as_item, upsert_bounded_body};
 
 /// One order a body owes: its sequence, the order, and the cast point it shows once it is
@@ -169,19 +169,6 @@ impl PseudoQueue {
             .neutral
             .zip(body.owner)
             .and_then(|(equipment, owner)| neutral_as_item(equipment, owner));
-        self.give_with_neutral(seq, issued, tick, body, neutral.as_ref());
-    }
-
-    /// Like [`Self::give`], also resolving [`ItemSlot::NEUTRAL`] against `neutral` so immediate
-    /// neutral items are not queued behind a cast point and non-immediate ones reserve mana.
-    pub fn give_with_neutral(
-        &mut self,
-        seq: u32,
-        issued: IssuedOrder,
-        tick: u32,
-        body: &UnitView,
-        neutral: Option<&ItemView>,
-    ) {
         let IssuedOrder::Unit { unit, order, queue } = issued else {
             return;
         };
@@ -204,7 +191,7 @@ impl PseudoQueue {
             }
             _ => record.before = Some((tick, record.taken.clone(), record.owed.clone())),
         }
-        let cast = cast_def(body, neutral.map(|item| item.id), &order);
+        let cast = cast_def(body, neutral.as_ref().map(|item| item.id), &order);
         if cast.is_some_and(|def| def.immediate) {
             return;
         }
@@ -212,12 +199,7 @@ impl PseudoQueue {
         let owed = Owed {
             seq,
             order,
-            mana_affordable_at_issue: order_mana_is_affordable_with_neutral(
-                body,
-                &record.owed,
-                neutral,
-                order,
-            ),
+            mana_affordable_at_issue: order_mana_is_affordable(body, &record.owed, order),
             shows: cast.filter(|def| def.point > 0).map(|def| def.ability),
         };
         if halt {
@@ -374,7 +356,7 @@ const fn has_status(unit: &UnitView, flag: u32) -> bool {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::reservations::{Reservations, order_mana_is_affordable_with_neutral};
+    use crate::reservations::{Reservations, order_mana_is_affordable};
     use dotaoss_core::admission::item_in_with_neutral;
     use dotaoss_proto::{
         AbilitySlot, AbilityView, Aim, Fixed, GameSpan, HeroId, ItemSlot, SlotId, Target, UnitKind,
@@ -409,10 +391,10 @@ pub(crate) mod tests {
         unit
     }
 
-    fn neutral_view(key: &str) -> ItemView {
+    fn neutral_view(key: &str) -> dotaoss_proto::ItemView {
         let id = dotaoss_core::item_by_key(key).expect("neutral item");
         let def = dotaoss_core::item_def(id).expect("def");
-        ItemView {
+        dotaoss_proto::ItemView {
             id,
             level: 1,
             charges: None,
@@ -431,17 +413,32 @@ pub(crate) mod tests {
         }
     }
 
+    fn neutral_equipment(key: &str) -> dotaoss_proto::NeutralEquipmentView {
+        let id = dotaoss_core::item_by_key(key).expect(key);
+        let def = dotaoss_core::item_def(id).expect("def");
+        dotaoss_proto::NeutralEquipmentView {
+            artifact: Some(id),
+            enchantment: None,
+            own: Some(dotaoss_proto::OwnNeutralView {
+                mana_cost: def.mana_cost,
+                range: Some(def.cast_range),
+                ..Default::default()
+            }),
+        }
+    }
+
     #[test]
     fn pseudo_queue_treats_immediate_neutral_as_immediate_and_queues_non_immediate() {
-        let body = dummy_body(200, true);
+        let mut body = dummy_body(200, true);
         let cup = neutral_view("item_kobold_cup");
         let charm = neutral_view("item_polliwog_charm");
         assert!(dotaoss_core::item_def(cup.id).expect("cup").immediate);
         assert!(!dotaoss_core::item_def(charm.id).expect("charm").immediate);
 
         // Immediate neutral item (Kobold Cup) issued during a cast point must NOT wait in owed.
+        body.neutral = Some(neutral_equipment("item_kobold_cup"));
         let mut ledger = PseudoQueue::default();
-        ledger.give_with_neutral(
+        ledger.give(
             1,
             IssuedOrder::hero(Order::Use {
                 slot: ItemSlot::NEUTRAL,
@@ -449,7 +446,6 @@ pub(crate) mod tests {
             }),
             10,
             &body,
-            Some(&cup),
         );
         assert!(
             ledger.owed(ControlledUnit::Hero).is_empty(),
@@ -458,7 +454,8 @@ pub(crate) mod tests {
         assert!(!ledger.waits(1));
 
         // Non-immediate neutral item (Polliwog Charm) issued during a cast point MUST wait.
-        ledger.give_with_neutral(
+        body.neutral = Some(neutral_equipment("item_polliwog_charm"));
+        ledger.give(
             2,
             IssuedOrder::hero(Order::Use {
                 slot: ItemSlot::NEUTRAL,
@@ -466,7 +463,6 @@ pub(crate) mod tests {
             }),
             11,
             &body,
-            Some(&charm),
         );
         assert!(
             ledger.waits(2),
@@ -500,21 +496,22 @@ pub(crate) mod tests {
 
         // With 100 mana and a 75-mana Shadowraze in hand, 25 mana remains:
         // Kobold Cup costs 40 mana -> immediate reservation must say unaffordable.
+        body.neutral = Some(neutral_equipment("item_kobold_cup"));
         let owed = OwedOrders::default();
         let use_cup = Order::Use {
             slot: ItemSlot::NEUTRAL,
             target: Target::None,
         };
         assert!(
-            !order_mana_is_affordable_with_neutral(&body, &owed, Some(&cup), use_cup),
+            !order_mana_is_affordable(&body, &owed, use_cup),
             "40-mana Kobold Cup cannot be afforded while 75 mana is reserved for cast in hand"
         );
         body.mana = 120;
         assert!(
-            order_mana_is_affordable_with_neutral(&body, &owed, Some(&cup), use_cup),
+            order_mana_is_affordable(&body, &owed, use_cup),
             "120 - 75 = 45 >= 40 mana affords immediate Kobold Cup"
         );
-        let owing = Reservations::of_with_neutral(&body, &owed, Some(&cup));
+        let owing = Reservations::of(&body, &owed);
         assert!(owing.allows_use(body.mana, ItemSlot::NEUTRAL, &cup));
     }
 

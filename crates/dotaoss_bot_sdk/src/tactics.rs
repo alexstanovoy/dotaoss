@@ -1,17 +1,15 @@
 //! Public tactical queries over observed snapshots and static rule catalogues.
 //!
 //! Covers linear projectile motion and intercept geometry, static/evaluated ability summaries,
-//! and barrier and effective-health totals. Every function reads only caller-supplied public views
-//! and [`dotaoss_core`] definitions.
+//! and barrier totals. Every function reads only caller-supplied public views and [`dotaoss_core`]
+//! definitions.
 #![expect(
     clippy::float_arithmetic,
     reason = "kinematic intercept geometry and millisecond-to-second projections use floats"
 )]
 
 use dotaoss_core::{rules, tactics as core_tactics};
-use dotaoss_proto::{
-    BarrierKind, DamageKind, ProjectileView, StatusFlags, UnitView, Vec2, WorldView,
-};
+use dotaoss_proto::{BarrierKind, ProjectileView, UnitView, Vec2, WorldView};
 
 pub use dotaoss_core::tactics::{AbilityTacticalFacts, ability_static_facts};
 
@@ -170,49 +168,13 @@ pub fn projectile_threat(
     })
 }
 
-/// Effective raw pre-mitigation damage of `kind` required to kill `unit`, combining its current
-/// health, mitigation (`armor` / `magic_resist`), and applicable barriers.
-///
-/// Returns `0` for a dead unit and `i32::MAX` for an invulnerable or 100%-resistant unit.
-#[must_use]
-pub fn effective_hp(unit: &UnitView, kind: DamageKind) -> i32 {
-    if unit.hp <= 0 {
-        return 0;
-    }
-    if unit.statuses.bits & StatusFlags::INVULNERABLE != 0 {
-        return i32::MAX;
-    }
-    let barriers = barrier_totals(unit);
-    let post_mitigation_pool = match kind {
-        DamageKind::Physical => i64::from(unit.hp)
-            .saturating_add(i64::from(barriers.physical))
-            .saturating_add(i64::from(barriers.all)),
-        DamageKind::Magical => i64::from(unit.hp)
-            .saturating_add(i64::from(barriers.magical))
-            .saturating_add(i64::from(barriers.all)),
-        DamageKind::Pure => i64::from(unit.hp).saturating_add(i64::from(barriers.all)),
-    };
-    let factor = dotaoss_core::mitigate(
-        1_000_000,
-        kind,
-        unit.armor,
-        dotaoss_core::magic_resist_bp(unit.magic_resist),
-    );
-    if factor <= 0 {
-        return i32::MAX;
-    }
-    let raw = (post_mitigation_pool.saturating_mul(1_000_000) / i64::from(factor))
-        .clamp(0, i64::from(i32::MAX));
-    raw as i32
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use dotaoss_client_sdk::test_fixtures::unit_row;
     use dotaoss_proto::{
-        AbilityId, Angle, BarrierKind, BarrierView, EntityId, Fixed, Inflictor, ItemId, Team,
-        UnitKind,
+        AbilityId, Angle, BarrierKind, BarrierView, DamageKind, EntityId, Fixed, Inflictor, ItemId,
+        Team, UnitKind,
     };
 
     fn empty_view() -> WorldView {
@@ -308,7 +270,7 @@ mod tests {
     }
 
     #[test]
-    fn barrier_totals_and_effective_hp_reflect_unit_state() {
+    fn barrier_totals_reflect_unit_state() {
         let mut unit = stub_unit();
         unit.barriers.push(BarrierView {
             kind: BarrierKind::Physical,
@@ -340,14 +302,5 @@ mod tests {
                 all: 100,
             }
         );
-        // 10 armor => 1/(1 + 0.6) = 0.625 taken => 1300 / 0.625 = 2080 EHP.
-        assert!((effective_hp(&unit, DamageKind::Physical) - 2080).abs() <= 2);
-        // 25% magic resist => 1400 / 0.75 = 1866 EHP.
-        assert!((effective_hp(&unit, DamageKind::Magical) - 1866).abs() <= 2);
-        // Pure ignores armor & magic resist and only All barrier applies => 1100.
-        assert_eq!(effective_hp(&unit, DamageKind::Pure), 1100);
-
-        unit.statuses.bits = StatusFlags::INVULNERABLE;
-        assert_eq!(effective_hp(&unit, DamageKind::Pure), i32::MAX);
     }
 }

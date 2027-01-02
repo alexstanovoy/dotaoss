@@ -83,10 +83,7 @@ pub struct Reservations {
 impl Reservations {
     pub fn of(unit: &UnitView, owed: &OwedOrders) -> Self {
         let neutral = snapshot_neutral_item(unit);
-        Self::of_with_neutral(unit, owed, neutral.as_ref())
-    }
-
-    pub fn of_with_neutral(unit: &UnitView, owed: &OwedOrders, neutral: Option<&ItemView>) -> Self {
+        let neutral = neutral.as_ref();
         let cast = unit
             .action
             .filter(|action| action.phase == ActionPhase::CastPoint);
@@ -325,19 +322,9 @@ fn use_empties(item: &ItemView) -> bool {
 }
 
 /// Whether the issue-time public mana budget covers this order after what is ahead of it.
-pub fn order_mana_is_affordable(unit: &UnitView, owed: &OwedOrders, order: Order) -> bool {
+pub(crate) fn order_mana_is_affordable(unit: &UnitView, owed: &OwedOrders, order: Order) -> bool {
     let neutral = snapshot_neutral_item(unit);
-    order_mana_is_affordable_with_neutral(unit, owed, neutral.as_ref(), order)
-}
-
-/// Like [`order_mana_is_affordable`], also resolving [`ItemSlot::NEUTRAL`] against `neutral`.
-pub fn order_mana_is_affordable_with_neutral(
-    unit: &UnitView,
-    owed: &OwedOrders,
-    neutral: Option<&ItemView>,
-    order: Order,
-) -> bool {
-    let owing = Reservations::of_with_neutral(unit, owed, neutral);
+    let owing = Reservations::of(unit, owed);
     let mana = mana_for_costs(unit);
     match order {
         Order::Cast { slot, .. } => {
@@ -351,7 +338,7 @@ pub fn order_mana_is_affordable_with_neutral(
                         .is_some_and(|cost| owing.allows_cast(mana, ability.id, cost, immediate))
                 })
         }
-        Order::Use { slot, .. } => item_in_with_neutral(unit, slot, neutral)
+        Order::Use { slot, .. } => item_in_with_neutral(unit, slot, neutral.as_ref())
             .is_some_and(|item| owing.allows_use(mana, slot, item)),
         _ => true,
     }
@@ -466,7 +453,7 @@ mod tests {
         // Queue Iron Branch (slot 0) ahead of a 75-mana TP at exact 75/300 mana:
         // planting the branch removes +1 INT = 12 max mana, dropping current mana from 75 to 72.
         let mut queue = PseudoQueue::default();
-        queue.give_with_neutral(
+        queue.give(
             1,
             IssuedOrder::hero(Order::Use {
                 slot: ItemSlot::of::<0>(),
@@ -474,7 +461,6 @@ mod tests {
             }),
             1,
             &body,
-            None,
         );
         let owed = queue.owed(ControlledUnit::Hero);
         let tp_order = Order::Use {
@@ -530,7 +516,7 @@ mod tests {
         // (a) 2x Iron Branch before TP at 80/300: 80 -> 76 (288) -> 72 (276) < 75 -> refused;
         // at 83/300: 83 -> 79 (288) -> 75 (276) >= 75 -> allowed!
         let mut q2 = PseudoQueue::default();
-        q2.give_with_neutral(
+        q2.give(
             1,
             IssuedOrder::hero(Order::Use {
                 slot: ItemSlot::of::<0>(),
@@ -538,9 +524,8 @@ mod tests {
             }),
             1,
             &body,
-            None,
         );
-        q2.give_with_neutral(
+        q2.give(
             2,
             IssuedOrder::hero(Order::Use {
                 slot: ItemSlot::of::<1>(),
@@ -548,7 +533,6 @@ mod tests {
             }),
             2,
             &body,
-            None,
         );
         let tp_order = Order::Use {
             slot: ItemSlot::TOWN_PORTAL,
@@ -571,8 +555,8 @@ mod tests {
         // Branch then TP (75) -> 100 * 288 / 300 = 96 -> 96 - 75 = 21 < 24 (refused!).
         body.mana = 100;
         let mut tp_then_branch = PseudoQueue::default();
-        tp_then_branch.give_with_neutral(1, IssuedOrder::hero(tp_order), 1, &body, None);
-        tp_then_branch.give_with_neutral(
+        tp_then_branch.give(1, IssuedOrder::hero(tp_order), 1, &body);
+        tp_then_branch.give(
             2,
             IssuedOrder::hero(Order::Use {
                 slot: ItemSlot::of::<0>(),
@@ -580,13 +564,12 @@ mod tests {
             }),
             2,
             &body,
-            None,
         );
         let res_tb = Reservations::of(&body, tp_then_branch.owed(ControlledUnit::Hero));
         assert!(res_tb.allows_cast(body.mana, dotaoss_proto::AbilityId::RAZE_NEAR, 24, false));
 
         let mut branch_then_tp = PseudoQueue::default();
-        branch_then_tp.give_with_neutral(
+        branch_then_tp.give(
             1,
             IssuedOrder::hero(Order::Use {
                 slot: ItemSlot::of::<0>(),
@@ -594,9 +577,8 @@ mod tests {
             }),
             1,
             &body,
-            None,
         );
-        branch_then_tp.give_with_neutral(2, IssuedOrder::hero(tp_order), 2, &body, None);
+        branch_then_tp.give(2, IssuedOrder::hero(tp_order), 2, &body);
         let res_bt = Reservations::of(&body, branch_then_tp.owed(ControlledUnit::Hero));
         assert!(!res_bt.allows_cast(body.mana, dotaoss_proto::AbilityId::RAZE_NEAR, 24, false));
 

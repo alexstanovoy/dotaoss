@@ -1,6 +1,6 @@
 use dotaoss_proto::{HeroId, MapId, MatchInfo, Pick, SlotId, Team, TickMode, Ticks};
 
-use crate::{MatchStatic, SessionError};
+use crate::{MatchInfoError, MatchStatic, SessionError};
 
 fn info() -> MatchInfo {
     MatchInfo {
@@ -37,7 +37,10 @@ fn retired_map_ids_are_rejected_with_clear_messages() {
         let mut frame = info();
         frame.map = id;
         let err = MatchStatic::new(&frame).expect_err("retired or unknown map must be refused");
-        assert_eq!(err, SessionError::UnsupportedMap(id));
+        assert_eq!(
+            err,
+            SessionError::MatchInfo(MatchInfoError::UnsupportedMap(id))
+        );
         assert!(err.to_string().contains(expected), "{err}");
     }
 }
@@ -52,7 +55,10 @@ fn match_static_rejects_out_of_range_rule_bounds() {
     let bad_death = dotaoss_core::rules::MAX_DEATH_LIMIT + 1;
     over_death.rules.death_limit = bad_death;
     let err = MatchStatic::new(&over_death).expect_err("death_limit above max must be refused");
-    assert!(matches!(err, SessionError::RuleOutOfRange(_)));
+    assert!(matches!(
+        err,
+        SessionError::MatchInfo(MatchInfoError::RuleOutOfRange(_))
+    ));
     assert!(
         err.to_string().contains(&bad_death.to_string())
             && err
@@ -65,7 +71,10 @@ fn match_static_rejects_out_of_range_rule_bounds() {
         let mut frame = info();
         frame.rules.fixed_respawn_ticks = Some(Ticks::new(bad_respawn));
         let err = MatchStatic::new(&frame).expect_err("bad respawn must be refused");
-        assert!(matches!(err, SessionError::RuleOutOfRange(_)));
+        assert!(matches!(
+            err,
+            SessionError::MatchInfo(MatchInfoError::RuleOutOfRange(_))
+        ));
         assert!(
             err.to_string().contains(&bad_respawn.to_string())
                 && err
@@ -79,7 +88,10 @@ fn match_static_rejects_out_of_range_rule_bounds() {
     let bad_pregame = dotaoss_core::rules::MAX_PREGAME_TICKS + 1;
     over_pregame.rules.pregame_ticks = Ticks::new(bad_pregame);
     let err = MatchStatic::new(&over_pregame).expect_err("pregame above max must be refused");
-    assert!(matches!(err, SessionError::RuleOutOfRange(_)));
+    assert!(matches!(
+        err,
+        SessionError::MatchInfo(MatchInfoError::RuleOutOfRange(_))
+    ));
     assert!(
         err.to_string().contains(&bad_pregame.to_string())
             && err
@@ -95,7 +107,10 @@ fn shop_context_rejects_home_ranges_that_cannot_be_predicted_without_overflow() 
         let mut frame = info();
         frame.rules.shop_range = range;
         let err = MatchStatic::new(&frame).expect_err("bad shop_range must be refused");
-        assert!(matches!(err, SessionError::RuleOutOfRange(_)));
+        assert!(matches!(
+            err,
+            SessionError::MatchInfo(MatchInfoError::RuleOutOfRange(_))
+        ));
         assert!(
             err.to_string().contains(&range.to_string())
                 && err

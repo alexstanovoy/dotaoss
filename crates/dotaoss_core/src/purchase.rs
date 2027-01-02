@@ -189,8 +189,8 @@ impl HeldItem for dotaoss_proto::ItemView {
 }
 
 /// The stack facts needed to simulate a purchase, including any parts already placed.
-#[derive(Clone, Copy)]
-struct PlannedStack {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlannedStack {
     counts: Counts,
     owner: SlotId,
     mode: Option<Attribute>,
@@ -199,7 +199,9 @@ struct PlannedStack {
 }
 
 impl PlannedStack {
-    fn bought(buyer: SlotId, def: &crate::ItemDef) -> Self {
+    /// A freshly bought stack of `def` owned by `buyer`.
+    #[must_use]
+    pub fn bought(buyer: SlotId, def: &crate::ItemDef) -> Self {
         Self {
             counts: Counts {
                 id: def.id,
@@ -213,7 +215,9 @@ impl PlannedStack {
         }
     }
 
-    fn held(item: &impl HeldItem) -> Self {
+    /// Snapshots the stack facts of any [`HeldItem`].
+    #[must_use]
+    pub fn held(item: &impl HeldItem) -> Self {
         Self {
             counts: Counts {
                 id: item.id(),
@@ -225,6 +229,17 @@ impl PlannedStack {
             for_sale: item.for_sale(),
             locked: item.locked(),
         }
+    }
+
+    /// Merges `incoming` into this stack if [`merge_room`] permits; returns whether it merged.
+    #[must_use]
+    pub fn merge_into(&mut self, incoming: Self, combines: bool) -> bool {
+        let room = merge_room(self, &incoming, combines);
+        if room == 0 {
+            return false;
+        }
+        self.counts = merge_counts(self.counts, incoming.counts, room).0;
+        true
     }
 }
 

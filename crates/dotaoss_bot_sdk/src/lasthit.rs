@@ -1,9 +1,9 @@
 //! Plain-attack damage projections and conservative last-hit / deny targeting.
 
 use crate::memory::Snapshot;
+pub use dotaoss_core::carried_of;
 use dotaoss_core::{
-    Carried, CarriedItem, attack_class_pct, carried_bonus, carried_pierces, hero_def, kind_def,
-    magic_resist_bp, mitigate, rules,
+    attack_class_pct, carried_pierces, hero_def, kind_def, magic_resist_bp, mitigate, rules,
 };
 use dotaoss_proto::{DamageKind, Fixed, StatusFlags, UnitView};
 
@@ -17,26 +17,6 @@ pub struct HitRange {
     pub mid: i32,
     /// The strongest swing, with the pierce it may carry.
     pub most: i32,
-}
-
-/// What the items a unit's working inventory carries add: a muted stack and
-/// the backpack are inert.
-pub fn carried_of(unit: &UnitView) -> Carried {
-    carried_bonus(
-        unit.items
-            .iter()
-            .take(rules::INVENTORY_SLOTS)
-            .flatten()
-            .filter(|item| item.mute_left().is_zero())
-            .map(|item| CarriedItem {
-                id: item.id,
-                level: item.level,
-                charges: item.charges.unwrap_or(0),
-                passive: true,
-                mode: item.mode,
-            }),
-        ranged(unit),
-    )
 }
 
 /// The items of a unit's working inventory, by slot: a muted stack and the
