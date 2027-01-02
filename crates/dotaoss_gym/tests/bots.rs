@@ -1464,6 +1464,104 @@ fn debug_pause_action_pauses_seated_match_and_stops_play_match() {
 }
 
 #[test]
+fn orders_issued_on_debug_pause_turn_record_not_ready_refusal_and_clear_pending() {
+    use dotaoss_client_sdk::IssuedOrder;
+    use dotaoss_proto::{ItemId, MatchAction, Order, RejectReason};
+
+    struct BuyAndPause {
+        seat: [SlotId; 1],
+        at_tick: u32,
+        fired: bool,
+    }
+    impl Bot for BuyAndPause {
+        fn seats(&self) -> &[SlotId] {
+            &self.seat
+        }
+        fn think(&mut self, turn: Turn<'_>, out: &mut Commands) -> Result<(), BotError> {
+            let _ = turn.validate(&self.seat, out)?;
+            if !self.fired && turn.tick.index() >= self.at_tick {
+                self.fired = true;
+                out.push(
+                    self.seat[0],
+                    IssuedOrder::hero(Order::Buy {
+                        item: ItemId::IRON_BRANCH,
+                    }),
+                )
+                .map_err(BotError::new)?;
+                out.action(self.seat[0], MatchAction::DebugPause)
+                    .map_err(BotError::new)?;
+            }
+            Ok(())
+        }
+    }
+
+    let mut game = Seated::<Player>::new(&match_spec()).expect("seated");
+    let mut bot = BuyAndPause {
+        seat: [SlotId::of::<0>()],
+        at_tick: 3,
+        fired: false,
+    };
+    let mut other = Probe::single(1);
+    game.step_with(&mut [&mut bot, &mut other]).expect("t1->2");
+    game.step_with(&mut [&mut bot, &mut other]).expect("t2->3");
+    let stepped = game
+        .step_with(&mut [&mut bot, &mut other])
+        .expect("buy + pause step");
+    assert!(stepped.paused);
+    assert!(game.is_paused());
+
+    let session = game.session(SlotId::of::<0>()).expect("s0");
+    assert!(
+        session.pending_orders().is_empty(),
+        "paused turn order must not remain pending in client session"
+    );
+    let buy = IssuedOrder::hero(Order::Buy {
+        item: ItemId::IRON_BRANCH,
+    });
+    assert!(
+        session
+            .refusals()
+            .iter()
+            .any(|r| r.reason == RejectReason::NotReady && r.order == buy),
+        "paused turn order must record a NotReady refusal, got: {:?}",
+        session.refusals()
+    );
+
+    // Resume and step six ticks: the refused buy did not land and pending stays empty.
+    game.resume_debug_pause();
+    for _ in 0..6 {
+        game.step().expect("resumed step");
+    }
+    let session = game.session(SlotId::of::<0>()).expect("s0");
+    assert!(session.pending_orders().is_empty());
+    assert!(
+        !session
+            .own_hero()
+            .expect("hero")
+            .items
+            .iter()
+            .flatten()
+            .any(|item| item.id == ItemId::IRON_BRANCH),
+        "refused buy must not execute after resume"
+    );
+
+    // A fresh buy after resuming succeeds cleanly.
+    game.issue(SlotId::of::<0>(), buy).expect("retry buy");
+    game.step().expect("buy step");
+    assert!(
+        game.session(SlotId::of::<0>())
+            .expect("s0")
+            .own_hero()
+            .expect("hero")
+            .items
+            .iter()
+            .flatten()
+            .any(|item| item.id == ItemId::IRON_BRANCH),
+        "buy after resume must succeed"
+    );
+}
+
+#[test]
 fn lua_team_bot_trait_continues_past_skipped_tick_and_rejects_repeated_tick() {
     use dotaoss_bot_sdk::BotRng;
     use dotaoss_lua::{BotSeat, Keys, Limits, LuaTeam};

@@ -234,11 +234,19 @@ impl<A: Access> Seated<A> {
         Ok(())
     }
 
+    fn refuse_paused_orders(&mut self) {
+        for (session, orders) in self.sessions.iter_mut().zip(&mut self.orders) {
+            for order in orders.drain(..) {
+                session.ingest_rejection(order.seq, dotaoss_proto::RejectReason::NotReady);
+            }
+        }
+        self.lines.iter_mut().for_each(Vec::clear);
+    }
+
     pub fn step(&mut self) -> Result<Stepped, GymError> {
         if self.game.is_paused() {
             self.ready()?;
-            self.orders.iter_mut().for_each(Vec::clear);
-            self.lines.iter_mut().for_each(Vec::clear);
+            self.refuse_paused_orders();
             return Ok(Stepped {
                 tick: self.tick(),
                 outcome: None,
@@ -306,6 +314,7 @@ impl<A: Access> Seated<A> {
         self.ready()?;
         self.validate(bots)?;
         if self.game.is_paused() {
+            self.refuse_paused_orders();
             return Ok(Stepped {
                 tick: self.tick(),
                 outcome: None,
@@ -342,8 +351,7 @@ impl<A: Access> Seated<A> {
             }
             decide(self)?;
             if self.game.is_paused() {
-                self.orders.iter_mut().for_each(Vec::clear);
-                self.lines.iter_mut().for_each(Vec::clear);
+                self.refuse_paused_orders();
                 return Ok(());
             }
             if self.advance(1, &mut record)?.winner.is_some() {
