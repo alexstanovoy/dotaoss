@@ -8,7 +8,7 @@ use dotaoss_core::BUILD_ID;
 use dotaoss_proto::{
     Audience, Body, ClientMsg, Codec, DraftAction, FrameReader, HeroId, MAX_CLIENT_PAYLOAD_LEN,
     MAX_PAYLOAD_LEN, MatchAction, Order, PREAMBLE_LEN, RejectReason, Role, SeatKey, ServerMsg,
-    SlotId, Tick, WIRE_PREAMBLE_MAGIC, WorldView, check_preamble, encode_preamble,
+    SlotId, Team, Tick, WIRE_PREAMBLE_MAGIC, WorldView, check_preamble, encode_preamble,
 };
 use dotaoss_testkit::host::{
     Breach, HELLO_DEADLINE, LOBBY_BROADCAST_INTERVAL, MemoryHost, NetEvent, Spectators,
@@ -17,7 +17,7 @@ use dotaoss_testkit::host::{
 
 use crate::{
     KEYS, TICK, assert_refused, connect_and_hello, join_bot, last_snapshot, make_lockstep,
-    move_order, opts, reserved_opts, say, start_lockstep_match, step_lockstep,
+    move_order, opts, reserved_opts, reserved_seat, say, start_lockstep_match, step_lockstep,
 };
 
 /// 1. RST / sudden drop mid-lobby and mid-match releases the seat while healthy peers continue.
@@ -442,12 +442,22 @@ fn fault_6_flood_oversize_and_deflate_bomb_rejected() {
 /// 7. Slow-peer outbox coalescing, skipped-tick eviction, and lobby toggle-spam coalescing.
 #[test]
 fn fault_7_slow_peer_outbox_coalesces_evicts_and_throttles_lobby_spam() {
-    // 7a. Lobby SetReady toggle spam (> 1,024 toggles) coalesces without overflowing bystander outbox.
-    let mut host = MemoryHost::new(opts(107)).expect("host");
-    let attacker = connect_and_hello(&mut host, Role::Bot, "attacker", None);
-    let bystander = connect_and_hello(&mut host, Role::Bot, "bystander", None);
+    // 7a. Lobby PickHero toggle spam (> 1,024 toggles) coalesces without overflowing outboxes,
+    // disclosing unconfirmed picks only to allies while keeping them redacted from opponents.
+    let mut o = opts(107);
+    o.players = 3;
+    o.reserved = vec![
+        reserved_seat(KEYS[0], "attacker", Team::Radiant),
+        reserved_seat(KEYS[1], "bystander", Team::Radiant),
+        reserved_seat(KEYS[2], "enemy", Team::Dire),
+    ];
+    let mut host = MemoryHost::new(o).expect("host");
+    let attacker = connect_and_hello(&mut host, Role::Bot, "attacker", Some(KEYS[0]));
+    let bystander = connect_and_hello(&mut host, Role::Bot, "bystander", Some(KEYS[1]));
+    let enemy = connect_and_hello(&mut host, Role::Bot, "enemy", Some(KEYS[2]));
     let _ = drain_replies(&mut host, attacker);
     let _ = drain_replies(&mut host, bystander);
+    let _ = drain_replies(&mut host, enemy);
 
     // 60 toggles in one instant + one LOBBY_BROADCAST_INTERVAL yields one coalesced LobbyState.
     for i in 0..60usize {
@@ -476,8 +486,17 @@ fn fault_7_slow_peer_outbox_coalesces_evicts_and_throttles_lobby_spam() {
         1,
         "60 toggles in one throttle window coalesce into 1 LobbyState"
     );
+    let enemy_states: Vec<_> = drain_replies(&mut host, enemy)
+        .into_iter()
+        .filter(|m| matches!(m, ServerMsg::LobbyState { .. }))
+        .collect();
+    assert_eq!(
+        enemy_states.len(),
+        1,
+        "opposing peer also receives 1 coalesced LobbyState"
+    );
 
-    // 1,550 toggles across 50 bursts while bystander never reads (> QUEUE_LIMIT = 1024).
+    // 1,550 toggles across 50 bursts while bystander and enemy never read (> QUEUE_LIMIT = 1024).
     let mut pick_axe = true;
     for _ in 0..50 {
         for _ in 0..31 {
@@ -515,6 +534,18 @@ fn fault_7_slow_peer_outbox_coalesces_evicts_and_throttles_lobby_spam() {
         .collect();
     assert!(seen.len() < 1024);
     assert_eq!(seen.last().and_then(|s| s.hero), Some(HeroId::SHADOW_FIEND));
+    let enemy_seen: Vec<_> = drain_replies(&mut host, enemy)
+        .into_iter()
+        .filter_map(|m| match m {
+            ServerMsg::LobbyState { slots, .. } => Some(slots[0].clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(enemy_seen.len() < 1024);
+    assert!(
+        enemy_seen.iter().all(|s| s.hero.is_none()),
+        "unconfirmed enemy lobby picks must stay redacted from opposing peer"
+    );
 
     // 7b. Mid-match slow reader coalesces skipped ticks and is evicted past MAX_SKIPPED_TICKS (900).
     let mut match_host = MemoryHost::new(opts(108)).expect("host2");

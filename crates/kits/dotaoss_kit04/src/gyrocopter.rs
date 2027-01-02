@@ -43,6 +43,7 @@ impl World {
             && dt <= r::ROCKET_BARRAGE_DURATION_TICKS
             && beats(dt, period_of(r::ROCKET_BARRAGE_INTERVAL_TICKS))
             && self.alive(src)
+            && !self.is_out_of_world(src)
             && let Some(pos) = self.pos(src)
         {
             self.fire_rocket(src, pos, r::ROCKET_BARRAGE_RADIUS, dmg, None);
