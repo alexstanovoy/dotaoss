@@ -20,6 +20,8 @@ use std::io;
 
 /// Maximum buffered ticks drained when a final-turn send hits a peer-closed socket.
 pub(super) const MAX_DRAIN_TICKS: usize = 1024;
+/// Maximum catch-up rounds spent aligning behind connections onto the newest observed tick.
+const MAX_CATCHUP_ROUNDS: usize = MAX_DRAIN_TICKS;
 
 pub(super) fn is_peer_closed(error: &io::Error) -> bool {
     matches!(
@@ -161,6 +163,81 @@ pub fn drive<T: Transport>(
             return Err(io::Error::other(
                 "connections belong to different teams or matches",
             ));
+        }
+        if connections.len() > 1 {
+            let mut synchronized = false;
+            for _ in 0..MAX_CATCHUP_ROUNDS {
+                let newest = connections
+                    .iter()
+                    .filter_map(|connection| {
+                        connection
+                            .stream
+                            .session()
+                            .and_then(|session| session.current())
+                            .map(|view| view.tick)
+                    })
+                    .max()
+                    .ok_or_else(|| io::Error::other("missing bot snapshot"))?;
+                let mut behind = false;
+                for (index, connection) in connections.iter_mut().enumerate() {
+                    if connection.outcome.is_some() {
+                        continue;
+                    }
+                    let tick = connection
+                        .stream
+                        .session()
+                        .and_then(|session| session.current())
+                        .map(|view| view.tick);
+                    if tick.is_some_and(|tick| tick < newest) {
+                        behind = true;
+                        let aborted = if index == 0 {
+                            collect_tick(connection, recording.as_deref_mut())
+                                .map_err(CollectError::into_io)?
+                        } else {
+                            collect_tick(connection, None).map_err(CollectError::into_io)?
+                        };
+                        if let Some(reason) = aborted {
+                            result.aborted = Some(reason);
+                            return Ok(result);
+                        }
+                    }
+                }
+                if connections
+                    .iter()
+                    .any(|connection| connection.outcome.is_some())
+                {
+                    break;
+                }
+                if !behind {
+                    synchronized = true;
+                    break;
+                }
+            }
+            if connections
+                .iter()
+                .all(|connection| connection.outcome.is_some())
+            {
+                result.outcomes = connections
+                    .into_iter()
+                    .map(|connection| {
+                        connection
+                            .outcome
+                            .ok_or_else(|| io::Error::other("missing seat outcome"))
+                    })
+                    .collect::<io::Result<Vec<_>>>()?;
+                return Ok(result);
+            }
+            if connections
+                .iter()
+                .any(|connection| connection.outcome.is_some())
+            {
+                continue;
+            }
+            if !synchronized {
+                return Err(io::Error::other(
+                    "connections failed to synchronize on a common tick",
+                ));
+            }
         }
         let mut sessions = connections
             .iter()
@@ -796,5 +873,279 @@ mod recording_tests {
         assert_eq!(played.outcomes.len(), 1);
         assert_eq!(played.outcomes[0].winner, Team::Radiant);
         assert_eq!(bot.turns, 20);
+    }
+
+    #[test]
+    fn play_synchronizes_multi_connection_staggered_tick_skips() {
+        use dotaoss_client_sdk::test_fixtures::{side_record, test_match_info, unit_row, view_at};
+        use dotaoss_proto::{
+            HeroId, MatchStats, Pick, PlayerId, SlotId, Team, TickMode, Ticks, UnitKind,
+        };
+        use std::collections::VecDeque;
+
+        struct QueueTransport(VecDeque<ServerMsg>);
+        impl Transport for QueueTransport {
+            fn recv(&mut self) -> io::Result<Option<ServerMsg>> {
+                Ok(self.0.pop_front())
+            }
+            fn send(&mut self, _: &ClientMsg) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        struct TeamBot {
+            seats: [SlotId; 2],
+            memory: crate::memory::Memory,
+            ticks: Vec<u32>,
+        }
+        impl crate::Bot for TeamBot {
+            fn seats(&self) -> &[SlotId] {
+                &self.seats
+            }
+            fn think(
+                &mut self,
+                turn: crate::Turn<'_>,
+                out: &mut crate::Commands,
+            ) -> Result<(), crate::BotError> {
+                turn.validate(&self.seats, out)?;
+                let snap = self
+                    .memory
+                    .observe_team(turn.sessions)
+                    .map_err(crate::BotError::new)?;
+                self.ticks.push(snap.tick);
+                Ok(())
+            }
+        }
+
+        let make_two_seat_info = || {
+            let mut info = test_match_info();
+            info.mode = TickMode::Realtime;
+            info.picks.push(Pick {
+                slot: SlotId::of::<1>(),
+                team: Team::Radiant,
+                hero: HeroId::AXE,
+            });
+            info
+        };
+
+        let make_tick = |tick: u32| {
+            let mut hero0 = unit_row(1, UnitKind::Hero, 600);
+            hero0.owner = Some(SlotId::of::<0>());
+            let mut hero1 = unit_row(2, UnitKind::Hero, 600);
+            hero1.owner = Some(SlotId::of::<1>());
+            hero1.hero = Some(HeroId::AXE);
+            let mut view = view_at(tick, vec![hero0, hero1]);
+            view.viewer = Some(Team::Radiant);
+            view.players[0].unit = Some(view.units[0].id);
+            let mut p1 = view.players[0].clone();
+            p1.slot = SlotId::of::<1>();
+            p1.hero = HeroId::AXE;
+            p1.unit = Some(view.units[1].id);
+            view.players.push(p1);
+            ServerMsg::Tick(Box::new(side_record(view)))
+        };
+
+        let build_connections = |skip0: &[u32], skip1: &[u32], end0: ServerMsg, end1: ServerMsg| {
+            let info = make_two_seat_info();
+            let mut q0 = VecDeque::new();
+            let mut q1 = VecDeque::new();
+            q0.push_back(ServerMsg::MatchStart {
+                info: Box::new(info.clone()),
+            });
+            q1.push_back(ServerMsg::MatchStart {
+                info: Box::new(info.clone()),
+            });
+            for tick in 1..=21 {
+                if !skip0.contains(&tick) {
+                    q0.push_back(make_tick(tick));
+                }
+                if !skip1.contains(&tick) {
+                    q1.push_back(make_tick(tick));
+                }
+            }
+            q0.push_back(end0);
+            q1.push_back(end1);
+            let s0 = Seated {
+                player: PlayerId(1),
+                slot: SlotId::of::<0>(),
+                tick_rate: 30,
+                mode: TickMode::Realtime,
+                hero: Some(info.picks[0].hero),
+                rejoin: None,
+            };
+            let s1 = Seated {
+                player: PlayerId(2),
+                slot: SlotId::of::<1>(),
+                tick_rate: 30,
+                mode: TickMode::Realtime,
+                hero: Some(info.picks[1].hero),
+                rejoin: None,
+            };
+            vec![(QueueTransport(q0), s0), (QueueTransport(q1), s1)]
+        };
+
+        let match_over = || ServerMsg::MatchOver {
+            winner: Team::Radiant,
+            stats: MatchStats {
+                duration: Ticks::new(21),
+                leaves: Vec::new(),
+                slots: Vec::new(),
+            },
+        };
+
+        // Case 1: Only the second connection skips tick 10.
+        let mut bot = TeamBot {
+            seats: [SlotId::of::<0>(), SlotId::of::<1>()],
+            memory: crate::memory::Memory::new(),
+            ticks: Vec::new(),
+        };
+        let played = play(
+            build_connections(&[], &[10], match_over(), match_over()),
+            &mut bot,
+            7,
+        )
+        .expect("second-connection tick skip must synchronize cleanly");
+        assert_eq!(played.outcomes.len(), 2);
+        assert!(played.outcomes.iter().all(|o| o.winner == Team::Radiant));
+        assert_eq!(bot.ticks.len(), 20);
+        assert!(!bot.ticks.contains(&10));
+        assert!(bot.ticks.windows(2).all(|w| w[1] > w[0]));
+
+        // Case 2: Only the first connection skips tick 10 (with replay recording enabled).
+        let mut bot = TeamBot {
+            seats: [SlotId::of::<0>(), SlotId::of::<1>()],
+            memory: crate::memory::Memory::new(),
+            ticks: Vec::new(),
+        };
+        let mut writer = ReplayWriter::buffered_with_keyframes(None, false, false).unwrap();
+        let played = play_recorded(
+            build_connections(&[10], &[], match_over(), match_over()),
+            &mut bot,
+            7,
+            Some(&mut writer),
+        )
+        .expect("first-connection tick skip must synchronize cleanly");
+        assert_eq!(played.outcomes.len(), 2);
+        assert_eq!(bot.ticks.len(), 20);
+        assert!(!bot.ticks.contains(&10));
+        let (rec_stats, bufs) = writer.finish_buffered();
+        assert!(!rec_stats.truncated);
+        assert!(bufs.is_some());
+
+        // Case 3: Chained staggered skips (conn 0 skips 10, conn 1 skips 11) plus MatchOver on
+        // conn 1 skipping tick 21.
+        let mut bot = TeamBot {
+            seats: [SlotId::of::<0>(), SlotId::of::<1>()],
+            memory: crate::memory::Memory::new(),
+            ticks: Vec::new(),
+        };
+        let played = play(
+            build_connections(&[10], &[11, 21], match_over(), match_over()),
+            &mut bot,
+            7,
+        )
+        .expect("chained staggered skips and MatchOver during catch-up must succeed");
+        assert_eq!(played.outcomes.len(), 2);
+        assert!(!bot.ticks.contains(&10));
+        assert!(!bot.ticks.contains(&11));
+        assert!(!bot.ticks.contains(&21));
+        assert_eq!(bot.ticks.len(), 18);
+
+        // Case 4: Abort arriving on a behind connection during catch-up returns aborted cleanly.
+        let info = make_two_seat_info();
+        let q0 = VecDeque::from([
+            ServerMsg::MatchStart {
+                info: Box::new(info.clone()),
+            },
+            make_tick(1),
+            make_tick(2),
+            ServerMsg::MatchAborted {
+                reason: AbortReason::TimeLimit,
+                stats: None,
+            },
+        ]);
+        let q1 = VecDeque::from([
+            ServerMsg::MatchStart {
+                info: Box::new(info.clone()),
+            },
+            make_tick(1),
+            make_tick(3),
+            ServerMsg::MatchAborted {
+                reason: AbortReason::TimeLimit,
+                stats: None,
+            },
+        ]);
+        let s0 = Seated {
+            player: PlayerId(1),
+            slot: SlotId::of::<0>(),
+            tick_rate: 30,
+            mode: TickMode::Realtime,
+            hero: Some(info.picks[0].hero),
+            rejoin: None,
+        };
+        let s1 = Seated {
+            player: PlayerId(2),
+            slot: SlotId::of::<1>(),
+            tick_rate: 30,
+            mode: TickMode::Realtime,
+            hero: Some(info.picks[1].hero),
+            rejoin: None,
+        };
+        let mut bot = TeamBot {
+            seats: [SlotId::of::<0>(), SlotId::of::<1>()],
+            memory: crate::memory::Memory::new(),
+            ticks: Vec::new(),
+        };
+        let played = play(
+            vec![(QueueTransport(q0), s0), (QueueTransport(q1), s1)],
+            &mut bot,
+            7,
+        )
+        .expect("abort during catch-up must return aborted outcome");
+        assert_eq!(played.aborted, Some(AbortReason::TimeLimit));
+
+        // Case 5: Perpetual leapfrogging hits the catch-up upper bound and errors cleanly.
+        let mut lq0 = VecDeque::new();
+        let mut lq1 = VecDeque::new();
+        lq0.push_back(ServerMsg::MatchStart {
+            info: Box::new(info.clone()),
+        });
+        lq1.push_back(ServerMsg::MatchStart {
+            info: Box::new(info.clone()),
+        });
+        for round in 0..=(MAX_CATCHUP_ROUNDS as u32 + 2) {
+            lq0.push_back(make_tick(round * 2 + 1));
+            lq1.push_back(make_tick(round * 2 + 2));
+        }
+        let ls0 = Seated {
+            player: PlayerId(1),
+            slot: SlotId::of::<0>(),
+            tick_rate: 30,
+            mode: TickMode::Realtime,
+            hero: Some(info.picks[0].hero),
+            rejoin: None,
+        };
+        let ls1 = Seated {
+            player: PlayerId(2),
+            slot: SlotId::of::<1>(),
+            tick_rate: 30,
+            mode: TickMode::Realtime,
+            hero: Some(info.picks[1].hero),
+            rejoin: None,
+        };
+        let mut bot = TeamBot {
+            seats: [SlotId::of::<0>(), SlotId::of::<1>()],
+            memory: crate::memory::Memory::new(),
+            ticks: Vec::new(),
+        };
+        let err = play(
+            vec![(QueueTransport(lq0), ls0), (QueueTransport(lq1), ls1)],
+            &mut bot,
+            7,
+        )
+        .expect_err("unbounded leapfrogging must hit the catch-up cap");
+        assert!(
+            err.to_string().contains("synchronize"),
+            "unexpected error: {err}"
+        );
     }
 }
