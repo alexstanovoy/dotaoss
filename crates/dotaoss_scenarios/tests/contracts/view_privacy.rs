@@ -2751,6 +2751,7 @@ fn mischief_beside_flagbearer_super_mega_and_across_upgrade_boundary() {
                     && u.team == Team::Radiant
                     && u.creep_tier == Some(CreepTier::Mega)
                     && u.effects.is_empty()
+                    && u.move_speed == Fixed::from_int(325)
             })
             .expect("Mega Radiant melee creep spawned")
             .pos;
@@ -4862,5 +4863,134 @@ fn assassinate_mark_and_hidden_cooldown_effects_never_leak_to_opponents_in_live_
             def.key
         );
     }
+    s.assert_all_replay_parity_since(mark);
+}
+
+#[test]
+fn illusion_wears_cached_told_hero_sheet_through_fog_without_leaking_or_snapping() {
+    let fog = Vec2::from_ints(5_000, 5_000);
+    let east = dotaoss_testkit::ARENA_EAST;
+    let near = offset(east, -320, 0);
+    let platemail = ItemId::from_key("item_platemail").expect("platemail");
+    let relic = ItemId::from_key("item_relic").expect("relic");
+    let butterfly = ItemId::from_key("item_butterfly").expect("butterfly");
+    let daedalus = ItemId::from_key("item_greater_crit").expect("daedalus");
+
+    let (mut s, [sf, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_FIEND)
+            .at(fog)
+            .level(12)
+            .max_abilities()
+            .items([ItemId::MANTA, platemail, relic])
+            .no_auto_attack()
+            .held(),
+        Seat::dire(HeroId::PUDGE)
+            .at(east)
+            .no_auto_attack()
+            .held(),
+    ])
+    .with_fog()
+    .with_replay_parity()
+    .build();
+    let mark = s.checkpoint();
+    s.advance(100.ms());
+    assert!(!s.can_see(foe, sf), "hero starts hidden in fog");
+    let hero_armor_at_split = s.view(sf).armor;
+    let hero_dmg_max_at_split = s.view(sf).attack_damage_max;
+
+    // Spawn Manta illusions while hero is in fog, then hero buys Butterfly and levels up in fog.
+    let ills = s.spawn_manta_illusions(sf);
+    s.advance(100.ms());
+    s.hero(sf).level(18).item(butterfly);
+    s.advance(100.ms());
+    let hero_armor_after_buy = s.view(sf).armor;
+    assert!(hero_armor_after_buy > hero_armor_at_split);
+
+    // Send one illusion out alone: it must show the hero's creation-time armor/damage (Platemail
+    // + Relic), NOT bare illusion stats and NOT the fogged Butterfly or level 18!
+    s.unit(ills[0]).at(near);
+    s.advance(100.ms());
+    let seen_ill = s
+        .view_of(foe)
+        .as_view()
+        .units
+        .iter()
+        .find(|u| u.hero == Some(HeroId::SHADOW_FIEND))
+        .expect("lone illusion visible to Dire")
+        .clone();
+    assert_eq!(seen_ill.level, 12, "fogged level-up must not leak");
+    assert_eq!(
+        seen_ill.armor, hero_armor_at_split,
+        "lone illusion must wear hero's creation-time armor including flat Platemail"
+    );
+    assert_eq!(
+        seen_ill.attack_damage_max, hero_dmg_max_at_split,
+        "lone illusion must wear hero's creation-time damage including flat Relic"
+    );
+    assert!(
+        !seen_ill
+            .items
+            .iter()
+            .flatten()
+            .any(|it| it.id == butterfly),
+        "fogged Butterfly purchase after split must not leak onto illusion"
+    );
+
+    // Now the real hero walks into sight: the illusion's sheet refreshes to the newly told hero
+    // row (level 18 + Butterfly) without dropping its mana pool.
+    let ill_mana_before_hero = seen_ill.mana;
+    s.hero(sf).at(offset(near, 0, 120));
+    s.advance(100.ms());
+    let seen_both: Vec<_> = s
+        .view_of(foe)
+        .as_view()
+        .units
+        .iter()
+        .filter(|u| u.hero == Some(HeroId::SHADOW_FIEND))
+        .cloned()
+        .collect();
+    assert_eq!(seen_both.len(), 2);
+    assert!(
+        seen_both.iter().all(|u| u.level == 18 && u.armor == hero_armor_after_buy),
+        "both bodies must reflect the newly-seen hero sheet"
+    );
+    assert!(
+        seen_both.iter().all(|u| u.mana >= ill_mana_before_hero),
+        "hero entering sight must not snap an illusion's mana downward"
+    );
+
+    // Hero returns to fog and buys Daedalus: the illusion retains the last told sheet (level 18 +
+    // Butterfly) and does not snap back to spawn stats or leak Daedalus.
+    s.hero(sf).at(fog);
+    s.advance(100.ms());
+    s.hero(sf).item(daedalus);
+    s.advance(100.ms());
+    let seen_after_fog = s
+        .view_of(foe)
+        .as_view()
+        .units
+        .iter()
+        .find(|u| u.hero == Some(HeroId::SHADOW_FIEND))
+        .expect("illusion still visible to Dire")
+        .clone();
+    assert_eq!(seen_after_fog.level, 18);
+    assert_eq!(seen_after_fog.armor, hero_armor_after_buy);
+    assert!(
+        seen_after_fog
+            .items
+            .iter()
+            .flatten()
+            .any(|it| it.id == butterfly),
+        "illusion must keep last told Butterfly after hero re-enters fog"
+    );
+    assert!(
+        !seen_after_fog
+            .items
+            .iter()
+            .flatten()
+            .any(|it| it.id == daedalus),
+        "fogged Daedalus purchase must not leak onto illusion"
+    );
+
     s.assert_all_replay_parity_since(mark);
 }

@@ -296,6 +296,77 @@ impl World {
         scratch.sheets[at].1.as_ref()
     }
 
+    /// Whole-point displayed mana, max mana, per-second mana regen, and evasion for `entity`.
+    pub fn unit_shown_illusion_state(&self, entity: Entity) -> (i32, i32, Fixed, Fixed) {
+        let mana = self.mana.get(entity).map_or(0, |mana| shown(mana.mana));
+        let (max_mana, regen, evasion) =
+            self.stats
+                .get(entity)
+                .map_or((0, Fixed::ZERO, Fixed::ZERO), |stats| {
+                    (
+                        stats.max_mana.to_int(),
+                        per_second_view(stats.mana_regen),
+                        stats.evasion.fraction(),
+                    )
+                });
+        (mana, max_mana, regen, evasion)
+    }
+
+    /// Projects an opposing hero's redacted sheet for caching beside [`crate::game::Handles`]
+    /// while its disguising illusions stand in view and the real hero is hidden or Mischief-disguised.
+    pub fn project_enemy_hero_sheet(
+        &self,
+        viewer: Team,
+        hero: Entity,
+        illusion_mana: i32,
+        illusion_evasion: Fixed,
+    ) -> Option<dotaoss_core::disclosure::CachedHeroSheet> {
+        let mut scratch = ProjectScratch::default();
+        let (body, _) = if self.mischief_disguises(Some(viewer), hero) {
+            let (mut full, cast) = self.project_unit(None, hero, None, &mut scratch, false)?;
+            if let Some(enemy_bar) = self.enemy_bar_unless_recycled(
+                hero,
+                &full.abilities,
+                &mut scratch.ability_slots,
+                &mut scratch.spare_bars,
+            ) {
+                let own = core::mem::take(&mut full.abilities);
+                full.abilities = enemy_bar
+                    .into_iter()
+                    .map(|id| {
+                        own.iter()
+                            .find(|ab| ab.id == id)
+                            .copied()
+                            .unwrap_or_else(|| dotaoss_proto::AbilityView {
+                                id,
+                                level: None,
+                                max_level: dotaoss_core::ability_def(id)
+                                    .map_or(0, |def| def.max_level),
+                                aim: dotaoss_proto::Aim::Own,
+                                passive: false,
+                                on: false,
+                                own: None,
+                            })
+                    })
+                    .collect();
+            }
+            (full, cast)
+        } else {
+            self.project_unit(Some(viewer), hero, None, &mut scratch, false)?
+        };
+        let stats = self.stats.get(hero)?;
+        let base_move_speed = self.def.get(hero).map_or(0, |d| d.0.move_speed);
+        Some(dotaoss_core::disclosure::CachedHeroSheet::from_hero(
+            body,
+            base_move_speed,
+            stats.attack_point,
+            stats.attack_backswing,
+            illusion_mana,
+            illusion_evasion,
+            Tick::new(self.tick),
+        ))
+    }
+
     /// Keep an illusion's displayed attack progress consistent with its worn stats,
     /// without copying anything about the real hero's current action.
     fn worn_attack_phase(

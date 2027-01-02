@@ -336,6 +336,16 @@ pub fn redact_fogged_objective(unit: &mut UnitView, viewer: Team, watchers_awake
 /// hero is and holds, leaving the illusion's own position, facing, health, statuses, effects,
 /// forced movement, active action, barriers, activity, and own state.
 pub fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
+    let mana = if illusion.max_mana == hero.max_mana {
+        illusion.mana.clamp(0, hero.max_mana)
+    } else if illusion.max_mana > 0 && hero.max_mana > 0 {
+        let scaled =
+            (i64::from(illusion.mana) * i64::from(hero.max_mana)) / i64::from(illusion.max_mana);
+        let lo = if illusion.mana > 0 { 1 } else { 0 };
+        scaled.clamp(lo, i64::from(hero.max_mana)) as i32
+    } else {
+        illusion.mana.clamp(0, hero.max_mana)
+    };
     let body = UnitView {
         id: illusion.id,
         team: illusion.team,
@@ -343,6 +353,7 @@ pub fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
         facing: illusion.facing,
         hp: illusion.hp,
         max_hp: illusion.max_hp,
+        mana,
         statuses: illusion.statuses,
         effects: core::mem::take(&mut illusion.effects),
         forced: illusion.forced,
@@ -351,6 +362,7 @@ pub fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
         activity: illusion.activity,
         objective_ready: illusion.objective_ready,
         is_illusion: illusion.is_illusion,
+        vision_grant: illusion.vision_grant,
         host: None,
         look: illusion.look,
         summoned_by: None,
@@ -460,6 +472,173 @@ pub fn wear_disguise_activity(
         modifiers: ActivityFlags { bits },
         rate_bp,
     }
+}
+
+/// Cached enemy-redacted hero sheet worn by a disguising illusion when its real hero is hidden.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CachedHeroSheet {
+    pub body: UnitView,
+    pub base_move_speed: i32,
+    pub attack_point_ms: u32,
+    pub attack_backswing_ms: u32,
+    override_evasion: bool,
+    mana_offset_fp: i64,
+    last_tick: u32,
+}
+
+impl CachedHeroSheet {
+    /// Builds a cached sheet from a hero's [`UnitView`], redacting own-side fields and clearing
+    /// body-specific vectors that [`wear_sheet`] never copies.
+    #[must_use]
+    pub fn from_hero(
+        mut body: UnitView,
+        base_move_speed: i32,
+        attack_point_ms: u32,
+        attack_backswing_ms: u32,
+        illusion_mana: i32,
+        illusion_evasion: Fixed,
+        tick: Tick,
+    ) -> Self {
+        body.seen_by = None;
+        body.vision_grant = None;
+        body.effects.clear();
+        body.barriers.clear();
+        let look = body.look;
+        body.scrub_enemy_fields(|ability| crate::redact_enemy_ability_for_look(ability, look));
+        crate::redact_enemy_cast(&mut body);
+        for item in body.items.iter_mut().flatten().chain(&mut body.town_portal) {
+            item.aim = crate::item_def(item.id).and_then(|def| def.aim);
+        }
+        let override_evasion = body.evasion != illusion_evasion;
+        let mana_offset_fp = (i64::from(body.mana.clamp(0, body.max_mana))
+            - i64::from(illusion_mana.clamp(0, body.max_mana)))
+            * i64::from(Fixed::ONE.raw);
+        Self {
+            body,
+            base_move_speed,
+            attack_point_ms,
+            attack_backswing_ms,
+            override_evasion,
+            mana_offset_fp,
+            last_tick: tick.index(),
+        }
+    }
+
+    /// Accumulates the difference between the worn hero's `mana_regen` and the illusion's own
+    /// `mana_regen` so displayed mana matches the worn sheet's regen rate while reflecting real
+    /// mana drain on the illusion.
+    pub fn advance_mana(
+        &mut self,
+        illusion_mana: i32,
+        illusion_mana_regen: Fixed,
+        tick: Tick,
+        tick_rate: u32,
+    ) {
+        let dt = tick.index().saturating_sub(self.last_tick);
+        if dt == 0 {
+            return;
+        }
+        let one = i64::from(Fixed::ONE.raw);
+        let rate = i64::from(tick_rate.max(1));
+        let delta_regen = i64::from(self.body.mana_regen.raw) - i64::from(illusion_mana_regen.raw);
+        let step = (delta_regen * i64::from(dt)) / rate;
+        let base = i64::from(illusion_mana.max(0)) * one;
+        let cap = i64::from(self.body.max_mana.max(0)) * one;
+        let total = (base + self.mana_offset_fp + step).clamp(0, cap);
+        self.mana_offset_fp = total - base;
+        self.last_tick = tick.index();
+    }
+
+    /// Refreshes the cached sheet's stats and equipment from a newly-seen hero row while keeping
+    /// the illusion's displayed mana evolving smoothly without snapping to the hero's current pool.
+    pub fn refresh_from_hero(
+        &mut self,
+        next: Self,
+        illusion_mana: i32,
+        illusion_mana_regen: Fixed,
+        illusion_evasion: Fixed,
+        tick: Tick,
+        tick_rate: u32,
+    ) {
+        self.advance_mana(illusion_mana, illusion_mana_regen, tick, tick_rate);
+        let one = i64::from(Fixed::ONE.raw);
+        let base = i64::from(illusion_mana.max(0)) * one;
+        let cap = i64::from(next.body.max_mana.max(0)) * one;
+        self.mana_offset_fp = (base + self.mana_offset_fp).clamp(0, cap) - base;
+        self.override_evasion = next.body.evasion != illusion_evasion;
+        self.body = next.body;
+        self.base_move_speed = next.base_move_speed;
+        self.attack_point_ms = next.attack_point_ms;
+        self.attack_backswing_ms = next.attack_backswing_ms;
+    }
+
+    /// Whole-point displayed mana combining the illusion's own pool with accumulated regen delta.
+    #[must_use]
+    pub fn shown_mana(&self, illusion_mana: i32, illusion_max_mana: i32) -> i32 {
+        let base_mana = if illusion_max_mana == self.body.max_mana {
+            illusion_mana.clamp(0, self.body.max_mana)
+        } else if illusion_max_mana > 0 && self.body.max_mana > 0 {
+            let scaled = (i64::from(illusion_mana) * i64::from(self.body.max_mana))
+                / i64::from(illusion_max_mana);
+            let lo = if illusion_mana > 0 { 1 } else { 0 };
+            scaled.clamp(lo, i64::from(self.body.max_mana)) as i32
+        } else {
+            illusion_mana.clamp(0, self.body.max_mana)
+        };
+        if self.mana_offset_fp == 0 {
+            return base_mana;
+        }
+        let one = i64::from(Fixed::ONE.raw);
+        let cap = i64::from(self.body.max_mana.max(0)) * one;
+        let total = (i64::from(base_mana) * one + self.mana_offset_fp).clamp(0, cap);
+        if total <= 0 || self.body.max_mana <= 0 {
+            0
+        } else {
+            (((total + one / 2) / one) as i32)
+                .max(1)
+                .min(self.body.max_mana)
+        }
+    }
+}
+
+/// Applies a [`CachedHeroSheet`] onto a visible opposing disguising illusion, scaling its attack
+/// progress and activity rate to the worn hero's stats without revealing the hero's hidden state.
+pub fn apply_cached_hero_sheet(
+    illusion: &mut UnitView,
+    now: Tick,
+    actual_attack_speed: Fixed,
+    actual_attack_point_ms: u32,
+    sheet: &CachedHeroSheet,
+) {
+    let illusion_mana = illusion.mana;
+    let illusion_max_mana = illusion.max_mana;
+    let illusion_evasion = illusion.evasion;
+    let illusion_moving = (illusion.activity.modifiers.bits & ActivityFlags::MOVING) != 0;
+    illusion.action = worn_attack_phase(
+        illusion.action,
+        now,
+        actual_attack_speed,
+        actual_attack_point_ms,
+        sheet.body.attack_speed,
+        sheet.attack_point_ms,
+        sheet.attack_backswing_ms,
+    );
+    let hero_activity = sheet.body.activity;
+    let hero_move_speed = sheet.body.move_speed;
+    let hero_attack_speed = sheet.body.attack_speed;
+    wear_sheet(illusion, sheet.body.clone());
+    if !sheet.override_evasion {
+        illusion.evasion = illusion_evasion;
+    }
+    illusion.mana = sheet.shown_mana(illusion_mana, illusion_max_mana);
+    illusion.activity = wear_disguise_activity(
+        hero_activity,
+        illusion_moving,
+        hero_move_speed,
+        sheet.base_move_speed,
+        hero_attack_speed,
+        illusion.action.map(|action| action.phase),
+    );
 }
 
 /// Updates a viewer's known planted trees with viewer-local ids, retaining fogged trees until

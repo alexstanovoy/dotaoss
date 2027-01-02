@@ -327,6 +327,7 @@ pub(super) struct RawUnitMeta {
 /// Optional stateful memory carried across ticks by [`super::SideProjector`].
 pub(super) struct StatefulMemory<'a> {
     pub(super) enemy_sightings: &'a mut BTreeMap<SlotId, (u8, Tick)>,
+    pub(super) illusion_sheets: &'a mut BTreeMap<EntityId, crate::disclosure::CachedHeroSheet>,
     pub(super) known_felled: &'a mut BTreeSet<u32>,
     pub(super) known_planted: &'a mut BTreeMap<u32, PlantedTreeView>,
     pub(super) planted_raw_to_local: &'a mut BTreeMap<u32, u32>,
@@ -872,6 +873,122 @@ pub(super) fn project_view_inner_into(
         }
     }
 
+    // Keep each opposing disguising illusion's hero sheet cached beside projector state:
+    // captured from the hero's redacted row at creation and refreshed only when this side sees
+    // the real hero (never from fogged updates).
+    if let Some(mem) = state.as_mut() {
+        let tick_rate = oracle.schedule().map_or(
+            crate::rules::TICKS_PER_SECOND,
+            |s| u32::from(s.tick_rate().per_second()),
+        );
+        mem.illusion_sheets.retain(|ill, _| {
+            raw_disguise_groups.iter().any(|(&slot, bodies)| {
+                src.player(slot).and_then(|p| p.unit) != Some(*ill) && bodies.contains(ill)
+            })
+        });
+        let raw_ill_state = |id: EntityId| {
+            src.units
+                .iter()
+                .find(|u| u.id == id)
+                .map_or((0, Fixed::ZERO, Fixed::ZERO), |u| {
+                    (u.mana, u.mana_regen, u.evasion)
+                })
+        };
+        let make_cached_sheet =
+            |hero: &UnitView, bar_applied: bool, ill_mana: i32, ill_evasion: Fixed| {
+                let mut body = hero.clone();
+                if !bar_applied && let Some(facts) = facts {
+                    tell_enemy_bars(core::slice::from_mut(&mut body), team, &facts.enemy_bars);
+                }
+                let base_move_speed = body
+                    .hero
+                    .and_then(crate::hero_def)
+                    .map_or(0, |def| def.unit.move_speed);
+                let (attack_point_ms, attack_backswing_ms) =
+                    unit_attack_animation_ms(&body).unwrap_or((0, 0));
+                crate::disclosure::CachedHeroSheet::from_hero(
+                    body,
+                    base_move_speed,
+                    attack_point_ms,
+                    attack_backswing_ms,
+                    ill_mana,
+                    ill_evasion,
+                    src.tick,
+                )
+            };
+        for (&slot, bodies) in &raw_disguise_groups {
+            let Some(real_id) = src.player(slot).and_then(|p| p.unit) else {
+                continue;
+            };
+            if !bodies.iter().any(|&id| id != real_id) {
+                continue;
+            }
+            if let Some(real_sheet) = visible_real_enemy_sheets.get(&slot) {
+                let template = make_cached_sheet(real_sheet, true, 0, Fixed::ZERO);
+                for &ill in bodies {
+                    if ill == real_id {
+                        continue;
+                    }
+                    let (ill_mana, ill_regen, ill_evasion) = raw_ill_state(ill);
+                    match mem.illusion_sheets.entry(ill) {
+                        std::collections::btree_map::Entry::Occupied(mut entry) => {
+                            entry.get_mut().refresh_from_hero(
+                                template.clone(),
+                                ill_mana,
+                                ill_regen,
+                                ill_evasion,
+                                src.tick,
+                                tick_rate,
+                            );
+                        }
+                        std::collections::btree_map::Entry::Vacant(entry) => {
+                            entry.insert(make_cached_sheet(
+                                real_sheet,
+                                true,
+                                ill_mana,
+                                ill_evasion,
+                            ));
+                        }
+                    }
+                }
+            } else {
+                for &ill in bodies {
+                    if ill != real_id
+                        && let Some(sheet) = mem.illusion_sheets.get_mut(&ill)
+                    {
+                        let (ill_mana, ill_regen, _) = raw_ill_state(ill);
+                        sheet.advance_mana(ill_mana, ill_regen, src.tick, tick_rate);
+                    }
+                }
+                if let Some(raw_hero) = src.units.iter().find(|u| u.id == real_id) {
+                    let has_prev = !mem.prev_raw_units.is_empty();
+                    let born_now = |ill: EntityId| {
+                        has_prev
+                            || src
+                                .units
+                                .iter()
+                                .find(|u| u.id == ill)
+                                .and_then(|u| u.effects.iter().find(|e| e.id == EffectId::ILLUSION))
+                                .and_then(|e| e.time)
+                                .is_none_or(|t| t.left >= t.total)
+                    };
+                    if bodies.iter().any(|&ill| {
+                        ill != real_id && !mem.illusion_sheets.contains_key(&ill) && born_now(ill)
+                    }) {
+                        for &ill in bodies {
+                            if ill != real_id && born_now(ill) {
+                                let (ill_mana, _, ill_evasion) = raw_ill_state(ill);
+                                mem.illusion_sheets.entry(ill).or_insert_with(|| {
+                                    make_cached_sheet(raw_hero, false, ill_mana, ill_evasion)
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // Maintain caster-team memory for effects whose caster later dies (preventing dangling IDs
     // while keeping CasterSide marks like Homing Missile / Track visible to the caster's team).
     if let Some(mem) = state.as_mut() {
@@ -950,6 +1067,8 @@ pub(super) fn project_view_inner_into(
         // illusion's spawn sheet and mask its controller to the mimicked hero's slot.
         if let Some(&slot) = disguising_illusion_slots.get(&u.id) {
             if let Some(real_sheet) = visible_real_enemy_sheets.get(&slot) {
+                let raw_ill_mana = u.mana;
+                let raw_ill_max_mana = u.max_mana;
                 let illusion_moving = (u.activity.modifiers.bits & ActivityFlags::MOVING) != 0;
                 if let (Some((actual_point, _)), Some((shown_point, shown_backswing))) = (
                     unit_attack_animation_ms(u),
@@ -980,6 +1099,22 @@ pub(super) fn project_view_inner_into(
                     hero_base_ms,
                     hero_attack_speed,
                     u.action.map(|action| action.phase),
+                );
+                if let Some(cached) =
+                    state.as_ref().and_then(|mem| mem.illusion_sheets.get(&u.id))
+                {
+                    u.mana = cached.shown_mana(raw_ill_mana, raw_ill_max_mana);
+                }
+            } else if let Some(cached) =
+                state.as_ref().and_then(|mem| mem.illusion_sheets.get(&u.id))
+            {
+                let actual_point = unit_attack_animation_ms(u).map_or(0, |(pt, _)| pt);
+                crate::disclosure::apply_cached_hero_sheet(
+                    u,
+                    src.tick,
+                    u.attack_speed,
+                    actual_point,
+                    cached,
                 );
             } else {
                 u.owner = Some(slot);

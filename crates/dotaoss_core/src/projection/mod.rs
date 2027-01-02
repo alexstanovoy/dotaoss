@@ -102,6 +102,7 @@ struct ProjectorSnapshot {
     founding_initialized: bool,
     handle_clock: u32,
     illusion_first_seen: BTreeMap<EntityId, u32>,
+    illusion_sheets: BTreeMap<EntityId, crate::disclosure::CachedHeroSheet>,
     enemy_sightings: BTreeMap<SlotId, (u8, Tick)>,
     known_felled: BTreeSet<u32>,
     known_planted: BTreeMap<u32, PlantedTreeView>,
@@ -156,6 +157,7 @@ impl ProjectorState {
                 founding_initialized: true,
                 handle_clock: 0,
                 illusion_first_seen: BTreeMap::new(),
+                illusion_sheets: BTreeMap::new(),
                 enemy_sightings: BTreeMap::new(),
                 known_felled: BTreeSet::new(),
                 known_planted: BTreeMap::new(),
@@ -265,6 +267,7 @@ pub struct SideProjector {
     founding_initialized: bool,
     handle_clock: u32,
     illusion_first_seen: BTreeMap<EntityId, u32>,
+    illusion_sheets: BTreeMap<EntityId, crate::disclosure::CachedHeroSheet>,
     // Stateful fog memory.
     enemy_sightings: BTreeMap<SlotId, (u8, Tick)>,
     known_felled: BTreeSet<u32>,
@@ -320,6 +323,7 @@ impl SideProjector {
             projector.founding_initialized = snap.founding_initialized;
             projector.handle_clock = snap.handle_clock;
             projector.illusion_first_seen = snap.illusion_first_seen.clone();
+            projector.illusion_sheets = snap.illusion_sheets.clone();
             projector.enemy_sightings = snap.enemy_sightings.clone();
             projector.known_felled = snap.known_felled.clone();
             projector.known_planted = snap.known_planted.clone();
@@ -366,6 +370,7 @@ impl SideProjector {
                 founding_initialized: self.founding_initialized,
                 handle_clock: self.handle_clock,
                 illusion_first_seen: self.illusion_first_seen.clone(),
+                illusion_sheets: self.illusion_sheets.clone(),
                 enemy_sightings: self.enemy_sightings.clone(),
                 known_felled: self.known_felled.clone(),
                 known_planted: self.known_planted.clone(),
@@ -425,6 +430,7 @@ impl SideProjector {
             founding_initialized: false,
             handle_clock: 0,
             illusion_first_seen: BTreeMap::new(),
+            illusion_sheets: BTreeMap::new(),
             enemy_sightings: BTreeMap::new(),
             known_felled: BTreeSet::new(),
             known_planted: BTreeMap::new(),
@@ -669,6 +675,7 @@ impl SideProjector {
         let ground = self.sight_ground.as_ref();
         let state = StatefulMemory {
             enemy_sightings: &mut self.enemy_sightings,
+            illusion_sheets: &mut self.illusion_sheets,
             known_felled: &mut self.known_felled,
             known_planted: &mut self.known_planted,
             planted_raw_to_local: &mut self.planted_raw_to_local,

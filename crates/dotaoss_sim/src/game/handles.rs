@@ -4,9 +4,9 @@
 //! [`dotaoss_core::projection::SideHandles`], seeded from [`MatchConfig::projection_key`], so
 //! live team feeds and projected replay feeds use the exact same handle bijection.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use dotaoss_core::disclosure::{EffectKeyMap, ZoneKeyMap};
+use dotaoss_core::disclosure::{CachedHeroSheet, EffectKeyMap, ZoneKeyMap, apply_cached_hero_sheet};
 use dotaoss_core::projection::{DisguiseGroup, ProjectionKey, SWEEP_TICKS, Side, SideHandles};
 use dotaoss_proto::{Cheat, EntityId, EventKind, Order, SlotOrder, Team, WorldView};
 
@@ -61,6 +61,9 @@ pub struct Handles {
     prev_visible: [BTreeSet<EntityId>; 2],
     curr_visible: [BTreeSet<EntityId>; 2],
     curr_own_units: [BTreeSet<EntityId>; 2],
+    /// Cached enemy-redacted hero sheets per active opposing disguising illusion, kept beside
+    /// handles (outside simulation world state) and pruned every tick to living illusions.
+    illusion_sheets: [BTreeMap<EntityId, CachedHeroSheet>; 2],
     /// Every hero with illusions of it standing, as of the tick last told.
     disguised: Vec<DisguiseGroup>,
     /// Disguise-group bodies that were disguised on the previous tick and despawned on this tick.
@@ -91,6 +94,7 @@ impl Handles {
             prev_visible: [BTreeSet::new(), BTreeSet::new()],
             curr_visible: [BTreeSet::new(), BTreeSet::new()],
             curr_own_units: [BTreeSet::new(), BTreeSet::new()],
+            illusion_sheets: [BTreeMap::new(), BTreeMap::new()],
             disguised: Vec::new(),
             vanished_disguise_bodies: Vec::new(),
             disguised_at: None,
@@ -146,6 +150,99 @@ impl Handles {
             self.disguised_at = Some(world.tick);
         }
         disguises_into(world, &mut self.disguised);
+        let tick = dotaoss_proto::Tick::new(world.tick);
+        let tick_rate = dotaoss_core::rules::TICKS_PER_SECOND;
+        for side in [Side::Radiant, Side::Dire] {
+            let viewer = side.team();
+            let sheets = &mut self.illusion_sheets[side.index()];
+            sheets.retain(|ill, _| {
+                self.disguised
+                    .iter()
+                    .any(|group| group.team != viewer && group.illusions.contains(ill))
+            });
+            for group in &self.disguised {
+                if group.team == viewer || group.illusions.is_empty() {
+                    continue;
+                }
+                let Some(hero_entity) = world.of_wire(group.hero) else {
+                    continue;
+                };
+                let hero_seen = world.shows(viewer, hero_entity)
+                    && !world.mischief_disguises(Some(viewer), hero_entity);
+                let has_new = group
+                    .illusions
+                    .iter()
+                    .any(|ill| !sheets.contains_key(ill));
+                if !(hero_seen || has_new) {
+                    for &ill in &group.illusions {
+                        if let Some(sheet) = sheets.get_mut(&ill) {
+                            let (ill_mana, _, ill_regen, _) = world
+                                .of_wire(ill)
+                                .map_or(
+                                    (0, 0, dotaoss_proto::Fixed::ZERO, dotaoss_proto::Fixed::ZERO),
+                                    |e| world.unit_shown_illusion_state(e),
+                                );
+                            sheet.advance_mana(ill_mana, ill_regen, tick, tick_rate);
+                        }
+                    }
+                    continue;
+                }
+                let Some(template) = world.project_enemy_hero_sheet(
+                    viewer,
+                    hero_entity,
+                    0,
+                    dotaoss_proto::Fixed::ZERO,
+                ) else {
+                    continue;
+                };
+                for &ill in &group.illusions {
+                    let (ill_mana, _, ill_regen, ill_evasion) = world.of_wire(ill).map_or(
+                        (0, 0, dotaoss_proto::Fixed::ZERO, dotaoss_proto::Fixed::ZERO),
+                        |e| world.unit_shown_illusion_state(e),
+                    );
+                    if hero_seen {
+                        match sheets.entry(ill) {
+                            std::collections::btree_map::Entry::Occupied(mut entry) => {
+                                entry.get_mut().refresh_from_hero(
+                                    template.clone(),
+                                    ill_mana,
+                                    ill_regen,
+                                    ill_evasion,
+                                    tick,
+                                    tick_rate,
+                                );
+                            }
+                            std::collections::btree_map::Entry::Vacant(entry) => {
+                                if let Some(fresh) = world.project_enemy_hero_sheet(
+                                    viewer,
+                                    hero_entity,
+                                    ill_mana,
+                                    ill_evasion,
+                                ) {
+                                    entry.insert(fresh);
+                                }
+                            }
+                        }
+                    } else {
+                        match sheets.entry(ill) {
+                            std::collections::btree_map::Entry::Occupied(mut entry) => {
+                                entry.get_mut().advance_mana(ill_mana, ill_regen, tick, tick_rate);
+                            }
+                            std::collections::btree_map::Entry::Vacant(entry) => {
+                                if let Some(fresh) = world.project_enemy_hero_sheet(
+                                    viewer,
+                                    hero_entity,
+                                    ill_mana,
+                                    ill_evasion,
+                                ) {
+                                    entry.insert(fresh);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// [`Handles::tell_view`] with the disguises [`Handles::learn_disguises`] learned
@@ -163,6 +260,38 @@ impl Handles {
             return;
         };
         self.zone_keys[side_idx].remap_zones(&mut view.ground_zones);
+        let sheets = &self.illusion_sheets[side_idx];
+        if !sheets.is_empty() {
+            for unit in &mut view.units {
+                if unit.team == viewer {
+                    continue;
+                }
+                let Some(sheet) = sheets.get(&unit.id) else {
+                    continue;
+                };
+                let Some(entity) = world.of_wire(unit.id) else {
+                    continue;
+                };
+                let shown = world.shows_as(entity);
+                if shown == entity {
+                    continue;
+                }
+                if world.shows(viewer, shown)
+                    && !world.mischief_disguises(Some(viewer), shown)
+                {
+                    let (ill_mana, ill_max_mana, _, _) = world.unit_shown_illusion_state(entity);
+                    unit.mana = sheet.shown_mana(ill_mana, ill_max_mana);
+                    continue;
+                }
+                let (actual_speed, actual_point_ms) = world
+                    .stats
+                    .get(entity)
+                    .map_or((unit.attack_speed, 0), |stats| {
+                        (stats.attack_speed, stats.attack_point)
+                    });
+                apply_cached_hero_sheet(unit, view.tick, actual_speed, actual_point_ms, sheet);
+            }
+        }
         self.prev_visible[side_idx] = core::mem::take(&mut self.curr_visible[side_idx]);
         self.curr_visible[side_idx].extend(view.units.iter().map(|u| u.id));
         self.curr_own_units[side_idx].clear();
