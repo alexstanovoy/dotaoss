@@ -1545,14 +1545,16 @@ pub(super) fn project_view_inner_into(
             visible_units: &visible_units,
             visible_objects: &visible_objects,
             prev_visible_units: state.as_ref().map(|m| m.prev_visible_units),
-            prev_disguise_bodies: state.as_ref().map(|m| m.prev_disguise_bodies),
+            prev_disguise_bodies: state
+                .as_ref()
+                .map(|m| EntitySet::Tree(m.prev_disguise_bodies)),
             raw_unit_meta: &raw_unit_meta,
             prev_raw_units: state.as_ref().map(|m| m.prev_raw_units),
             projectiles: &src.projectiles,
             prev_projectiles: state.as_ref().map_or(&[], |m| m.prev_projectiles),
             scoreboard_units: &scoreboard_units,
-            disguise_bodies: &disguise_bodies,
-            disguised_heroes: &disguised_heroes,
+            disguise_bodies: EntitySet::Tree(&disguise_bodies),
+            disguised_heroes: EntitySet::Tree(&disguised_heroes),
             visible_mischief_units: &visible_mischief_units,
             visible_disguise_illusions: &visible_disguise_illusions,
             oracle: &oracle,
@@ -1578,6 +1580,22 @@ pub(super) fn project_view_inner_into(
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum EntitySet<'a> {
+    Tree(&'a BTreeSet<EntityId>),
+    Sorted(&'a [EntityId]),
+}
+
+impl EntitySet<'_> {
+    #[inline]
+    pub(super) fn contains(&self, id: &EntityId) -> bool {
+        match *self {
+            Self::Tree(set) => set.contains(id),
+            Self::Sorted(slice) => slice.binary_search(id).is_ok(),
+        }
+    }
+}
+
 pub(super) struct EventProjectionCtx<'a> {
     pub(super) team: Team,
     pub(super) team_slots: &'a BTreeSet<SlotId>,
@@ -1586,14 +1604,14 @@ pub(super) struct EventProjectionCtx<'a> {
     pub(super) visible_units: &'a BTreeSet<EntityId>,
     pub(super) visible_objects: &'a BTreeSet<EntityId>,
     pub(super) prev_visible_units: Option<&'a BTreeSet<EntityId>>,
-    pub(super) prev_disguise_bodies: Option<&'a BTreeSet<EntityId>>,
+    pub(super) prev_disguise_bodies: Option<EntitySet<'a>>,
     pub(super) raw_unit_meta: &'a BTreeMap<EntityId, RawUnitMeta>,
     pub(super) prev_raw_units: Option<&'a BTreeMap<EntityId, RawUnitMeta>>,
     pub(super) projectiles: &'a [ProjectileView],
     pub(super) prev_projectiles: &'a [ProjectileView],
     pub(super) scoreboard_units: &'a BTreeMap<EntityId, Team>,
-    pub(super) disguise_bodies: &'a BTreeSet<EntityId>,
-    pub(super) disguised_heroes: &'a BTreeSet<EntityId>,
+    pub(super) disguise_bodies: EntitySet<'a>,
+    pub(super) disguised_heroes: EntitySet<'a>,
     pub(super) visible_mischief_units: &'a BTreeSet<EntityId>,
     pub(super) visible_disguise_illusions: &'a BTreeMap<EntityId, Vec<EntityId>>,
     pub(super) oracle: &'a SightOracle<'a>,

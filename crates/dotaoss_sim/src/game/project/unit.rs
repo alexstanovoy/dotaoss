@@ -320,10 +320,10 @@ impl World {
         hero: Entity,
         illusion_mana: i32,
         illusion_evasion: Fixed,
+        scratch: &mut ProjectScratch,
     ) -> Option<dotaoss_core::disclosure::CachedHeroSheet> {
-        let mut scratch = ProjectScratch::default();
         let (body, _) = if self.mischief_disguises(Some(viewer), hero) {
-            let (mut full, cast) = self.project_unit(None, hero, None, &mut scratch, false)?;
+            let (mut full, cast) = self.project_unit(None, hero, None, scratch, false)?;
             if let Some(enemy_bar) = self.enemy_bar_unless_recycled(
                 hero,
                 &full.abilities,
@@ -352,7 +352,7 @@ impl World {
             }
             (full, cast)
         } else {
-            self.project_unit(Some(viewer), hero, None, &mut scratch, false)?
+            self.project_unit(Some(viewer), hero, None, scratch, false)?
         };
         let stats = self.stats.get(hero)?;
         let base_move_speed = self.def.get(hero).map_or(0, |d| d.0.move_speed);

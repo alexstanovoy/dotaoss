@@ -4,7 +4,7 @@
 //! ChaCha8 shuffle engine, seeded from an independent [`ProjectionKey`], so live team feeds
 //! and projected replay feeds assign identical opaque handles without coupling to gameplay RNG.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt;
 
 use dotaoss_proto::{EntityId, MatchInfo, Order, ProjectileView, SlotOrder, Team, TetherView};
@@ -297,10 +297,11 @@ pub struct SideHandles {
     order: AliasStream,
     fresh: Vec<EntityId>,
     masked: Vec<MaskedHero>,
+    prev_masked: Vec<MaskedHero>,
     visible_disguise_illusions: Vec<(EntityId, Vec<EntityId>)>,
-    exposed_disguise_bodies: BTreeSet<EntityId>,
-    prev_exposed_disguise_bodies: BTreeSet<EntityId>,
-    exposed_disguised_heroes: BTreeSet<EntityId>,
+    exposed_disguise_bodies: Vec<EntityId>,
+    prev_exposed_disguise_bodies: Vec<EntityId>,
+    exposed_disguised_heroes: Vec<EntityId>,
 }
 
 impl SideHandles {
@@ -315,10 +316,11 @@ impl SideHandles {
             order: AliasStream::new(key, team),
             fresh: Vec::new(),
             masked: Vec::new(),
+            prev_masked: Vec::new(),
             visible_disguise_illusions: Vec::new(),
-            exposed_disguise_bodies: BTreeSet::new(),
-            prev_exposed_disguise_bodies: BTreeSet::new(),
-            exposed_disguised_heroes: BTreeSet::new(),
+            exposed_disguise_bodies: Vec::new(),
+            prev_exposed_disguise_bodies: Vec::new(),
+            exposed_disguised_heroes: Vec::new(),
         }
     }
 
@@ -404,38 +406,40 @@ impl SideHandles {
 
     /// Opposing bodies belonging to a disguise group that this side has seen.
     #[inline]
-    pub fn exposed_disguise_bodies(&self) -> &BTreeSet<EntityId> {
+    pub fn exposed_disguise_bodies(&self) -> &[EntityId] {
         &self.exposed_disguise_bodies
     }
 
     /// Opposing bodies belonging to a disguise group that this side had seen on the prior tick.
     #[inline]
-    pub fn prev_exposed_disguise_bodies(&self) -> &BTreeSet<EntityId> {
+    pub fn prev_exposed_disguise_bodies(&self) -> &[EntityId] {
         &self.prev_exposed_disguise_bodies
     }
 
     /// Opposing heroes whose active disguise (illusion or Mischief) this side has seen.
     #[inline]
-    pub fn exposed_disguised_heroes(&self) -> &BTreeSet<EntityId> {
+    pub fn exposed_disguised_heroes(&self) -> &[EntityId] {
         &self.exposed_disguised_heroes
     }
 
     /// Whether `raw` belongs to an opposing disguise group this side has seen on the current tick.
     #[inline]
     pub fn is_exposed_disguise_body(&self, raw: EntityId) -> bool {
-        self.exposed_disguise_bodies.contains(&raw)
+        self.exposed_disguise_bodies.binary_search(&raw).is_ok()
     }
 
     /// Whether `raw` belonged to an opposing disguise group this side had seen on the prior tick.
     #[inline]
     pub fn was_exposed_disguise_body(&self, raw: EntityId) -> bool {
-        self.prev_exposed_disguise_bodies.contains(&raw)
+        self.prev_exposed_disguise_bodies
+            .binary_search(&raw)
+            .is_ok()
     }
 
     /// Whether `raw` is an opposing hero whose active disguise this side has seen.
     #[inline]
     pub fn is_exposed_disguised_hero(&self, raw: EntityId) -> bool {
-        self.exposed_disguised_heroes.contains(&raw)
+        self.exposed_disguised_heroes.binary_search(&raw).is_ok()
     }
 
     /// Whether `raw` is an opposing hero whose active Mischief disguise this side has seen.
@@ -516,12 +520,18 @@ impl SideHandles {
     /// Rotate opposing hero/illusion handles whenever a disguise is exposed or ends out of sight.
     /// Hidden illusions never rotate a continuously visible hero's handle.
     pub fn unmask(&mut self, disguised: &[DisguiseGroup], shows: impl Fn(EntityId) -> bool) {
-        let masked = core::mem::take(&mut self.masked);
+        core::mem::swap(&mut self.prev_masked, &mut self.masked);
+        self.masked.clear();
         self.visible_disguise_illusions.clear();
-        self.prev_exposed_disguise_bodies = core::mem::take(&mut self.exposed_disguise_bodies);
+        core::mem::swap(
+            &mut self.prev_exposed_disguise_bodies,
+            &mut self.exposed_disguise_bodies,
+        );
+        self.exposed_disguise_bodies.clear();
         self.exposed_disguised_heroes.clear();
         let team = self.team;
-        for prev in &masked {
+        for i in 0..self.prev_masked.len() {
+            let prev = self.prev_masked[i];
             if disguised.iter().all(|disguise| disguise.hero != prev.hero)
                 && (prev.mischief_exposed || (prev.illusion_exposed && !shows(prev.hero)))
             {
@@ -529,7 +539,11 @@ impl SideHandles {
             }
         }
         for disguise in disguised.iter().filter(|disguise| disguise.team != team) {
-            let prev = masked.iter().find(|m| m.hero == disguise.hero).copied();
+            let prev = self
+                .prev_masked
+                .iter()
+                .find(|m| m.hero == disguise.hero)
+                .copied();
             let sees_hero = shows(disguise.hero);
             let visible_illusions: Vec<EntityId> = disguise
                 .illusions
@@ -553,8 +567,8 @@ impl SideHandles {
                 mischief_exposed,
             });
             if illusion_exposed || mischief_exposed {
-                self.exposed_disguised_heroes.insert(disguise.hero);
-                self.exposed_disguise_bodies.insert(disguise.hero);
+                self.exposed_disguised_heroes.push(disguise.hero);
+                self.exposed_disguise_bodies.push(disguise.hero);
                 self.exposed_disguise_bodies
                     .extend(disguise.illusions.iter().copied());
             }
@@ -575,6 +589,14 @@ impl SideHandles {
                     }
                 }
             }
+        }
+        if !self.exposed_disguise_bodies.is_empty() {
+            self.exposed_disguise_bodies.sort_unstable();
+            self.exposed_disguise_bodies.dedup();
+        }
+        if !self.exposed_disguised_heroes.is_empty() {
+            self.exposed_disguised_heroes.sort_unstable();
+            self.exposed_disguised_heroes.dedup();
         }
     }
 

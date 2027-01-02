@@ -336,16 +336,7 @@ pub fn redact_fogged_objective(unit: &mut UnitView, viewer: Team, watchers_awake
 /// hero is and holds, leaving the illusion's own position, facing, health, statuses, effects,
 /// forced movement, active action, barriers, activity, and own state.
 pub fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
-    let mana = if illusion.max_mana == hero.max_mana {
-        illusion.mana.clamp(0, hero.max_mana)
-    } else if illusion.max_mana > 0 && hero.max_mana > 0 {
-        let scaled =
-            (i64::from(illusion.mana) * i64::from(hero.max_mana)) / i64::from(illusion.max_mana);
-        let lo = if illusion.mana > 0 { 1 } else { 0 };
-        scaled.clamp(lo, i64::from(hero.max_mana)) as i32
-    } else {
-        illusion.mana.clamp(0, hero.max_mana)
-    };
+    let mana = scaled_sheet_mana(illusion.mana, illusion.max_mana, hero.max_mana);
     let body = UnitView {
         id: illusion.id,
         team: illusion.team,
@@ -370,6 +361,274 @@ pub fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
         ..hero
     };
     *illusion = body;
+}
+
+/// Applies `hero`'s sheet onto `illusion` by reference, reusing `illusion`'s existing `abilities`
+/// and `items` buffers so steady-state projection performs zero heap allocations.
+pub fn wear_sheet_ref(illusion: &mut UnitView, hero: &UnitView) {
+    let mana = scaled_sheet_mana(illusion.mana, illusion.max_mana, hero.max_mana);
+    let mut abilities = core::mem::take(&mut illusion.abilities);
+    abilities.clear();
+    abilities.extend_from_slice(&hero.abilities);
+    let mut items = core::mem::take(&mut illusion.items);
+    items.clear();
+    items.extend_from_slice(&hero.items);
+    let UnitView {
+        id: _,
+        kind,
+        team: _,
+        pos: _,
+        facing: _,
+        hp: _,
+        max_hp: _,
+        mana: _,
+        max_mana,
+        move_speed,
+        attack_damage,
+        attack_range,
+        attack_time,
+        attack_point,
+        attack_speed,
+        armor,
+        magic_resist,
+        collision,
+        bound,
+        statuses: _,
+        attributes,
+        primary,
+        hero: hero_id,
+        owner,
+        level,
+        abilities: _,
+        items: _,
+        effects: _,
+        attack_damage_min,
+        attack_damage_max,
+        hp_regen,
+        mana_regen,
+        town_portal,
+        neutral_creep,
+        status_resist,
+        evasion,
+        seen_by,
+        hit_health,
+        vision_grant: _,
+        gathering,
+        lit_for,
+        forced: _,
+        creep_tier,
+        neutral,
+        is_illusion: _,
+        barriers: _,
+        activity: _,
+        summoned_by: _,
+        template,
+        objective_ready: _,
+        action: _,
+        host: _,
+        look: _,
+        upgrades,
+        own: _,
+    } = *hero;
+    *illusion = UnitView {
+        id: illusion.id,
+        kind,
+        team: illusion.team,
+        pos: illusion.pos,
+        facing: illusion.facing,
+        hp: illusion.hp,
+        max_hp: illusion.max_hp,
+        mana,
+        max_mana,
+        move_speed,
+        attack_damage,
+        attack_range,
+        attack_time,
+        attack_point,
+        attack_speed,
+        armor,
+        magic_resist,
+        collision,
+        bound,
+        statuses: illusion.statuses,
+        attributes,
+        primary,
+        hero: hero_id,
+        owner,
+        level,
+        abilities,
+        items,
+        effects: core::mem::take(&mut illusion.effects),
+        attack_damage_min,
+        attack_damage_max,
+        hp_regen,
+        mana_regen,
+        town_portal,
+        neutral_creep,
+        status_resist,
+        evasion,
+        seen_by,
+        hit_health,
+        vision_grant: illusion.vision_grant,
+        gathering,
+        lit_for,
+        forced: illusion.forced,
+        creep_tier,
+        neutral,
+        is_illusion: illusion.is_illusion,
+        barriers: core::mem::take(&mut illusion.barriers),
+        activity: illusion.activity,
+        summoned_by: None,
+        template,
+        objective_ready: illusion.objective_ready,
+        action: illusion.action,
+        host: None,
+        look: illusion.look,
+        upgrades,
+        own: illusion.own.take(),
+    };
+}
+
+fn scaled_sheet_mana(illusion_mana: i32, illusion_max_mana: i32, hero_max_mana: i32) -> i32 {
+    if illusion_max_mana == hero_max_mana {
+        illusion_mana.clamp(0, hero_max_mana)
+    } else if illusion_max_mana > 0 && hero_max_mana > 0 {
+        let scaled =
+            (i64::from(illusion_mana) * i64::from(hero_max_mana)) / i64::from(illusion_max_mana);
+        let lo = if illusion_mana > 0 { 1 } else { 0 };
+        scaled.clamp(lo, i64::from(hero_max_mana)) as i32
+    } else {
+        illusion_mana.clamp(0, hero_max_mana)
+    }
+}
+
+fn clone_sheet_body_with_buffers(
+    src: &UnitView,
+    mut abilities: Vec<dotaoss_proto::AbilityView>,
+    mut items: Vec<Option<dotaoss_proto::ItemView>>,
+    mut effects: Vec<EffectView>,
+    mut barriers: Vec<dotaoss_proto::BarrierView>,
+) -> UnitView {
+    abilities.clear();
+    abilities.extend_from_slice(&src.abilities);
+    items.clear();
+    items.extend_from_slice(&src.items);
+    effects.clear();
+    barriers.clear();
+    let UnitView {
+        id,
+        kind,
+        team,
+        pos,
+        facing,
+        hp,
+        max_hp,
+        mana,
+        max_mana,
+        move_speed,
+        attack_damage,
+        attack_range,
+        attack_time,
+        attack_point,
+        attack_speed,
+        armor,
+        magic_resist,
+        collision,
+        bound,
+        statuses,
+        attributes,
+        primary,
+        hero,
+        owner,
+        level,
+        abilities: _,
+        items: _,
+        effects: _,
+        attack_damage_min,
+        attack_damage_max,
+        hp_regen,
+        mana_regen,
+        town_portal,
+        neutral_creep,
+        status_resist,
+        evasion,
+        seen_by,
+        hit_health,
+        vision_grant,
+        gathering,
+        lit_for,
+        forced,
+        creep_tier,
+        neutral,
+        is_illusion,
+        barriers: _,
+        activity,
+        summoned_by,
+        template,
+        objective_ready,
+        action,
+        host,
+        look,
+        upgrades,
+        own: _,
+    } = *src;
+    UnitView {
+        id,
+        kind,
+        team,
+        pos,
+        facing,
+        hp,
+        max_hp,
+        mana,
+        max_mana,
+        move_speed,
+        attack_damage,
+        attack_range,
+        attack_time,
+        attack_point,
+        attack_speed,
+        armor,
+        magic_resist,
+        collision,
+        bound,
+        statuses,
+        attributes,
+        primary,
+        hero,
+        owner,
+        level,
+        abilities,
+        items,
+        effects,
+        attack_damage_min,
+        attack_damage_max,
+        hp_regen,
+        mana_regen,
+        town_portal,
+        neutral_creep,
+        status_resist,
+        evasion,
+        seen_by,
+        hit_health,
+        vision_grant,
+        gathering,
+        lit_for,
+        forced,
+        creep_tier,
+        neutral,
+        is_illusion,
+        barriers,
+        activity,
+        summoned_by,
+        template,
+        objective_ready,
+        action,
+        host,
+        look,
+        upgrades,
+        own: None,
+    }
 }
 
 /// Base `(attack_point, attack_backswing)` milliseconds for a hero view, matching `stats.rs`.
@@ -549,11 +808,61 @@ impl CachedHeroSheet {
         self.last_tick = tick.index();
     }
 
+    /// Builds a per-illusion [`CachedHeroSheet`] from a projected hero template, reusing
+    /// caller-supplied vectors so illusion churn performs zero steady-state heap allocations.
+    #[must_use]
+    pub fn from_template_with_buffers(
+        template: &Self,
+        abilities: Vec<dotaoss_proto::AbilityView>,
+        items: Vec<Option<dotaoss_proto::ItemView>>,
+        effects: Vec<EffectView>,
+        barriers: Vec<dotaoss_proto::BarrierView>,
+        illusion_mana: i32,
+        illusion_evasion: Fixed,
+        tick: Tick,
+    ) -> Self {
+        let body =
+            clone_sheet_body_with_buffers(&template.body, abilities, items, effects, barriers);
+        let override_evasion = body.evasion != illusion_evasion;
+        let mana_offset_fp = (i64::from(body.mana.clamp(0, body.max_mana))
+            - i64::from(illusion_mana.clamp(0, body.max_mana)))
+            * i64::from(Fixed::ONE.raw);
+        Self {
+            body,
+            base_move_speed: template.base_move_speed,
+            attack_point_ms: template.attack_point_ms,
+            attack_backswing_ms: template.attack_backswing_ms,
+            override_evasion,
+            mana_offset_fp,
+            last_tick: tick.index(),
+        }
+    }
+
     /// Refreshes the cached sheet's stats and equipment from a newly-seen hero row while keeping
     /// the illusion's displayed mana evolving smoothly without snapping to the hero's current pool.
     pub fn refresh_from_hero(
         &mut self,
         next: Self,
+        illusion_mana: i32,
+        illusion_mana_regen: Fixed,
+        illusion_evasion: Fixed,
+        tick: Tick,
+        tick_rate: u32,
+    ) {
+        self.refresh_from_hero_ref(
+            &next,
+            illusion_mana,
+            illusion_mana_regen,
+            illusion_evasion,
+            tick,
+            tick_rate,
+        );
+    }
+
+    /// Same as [`Self::refresh_from_hero`], reusing `self.body`'s existing `Vec` buffers in place.
+    pub fn refresh_from_hero_ref(
+        &mut self,
+        next: &Self,
         illusion_mana: i32,
         illusion_mana_regen: Fixed,
         illusion_evasion: Fixed,
@@ -566,7 +875,12 @@ impl CachedHeroSheet {
         let cap = i64::from(next.body.max_mana.max(0)) * one;
         self.mana_offset_fp = (base + self.mana_offset_fp).clamp(0, cap) - base;
         self.override_evasion = next.body.evasion != illusion_evasion;
-        self.body = next.body;
+        let abilities = core::mem::take(&mut self.body.abilities);
+        let items = core::mem::take(&mut self.body.items);
+        let effects = core::mem::take(&mut self.body.effects);
+        let barriers = core::mem::take(&mut self.body.barriers);
+        self.body =
+            clone_sheet_body_with_buffers(&next.body, abilities, items, effects, barriers);
         self.base_move_speed = next.base_move_speed;
         self.attack_point_ms = next.attack_point_ms;
         self.attack_backswing_ms = next.attack_backswing_ms;
@@ -626,7 +940,7 @@ pub fn apply_cached_hero_sheet(
     let hero_activity = sheet.body.activity;
     let hero_move_speed = sheet.body.move_speed;
     let hero_attack_speed = sheet.body.attack_speed;
-    wear_sheet(illusion, sheet.body.clone());
+    wear_sheet_ref(illusion, &sheet.body);
     if !sheet.override_evasion {
         illusion.evasion = illusion_evasion;
     }

@@ -33,9 +33,9 @@ pub use handles::{
 };
 
 use engine::{
-    EventProjectionCtx, LastRawSnapshot, ProjectedMeta, RawUnitMeta, SightOracle, StatefulMemory,
-    project_events_inner, project_events_without_view, project_heard, project_view_inner_into,
-    sort_level_up_runs, unit_is_illusion,
+    EntitySet, EventProjectionCtx, LastRawSnapshot, ProjectedMeta, RawUnitMeta, SightOracle,
+    StatefulMemory, project_events_inner, project_events_without_view, project_heard,
+    project_view_inner_into, sort_level_up_runs, unit_is_illusion,
 };
 
 /// Complete omniscient tick record for spectators, replay writers, and [`SideProjector`].
@@ -834,14 +834,16 @@ impl SideProjector {
             visible_units: &self.curr_visible_units,
             visible_objects: &self.curr_order_objects,
             prev_visible_units: Some(&self.prev_visible_units),
-            prev_disguise_bodies: Some(self.handles.prev_exposed_disguise_bodies()),
+            prev_disguise_bodies: Some(EntitySet::Sorted(
+                self.handles.prev_exposed_disguise_bodies(),
+            )),
             raw_unit_meta: &self.curr_raw_units,
             prev_raw_units: Some(&self.prev_raw_units),
             projectiles: &last.projectiles,
             prev_projectiles: &self.prev_projectiles,
             scoreboard_units: &scoreboard_units,
-            disguise_bodies: self.handles.exposed_disguise_bodies(),
-            disguised_heroes: self.handles.exposed_disguised_heroes(),
+            disguise_bodies: EntitySet::Sorted(self.handles.exposed_disguise_bodies()),
+            disguised_heroes: EntitySet::Sorted(self.handles.exposed_disguised_heroes()),
             visible_mischief_units: &self.curr_visible_mischief_units,
             visible_disguise_illusions: &self.curr_visible_disguise_illusions,
             oracle: &oracle,

@@ -405,6 +405,26 @@ impl ProjectScratch {
             self.units.push(buffers);
         }
     }
+
+    /// Returns a unit's reusable `Vec` storage back to this scratch pool.
+    pub(crate) fn save_unit(&mut self, unit: &mut UnitView) {
+        self.save(unit);
+    }
+
+    /// Pops reusable `(abilities, items, effects, barriers)` buffers for a cached hero sheet.
+    pub(crate) fn take_sheet_buffers(
+        &mut self,
+    ) -> (
+        Vec<AbilityView>,
+        Vec<Option<dotaoss_proto::ItemView>>,
+        Vec<EffectView>,
+        Vec<dotaoss_proto::BarrierView>,
+    ) {
+        self.units.pop().map_or_else(
+            || (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
+            |b| (b.abilities, b.items, b.effects, b.barriers),
+        )
+    }
 }
 
 /// Only the owned allocations; every value is written anew before publication.

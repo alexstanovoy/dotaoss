@@ -4,13 +4,15 @@
 //! [`dotaoss_core::projection::SideHandles`], seeded from [`MatchConfig::projection_key`], so
 //! live team feeds and projected replay feeds use the exact same handle bijection.
 
-use std::collections::{BTreeMap, BTreeSet};
+use core::fmt;
 
 use dotaoss_core::disclosure::{
     CachedHeroSheet, EffectKeyMap, ZoneKeyMap, apply_cached_hero_sheet,
 };
 use dotaoss_core::projection::{DisguiseGroup, ProjectionKey, SWEEP_TICKS, Side, SideHandles};
 use dotaoss_proto::{Cheat, EntityId, EventKind, Order, SlotOrder, Team, WorldView};
+
+use super::project::ProjectScratch;
 
 use crate::game::systems::cadence::{beats, period_of};
 use crate::game::{MatchConfig, World};
@@ -53,6 +55,15 @@ impl HeardCheat {
     }
 }
 
+#[derive(Clone, Default)]
+struct SheetScratch(ProjectScratch);
+
+impl fmt::Debug for SheetScratch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SheetScratch(..)")
+    }
+}
+
 /// The names of every side that has seats.
 #[derive(Clone, Debug)]
 pub struct Handles {
@@ -60,12 +71,14 @@ pub struct Handles {
     sides: [SideHandles; 2],
     effect_keys: [EffectKeyMap; 2],
     zone_keys: [ZoneKeyMap; 2],
-    prev_visible: [BTreeSet<EntityId>; 2],
-    curr_visible: [BTreeSet<EntityId>; 2],
-    curr_own_units: [BTreeSet<EntityId>; 2],
+    prev_visible: [Vec<EntityId>; 2],
+    curr_visible: [Vec<EntityId>; 2],
+    curr_own_units: [Vec<EntityId>; 2],
     /// Cached enemy-redacted hero sheets per active opposing disguising illusion, kept beside
     /// handles (outside simulation world state) and pruned every tick to living illusions.
-    illusion_sheets: [BTreeMap<EntityId, CachedHeroSheet>; 2],
+    illusion_sheets: [Vec<(EntityId, CachedHeroSheet)>; 2],
+    /// Reusable projection scratch for hero-sheet caching so illusion churn allocates nothing.
+    sheet_scratch: SheetScratch,
     /// Every hero with illusions of it standing, as of the tick last told.
     disguised: Vec<DisguiseGroup>,
     /// Disguise-group bodies that were disguised on the previous tick and despawned on this tick.
@@ -93,10 +106,11 @@ impl Handles {
             ],
             effect_keys: [EffectKeyMap::default(), EffectKeyMap::default()],
             zone_keys: [ZoneKeyMap::default(), ZoneKeyMap::default()],
-            prev_visible: [BTreeSet::new(), BTreeSet::new()],
-            curr_visible: [BTreeSet::new(), BTreeSet::new()],
-            curr_own_units: [BTreeSet::new(), BTreeSet::new()],
-            illusion_sheets: [BTreeMap::new(), BTreeMap::new()],
+            prev_visible: [Vec::new(), Vec::new()],
+            curr_visible: [Vec::new(), Vec::new()],
+            curr_own_units: [Vec::new(), Vec::new()],
+            illusion_sheets: [Vec::new(), Vec::new()],
+            sheet_scratch: SheetScratch::default(),
             disguised: Vec::new(),
             vanished_disguise_bodies: Vec::new(),
             disguised_at: None,
@@ -157,11 +171,20 @@ impl Handles {
         for side in [Side::Radiant, Side::Dire] {
             let viewer = side.team();
             let sheets = &mut self.illusion_sheets[side.index()];
-            sheets.retain(|ill, _| {
-                self.disguised
+            let mut idx = 0;
+            while idx < sheets.len() {
+                let ill = sheets[idx].0;
+                let still_alive = self
+                    .disguised
                     .iter()
-                    .any(|group| group.team != viewer && group.illusions.contains(ill))
-            });
+                    .any(|group| group.team != viewer && group.illusions.contains(&ill));
+                if still_alive {
+                    idx += 1;
+                } else {
+                    let (_, mut dropped) = sheets.swap_remove(idx);
+                    self.sheet_scratch.0.save_unit(&mut dropped.body);
+                }
+            }
             for group in &self.disguised {
                 if group.team == viewer || group.illusions.is_empty() {
                     continue;
@@ -171,10 +194,13 @@ impl Handles {
                 };
                 let hero_seen = world.shows(viewer, hero_entity)
                     && !world.mischief_disguises(Some(viewer), hero_entity);
-                let has_new = group.illusions.iter().any(|ill| !sheets.contains_key(ill));
+                let has_new = group
+                    .illusions
+                    .iter()
+                    .any(|ill| !sheets.iter().any(|(id, _)| id == ill));
                 if !(hero_seen || has_new) {
                     for &ill in &group.illusions {
-                        if let Some(sheet) = sheets.get_mut(&ill) {
+                        if let Some((_, sheet)) = sheets.iter_mut().find(|(id, _)| *id == ill) {
                             let (ill_mana, _, ill_regen, _) = world.of_wire(ill).map_or(
                                 (0, 0, dotaoss_proto::Fixed::ZERO, dotaoss_proto::Fixed::ZERO),
                                 |e| world.unit_shown_illusion_state(e),
@@ -184,11 +210,12 @@ impl Handles {
                     }
                     continue;
                 }
-                let Some(template) = world.project_enemy_hero_sheet(
+                let Some(mut template) = world.project_enemy_hero_sheet(
                     viewer,
                     hero_entity,
                     0,
                     dotaoss_proto::Fixed::ZERO,
+                    &mut self.sheet_scratch.0,
                 ) else {
                     continue;
                 };
@@ -197,49 +224,36 @@ impl Handles {
                         (0, 0, dotaoss_proto::Fixed::ZERO, dotaoss_proto::Fixed::ZERO),
                         |e| world.unit_shown_illusion_state(e),
                     );
-                    if hero_seen {
-                        match sheets.entry(ill) {
-                            std::collections::btree_map::Entry::Occupied(mut entry) => {
-                                entry.get_mut().refresh_from_hero(
-                                    template.clone(),
-                                    ill_mana,
-                                    ill_regen,
-                                    ill_evasion,
-                                    tick,
-                                    tick_rate,
-                                );
-                            }
-                            std::collections::btree_map::Entry::Vacant(entry) => {
-                                if let Some(fresh) = world.project_enemy_hero_sheet(
-                                    viewer,
-                                    hero_entity,
-                                    ill_mana,
-                                    ill_evasion,
-                                ) {
-                                    entry.insert(fresh);
-                                }
-                            }
+                    if let Some((_, sheet)) = sheets.iter_mut().find(|(id, _)| *id == ill) {
+                        if hero_seen {
+                            sheet.refresh_from_hero_ref(
+                                &template,
+                                ill_mana,
+                                ill_regen,
+                                ill_evasion,
+                                tick,
+                                tick_rate,
+                            );
+                        } else {
+                            sheet.advance_mana(ill_mana, ill_regen, tick, tick_rate);
                         }
                     } else {
-                        match sheets.entry(ill) {
-                            std::collections::btree_map::Entry::Occupied(mut entry) => {
-                                entry
-                                    .get_mut()
-                                    .advance_mana(ill_mana, ill_regen, tick, tick_rate);
-                            }
-                            std::collections::btree_map::Entry::Vacant(entry) => {
-                                if let Some(fresh) = world.project_enemy_hero_sheet(
-                                    viewer,
-                                    hero_entity,
-                                    ill_mana,
-                                    ill_evasion,
-                                ) {
-                                    entry.insert(fresh);
-                                }
-                            }
-                        }
+                        let (abilities, items, effects, barriers) =
+                            self.sheet_scratch.0.take_sheet_buffers();
+                        let fresh = CachedHeroSheet::from_template_with_buffers(
+                            &template,
+                            abilities,
+                            items,
+                            effects,
+                            barriers,
+                            ill_mana,
+                            ill_evasion,
+                            tick,
+                        );
+                        sheets.push((ill, fresh));
                     }
                 }
+                self.sheet_scratch.0.save_unit(&mut template.body);
             }
         }
     }
@@ -265,7 +279,7 @@ impl Handles {
                 if unit.team == viewer {
                     continue;
                 }
-                let Some(sheet) = sheets.get(&unit.id) else {
+                let Some((_, sheet)) = sheets.iter().find(|(id, _)| *id == unit.id) else {
                     continue;
                 };
                 let Some(entity) = world.of_wire(unit.id) else {
@@ -289,8 +303,13 @@ impl Handles {
                 apply_cached_hero_sheet(unit, view.tick, actual_speed, actual_point_ms, sheet);
             }
         }
-        self.prev_visible[side_idx] = core::mem::take(&mut self.curr_visible[side_idx]);
+        core::mem::swap(
+            &mut self.prev_visible[side_idx],
+            &mut self.curr_visible[side_idx],
+        );
+        self.curr_visible[side_idx].clear();
         self.curr_visible[side_idx].extend(view.units.iter().map(|u| u.id));
+        self.curr_visible[side_idx].sort_unstable();
         self.curr_own_units[side_idx].clear();
         self.curr_own_units[side_idx].extend(
             view.units
@@ -298,6 +317,7 @@ impl Handles {
                 .filter(|u| u.team == viewer || u.own.is_some())
                 .map(|u| u.id),
         );
+        self.curr_own_units[side_idx].sort_unstable();
         let side = &mut self.sides[side_idx];
         let view_tick = view.tick.index();
         if beats(view_tick, period_of(SWEEP_TICKS)) {
@@ -362,12 +382,14 @@ impl Handles {
 
     /// Whether `id` was present in `team`'s view on the prior tick.
     pub fn was_visible(&self, team: Team, id: EntityId) -> bool {
-        Side::from_team(team).is_some_and(|side| self.prev_visible[side.index()].contains(&id))
+        Side::from_team(team)
+            .is_some_and(|side| self.prev_visible[side.index()].binary_search(&id).is_ok())
     }
 
     /// Whether `id` is controlled by `team` on the current tick.
     pub fn is_own_unit(&self, team: Team, id: EntityId) -> bool {
-        Side::from_team(team).is_some_and(|side| self.curr_own_units[side.index()].contains(&id))
+        Side::from_team(team)
+            .is_some_and(|side| self.curr_own_units[side.index()].binary_search(&id).is_ok())
     }
 
     /// Whether `hero` is an opposing hero whose active disguise `team` has seen.
