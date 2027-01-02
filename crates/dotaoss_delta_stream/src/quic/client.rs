@@ -33,7 +33,7 @@ impl ClientConfig {
         Self {
             alpn: alpn.into(),
             trust: ServerTrust::PinnedSha256(sha256),
-            transport: TransportLimits::default(),
+            transport: TransportLimits::client_default(),
         }
     }
 
@@ -41,7 +41,7 @@ impl ClientConfig {
         Self {
             alpn: alpn.into(),
             trust: ServerTrust::WebPki,
-            transport: TransportLimits::default(),
+            transport: TransportLimits::client_default(),
         }
     }
 }

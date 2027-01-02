@@ -20,6 +20,14 @@ pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(10);
 pub const DEFAULT_MAX_BIDI_STREAMS: u32 = 4;
 /// Default concurrent unidirectional stream cap per peer.
 pub const DEFAULT_MAX_UNI_STREAMS: u32 = 16;
+/// Default per-stream receive window for servers (64 KiB).
+pub const DEFAULT_SERVER_STREAM_RECEIVE_WINDOW: u32 = 64 * 1024;
+/// Default connection-wide receive window for servers (256 KiB).
+pub const DEFAULT_SERVER_RECEIVE_WINDOW: u32 = 256 * 1024;
+/// Default per-stream receive window for native clients (4 MiB, enough for full snapshots).
+pub const DEFAULT_CLIENT_STREAM_RECEIVE_WINDOW: u32 = 4 * 1024 * 1024;
+/// Default connection-wide receive window for native clients (8 MiB).
+pub const DEFAULT_CLIENT_RECEIVE_WINDOW: u32 = 8 * 1024 * 1024;
 /// Default QUIC datagram buffer in each direction (64 KiB).
 pub const DEFAULT_DATAGRAM_BUFFER: usize = 64 * 1024;
 /// Conservative datagram payload ceiling that fits both native QUIC and WebTransport from tick 0.
@@ -96,28 +104,53 @@ pub struct TransportLimits {
     pub idle_timeout: Option<Duration>,
     pub max_bidi_streams: u32,
     pub max_uni_streams: u32,
+    pub stream_receive_window: u32,
+    pub receive_window: u32,
     pub datagram_receive_buffer: usize,
     pub datagram_send_buffer: usize,
 }
 
 impl Default for TransportLimits {
     fn default() -> Self {
+        Self::server_default()
+    }
+}
+
+impl TransportLimits {
+    /// Tight flow-control defaults for servers so unread peer streams cannot pin megabytes.
+    pub const fn server_default() -> Self {
         Self {
             keep_alive: Some(DEFAULT_KEEP_ALIVE),
             idle_timeout: Some(DEFAULT_IDLE_TIMEOUT),
             max_bidi_streams: DEFAULT_MAX_BIDI_STREAMS,
             max_uni_streams: DEFAULT_MAX_UNI_STREAMS,
+            stream_receive_window: DEFAULT_SERVER_STREAM_RECEIVE_WINDOW,
+            receive_window: DEFAULT_SERVER_RECEIVE_WINDOW,
             datagram_receive_buffer: DEFAULT_DATAGRAM_BUFFER,
             datagram_send_buffer: DEFAULT_DATAGRAM_BUFFER,
         }
     }
-}
 
-impl TransportLimits {
+    /// Receive-window defaults for native clients large enough for multi-megabyte snapshots.
+    pub const fn client_default() -> Self {
+        Self {
+            keep_alive: Some(DEFAULT_KEEP_ALIVE),
+            idle_timeout: Some(DEFAULT_IDLE_TIMEOUT),
+            max_bidi_streams: DEFAULT_MAX_BIDI_STREAMS,
+            max_uni_streams: DEFAULT_MAX_UNI_STREAMS,
+            stream_receive_window: DEFAULT_CLIENT_STREAM_RECEIVE_WINDOW,
+            receive_window: DEFAULT_CLIENT_RECEIVE_WINDOW,
+            datagram_receive_buffer: DEFAULT_DATAGRAM_BUFFER,
+            datagram_send_buffer: DEFAULT_DATAGRAM_BUFFER,
+        }
+    }
+
     pub fn build(&self) -> Result<Arc<quinn::TransportConfig>, QuicError> {
         let mut transport = quinn::TransportConfig::default();
         transport.max_concurrent_bidi_streams(self.max_bidi_streams.into());
         transport.max_concurrent_uni_streams(self.max_uni_streams.into());
+        transport.stream_receive_window(self.stream_receive_window.into());
+        transport.receive_window(self.receive_window.into());
         transport.keep_alive_interval(self.keep_alive);
         let idle = match self.idle_timeout {
             Some(duration) => Some(quinn::IdleTimeout::try_from(duration)?),

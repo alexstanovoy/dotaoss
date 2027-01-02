@@ -702,7 +702,7 @@ async fn run_native_timeout_probe(label: &'static str, addr: SocketAddr, idle_se
     let mut cfg = ClientConfig::pinned(NATIVE_ALPN, [0u8; 32]);
     cfg.transport = TransportLimits {
         idle_timeout: Some(Duration::from_secs(idle_secs)),
-        ..TransportLimits::default()
+        ..TransportLimits::client_default()
     };
     let client = QuicClient::bind(loopback_any(), cfg).expect("bind timeout probe client");
     let started = Instant::now();

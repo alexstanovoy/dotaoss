@@ -10,9 +10,10 @@ use dotaoss_delta_stream::quic::h3::{
     STREAM_WEBTRANSPORT_UNI, encode_close_capsule, write_quic_varint,
 };
 use dotaoss_delta_stream::quic::{
-    AcceptError, AcceptedPeer, ClientConfig, MAX_DATAGRAM_PAYLOAD, PeerClose, QuicClient,
-    QuicServer, SELF_SIGNED_DAYS, ServerCertificate, ServerConfig, TransportLimits,
-    WEBTRANSPORT_ALPN,
+    AcceptError, AcceptedPeer, ClientConfig, DEFAULT_CLIENT_RECEIVE_WINDOW,
+    DEFAULT_CLIENT_STREAM_RECEIVE_WINDOW, DEFAULT_SERVER_RECEIVE_WINDOW,
+    DEFAULT_SERVER_STREAM_RECEIVE_WINDOW, MAX_DATAGRAM_PAYLOAD, PeerClose, QuicClient, QuicServer,
+    SELF_SIGNED_DAYS, ServerCertificate, ServerConfig, TransportLimits, WEBTRANSPORT_ALPN,
 };
 use dotaoss_dev_features::hang_guard;
 
@@ -50,7 +51,11 @@ fn h3_client_with_window(
         transport.receive_window(window.into());
         config.transport_config(Arc::new(transport));
     } else {
-        config.transport_config(TransportLimits::default().build().expect("transport"));
+        config.transport_config(
+            TransportLimits::client_default()
+                .build()
+                .expect("transport"),
+        );
     }
     let mut endpoint = quinn::Endpoint::client(loopback()).expect("bind client");
     endpoint.set_default_client_config(config);
@@ -1284,5 +1289,157 @@ fn unauthorized_peer_does_not_consume_first_browser_settings_log() {
         .expect("r4");
         assert!(matches!(r4, Ok(AcceptedPeer::Web { .. })));
         assert_eq!(count.load(Ordering::SeqCst), 1);
+    });
+}
+
+#[test]
+fn hostile_page_unread_streams_are_capped_by_server_receive_windows() {
+    run_paused(async {
+        let cert = ServerCertificate::self_signed(&["localhost", "127.0.0.1"], SELF_SIGNED_DAYS)
+            .expect("cert");
+        let leaf = cert.chain()[0].clone();
+        let server = QuicServer::bind(loopback(), ServerConfig::new(TEST_ALPN, TEST_PATH, cert))
+            .expect("bind server");
+        let addr = server.local_addr().expect("addr");
+
+        // Server accepts the peer and holds it open without reading any extra streams.
+        let server_task = tokio::spawn(async move {
+            let mut peer = server
+                .accept()
+                .await
+                .expect("incoming")
+                .expect("accepted")
+                .into_peer();
+            peer.closed().await
+        });
+
+        let client = h3_client(leaf, WEBTRANSPORT_ALPN);
+        let conn = client
+            .connect(addr, "localhost")
+            .expect("connect")
+            .await
+            .expect("connected");
+        let mut ctrl = conn.open_uni().await.expect("ctrl");
+        ctrl.write_all(CLIENT_SETTINGS_WITH_DATAGRAMS)
+            .await
+            .expect("settings");
+        let (mut req_send, mut req_recv) = conn.open_bi().await.expect("req");
+        req_send
+            .write_all(&framed_connect_request(
+                TEST_PATH,
+                Some("http://127.0.0.1:8080"),
+            ))
+            .await
+            .expect("request");
+        let mut ok_head = [0u8; 5];
+        req_recv.read_exact(&mut ok_head).await.expect("200 ok");
+        assert_eq!(ok_head, [0x01, 0x03, 0x00, 0x00, 0xd9]);
+
+        let junk = vec![0x7au8; 64 * 1024];
+        let mut streams = Vec::new();
+        for _ in 0..15 {
+            streams.push(conn.open_uni().await.expect("open uni"));
+        }
+        for _ in 0..3 {
+            streams.push(conn.open_bi().await.expect("open bi").0);
+        }
+
+        let mut total_sent = 0usize;
+        let mut max_single_stream = 0usize;
+        for stream in &mut streams {
+            let mut stream_sent = 0usize;
+            while let Ok(Ok(written)) =
+                tokio::time::timeout(Duration::from_millis(200), stream.write(&junk)).await
+            {
+                stream_sent += written;
+                total_sent += written;
+            }
+            max_single_stream = max_single_stream.max(stream_sent);
+        }
+
+        assert!(
+            total_sent > 0,
+            "peer should be able to write up to the receive window before blocking"
+        );
+        assert!(
+            max_single_stream <= 64 * 1024,
+            "single unread stream accepted {max_single_stream} bytes (> 64 KiB cap)"
+        );
+        assert!(
+            total_sent <= 256 * 1024 + 4_096,
+            "all unread streams accepted {total_sent} bytes (> 256 KiB connection cap)"
+        );
+
+        conn.close(0u32.into(), b"done");
+        let _closed = tokio::time::timeout(Duration::from_secs(5), server_task)
+            .await
+            .expect("server done")
+            .expect("no panic");
+        drop((ctrl, req_send, req_recv, streams, conn, client));
+    });
+
+    // Verify separate server vs client defaults and that a default native client receives a 4 MiB stream.
+    let server_limits = TransportLimits::server_default();
+    let client_limits = TransportLimits::client_default();
+    assert_eq!(
+        server_limits.stream_receive_window,
+        DEFAULT_SERVER_STREAM_RECEIVE_WINDOW
+    );
+    assert_eq!(server_limits.receive_window, DEFAULT_SERVER_RECEIVE_WINDOW);
+    assert_eq!(
+        client_limits.stream_receive_window,
+        DEFAULT_CLIENT_STREAM_RECEIVE_WINDOW
+    );
+    assert_eq!(client_limits.receive_window, DEFAULT_CLIENT_RECEIVE_WINDOW);
+    assert!(client_limits.stream_receive_window >= 4 * 1024 * 1024);
+
+    run_async(async {
+        let cert = ServerCertificate::self_signed(&["localhost", "127.0.0.1"], SELF_SIGNED_DAYS)
+            .expect("cert");
+        let sha256 = cert.sha256();
+        let server = QuicServer::bind(loopback(), ServerConfig::new(TEST_ALPN, TEST_PATH, cert))
+            .expect("bind server");
+        let addr = server.local_addr().expect("addr");
+
+        let server_task = tokio::spawn(async move {
+            let AcceptedPeer::Native(peer) = server
+                .accept()
+                .await
+                .expect("incoming")
+                .expect("native accepted")
+            else {
+                panic!("expected native peer");
+            };
+            let mut uni = peer.open_uni().await.expect("open uni");
+            let snapshot = vec![0x42u8; 4 * 1024 * 1024];
+            uni.write_all(&snapshot).await.expect("write 4 MiB");
+            uni.finish().expect("finish");
+            let mut ack = peer.accept_uni().await.expect("ack");
+            let _ack = ack.read_to_end(16).await.expect("read ack");
+            peer.close(0, b"ok").await;
+        });
+
+        let client = QuicClient::bind(loopback(), ClientConfig::pinned(TEST_ALPN, sha256))
+            .expect("bind client");
+        let peer = tokio::time::timeout(hang_guard(), client.connect(addr, "localhost"))
+            .await
+            .expect("connect")
+            .expect("connected");
+        let mut uni = tokio::time::timeout(hang_guard(), peer.accept_uni())
+            .await
+            .expect("accept uni")
+            .expect("some uni");
+        let data = tokio::time::timeout(hang_guard(), uni.read_to_end(5 * 1024 * 1024))
+            .await
+            .expect("read 4 MiB")
+            .expect("4 MiB payload");
+        assert_eq!(data.len(), 4 * 1024 * 1024);
+        let mut ack = peer.open_uni().await.expect("open ack");
+        ack.write_all(b"ok").await.expect("write ack");
+        ack.finish().expect("finish ack");
+        tokio::time::timeout(hang_guard(), server_task)
+            .await
+            .expect("server done")
+            .expect("no panic");
     });
 }

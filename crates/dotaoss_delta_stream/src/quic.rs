@@ -22,9 +22,10 @@ pub use cert::{SELF_SIGNED_DAYS, ServerCertificate};
 pub use client::{ClientConfig, QuicClient, ServerTrust};
 #[cfg(any(feature = "quic-client", feature = "quic-server"))]
 pub use peer::{
-    DEFAULT_DATAGRAM_BUFFER, DEFAULT_IDLE_TIMEOUT, DEFAULT_KEEP_ALIVE, DEFAULT_MAX_BIDI_STREAMS,
-    DEFAULT_MAX_UNI_STREAMS, MAX_DATAGRAM_PAYLOAD, Peer, PeerClose, QuicError, TransportLimits,
-    format_sha256_hex, parse_sha256_hex, sha256_der,
+    DEFAULT_CLIENT_RECEIVE_WINDOW, DEFAULT_CLIENT_STREAM_RECEIVE_WINDOW, DEFAULT_DATAGRAM_BUFFER,
+    DEFAULT_IDLE_TIMEOUT, DEFAULT_KEEP_ALIVE, DEFAULT_MAX_BIDI_STREAMS, DEFAULT_MAX_UNI_STREAMS,
+    DEFAULT_SERVER_RECEIVE_WINDOW, DEFAULT_SERVER_STREAM_RECEIVE_WINDOW, MAX_DATAGRAM_PAYLOAD,
+    Peer, PeerClose, QuicError, TransportLimits, format_sha256_hex, parse_sha256_hex, sha256_der,
 };
 #[cfg(feature = "quic-server")]
 pub use server::{

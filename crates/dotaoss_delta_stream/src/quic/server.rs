@@ -49,7 +49,7 @@ impl ServerConfig {
             web_path: web_path.into(),
             allowed_origins: Vec::new(),
             certificate,
-            transport: TransportLimits::default(),
+            transport: TransportLimits::server_default(),
             allow_migration: true,
             handshake_timeout: DEFAULT_HANDSHAKE_TIMEOUT,
             rng_seed: None,
