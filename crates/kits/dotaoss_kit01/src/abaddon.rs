@@ -479,7 +479,7 @@ impl World {
         if let Some(Some(owner)) = curse_source
             && self.team.get(by) == self.team.get(owner)
             && self.alive(by)
-            && !self.wears_illusion(by)
+            && self.is_real_hero(by)
         {
             let c_lvl = self.carried_level(owner, Ab::CURSE_OF_AVERNUS).max(1);
             let idx = usize::from(c_lvl - 1);

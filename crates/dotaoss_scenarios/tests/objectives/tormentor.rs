@@ -419,9 +419,11 @@ fn ice_blast_shatter_does_not_execute_shielded_tormentor() {
     s.hero(aa)
         .cast(AbilityId::ICE_BLAST_RELEASE)
         .until_cast_within(1.s());
-    s.wait_until(3.s(), "Ice Blast debuff lands on Tormentor", |s| {
-        torm_has_fx(s, EffectId::ICE_BLAST)
-    });
+    s.advance(3.s());
+    assert!(
+        !torm_has_fx(&s, EffectId::ICE_BLAST),
+        "Ice Blast frostbite does not apply to Tormentor"
+    );
 
     let (s0, tid) = (shield_left(&s), viewer_tormentor_id(&s, aa));
     s.hero(aa)

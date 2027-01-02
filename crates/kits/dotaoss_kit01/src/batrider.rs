@@ -256,12 +256,14 @@ impl World {
         let napalm_stacks = self.lv_int(caster, &d.napalm_stacks, lvl).max(0) as u16;
         let napalm_lvl = self.sticky_napalm_rank(caster);
 
-        for v in self.walking_area_targets(AreaQuery::enemies(
+        let query = AreaQuery::enemies(
             side,
             at,
             self.ability_reach(caster, Ab::FLAMEBREAK, radius),
             Pierce::Bkb,
-        )) {
+        )
+        .with_filter(dotaoss_sim::game::UnitFilter::EXCLUDE_ROSHAN);
+        for v in self.walking_area_targets(query) {
             if dmg_impact > 0 {
                 self.magic_hit(caster, Ab::FLAMEBREAK, v, dmg_impact);
             }
@@ -508,8 +510,7 @@ impl World {
             return;
         }
         let is_structure = on_kind.is_some_and(|k| kind_def(k).structure);
-        if !is_structure
-            && self.carried_level(by, Ab::SMOLDERING_RESIN) > 0
+        if self.carried_level(by, Ab::SMOLDERING_RESIN) > 0
             && self.passive_active(by, Ab::SMOLDERING_RESIN)
         {
             let d = &BATRIDER_SMOLDERING_RESIN_V;
@@ -623,12 +624,9 @@ impl World {
     fn pulse_firefly(&mut self, trail: &FireflyTrail) {
         let mut victims = Vec::new();
         for &at in &trail.path {
-            victims.extend(self.walking_area_targets(AreaQuery::enemies(
-                trail.team,
-                at,
-                trail.radius,
-                Pierce::Bkb,
-            )));
+            let query = AreaQuery::enemies(trail.team, at, trail.radius, Pierce::Bkb)
+                .with_filter(dotaoss_sim::game::UnitFilter::EXCLUDE_ROSHAN);
+            victims.extend(self.walking_area_targets(query));
         }
         victims.sort_unstable();
         victims.dedup();

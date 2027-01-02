@@ -764,7 +764,6 @@ fn rolling_boulder_disarms_earth_spirit() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Rolling Boulder stops at an illusion"]
 fn rolling_boulder_rolls_on_through_an_illusion() {
     let (mut s, [spirit, foe]) = TestServer::arena([
         Seat::rad(HeroId::EARTH_SPIRIT)
@@ -890,7 +889,6 @@ fn rolling_boulder_ends_when_earth_spirit_is_hexed_before_he_rolls() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Boulder Smash kicks ancient creeps"]
 fn boulder_smash_at_the_ground_leaves_an_ancient_alone() {
     let (mut s, [spirit, _foe]) = TestServer::arena([
         Seat::rad(HeroId::EARTH_SPIRIT)

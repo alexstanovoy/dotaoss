@@ -426,7 +426,7 @@ impl World {
     }
 
     fn treant_bonus_hero_damage(&self, attacker: Entity, target: Entity) -> i32 {
-        if self.kind.get(target) != Some(&UnitKind::Hero) || !self.foes(attacker, target) {
+        if !self.is_hero(target) || !self.foes(attacker, target) {
             return 0;
         }
         self.treant_owner(attacker).map_or(0, |owner| {

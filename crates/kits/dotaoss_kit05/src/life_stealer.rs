@@ -634,7 +634,8 @@ impl World {
             && let Some(lvl) = self.active_feast_level(k)
         {
             let enemy = self.foes(k, fallen);
-            let gain = if enemy && self.is_primary_hero(fall.root) {
+            let gain = if enemy && (self.is_primary_hero(fall.root) || self.is_spirit_bear(fallen))
+            {
                 self.lv_int(k, &LIFE_STEALER_FEAST_V.bonus_hp_per_hero, lvl)
             } else if self.kind.get(fallen).is_some_and(|&kind| {
                 is_creep_unit(kind) && (enemy || dotaoss_core::kind_def(kind).lane_creep)

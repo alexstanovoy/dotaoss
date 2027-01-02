@@ -216,7 +216,7 @@ impl World {
         let Some(rank) = self.learned_rank(spirit, Ab::FORGED_SPIRIT_MELTING_STRIKE) else {
             return;
         };
-        if !self.alive(target) || !self.is_hero_or_creep_hero(target) {
+        if !self.alive(target) || !self.is_hero(target) {
             return;
         }
         let data = &d::FORGED_SPIRIT_MELTING_STRIKE_V;
@@ -346,6 +346,10 @@ impl World {
         let reached = self.newly_reached(front, false);
         for &victim in reached.iter() {
             if self.blocks_instant_effect(victim, false) {
+                continue;
+            }
+            if self.kind.get(victim) == Some(&dotaoss_proto::UnitKind::Roshan) {
+                self.magic_hit(front.owner, Ab::TORNADO, victim, front.damage);
                 continue;
             }
             self.dispel(

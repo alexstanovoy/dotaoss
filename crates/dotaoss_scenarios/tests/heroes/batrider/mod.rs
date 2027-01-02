@@ -450,7 +450,6 @@ fn arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
 /// Live: of 48 an attack of Batrider did to a tower, Smoldering Resin did 10 a second later and 10
 /// more after another. The patch that took wards and couriers out of it left buildings in.
 #[test]
-#[ignore = "pv3 RED: Smoldering Resin does not work on buildings"]
 fn smoldering_resin_burns_a_tower() {
     let (mut s, [batrider, _]) = arena([
         Seat::rad(HeroId::BATRIDER).level(20),

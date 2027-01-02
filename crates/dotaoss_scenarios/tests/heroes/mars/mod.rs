@@ -1892,7 +1892,6 @@ fn arena_of_blood_holds_a_flying_enemy_who_was_inside() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bulwark leaves the missiles aimed at allied creeps alone"]
 fn bulwark_draws_a_missile_aimed_at_an_allied_lane_creep() {
     // About ten shots at 70% each: none drawn has a chance below 0.001%.
     let (mut s, [mars, drow]) = TestServer::arena([
@@ -1972,7 +1971,6 @@ fn warlock() -> Seat {
 
 /// Live: one stack for Axe and Lina, two with a golem beside them, none for two images.
 #[test]
-#[ignore = "pv3 RED: Dauntless counts a creep-hero (live a golem; dotaoss leaves it out)"]
 fn dauntless_counts_a_golem_as_an_enemy_hero() {
     let (mut s, [mars, warlock]) = TestServer::arena([Seat::rad(HeroId::MARS).level(5), warlock()])
         .passive()

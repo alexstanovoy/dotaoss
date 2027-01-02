@@ -525,12 +525,11 @@ impl World {
             true,
         );
         enemies.retain(|&enemy| self.can_see_of(b.caster, enemy));
-        enemies.sort_by_key(|&e| {
-            let d2 = self
-                .pos(e)
-                .map_or(i64::MAX, |p| p.distance_squared(wisp_pos));
-            (!self.is_hero(e), d2, e.index().0)
-        });
+        enemies.sort_unstable();
+        let mut choice = self.spell_choice(b.caster, 0);
+        for at in (1..enemies.len()).rev() {
+            enemies.swap(at, choice.below(at as u32 + 1) as usize);
+        }
         let before = bedlam_zaps.len();
         for target in enemies.into_iter().take(usize::from(b.target_count)) {
             bedlam_zaps.push((b.caster, target, b.damage));

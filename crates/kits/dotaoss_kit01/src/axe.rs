@@ -149,7 +149,8 @@ impl World {
                         })
                     })
                 {
-                    affected += 1;
+                    // A creep gives half the speed of a hero.
+                    affected += if self.is_hero(entity) { 2 } else { 1 };
                 }
             }
         }
@@ -161,7 +162,10 @@ impl World {
         let per_enemy = {
             let values = self.caster_values(axe);
             let laying = Laying::new(0, &values).with_stacks(1);
-            Self::effect_stat(EffectId::BATTLE_HUNGER_SELF_MOVESPEED, &laying).delta
+            let mut whole =
+                Self::effect_stat(EffectId::BATTLE_HUNGER_SELF_MOVESPEED, &laying).delta;
+            whole.move_speed_bp /= 2;
+            whole
         };
         if hungry > 0 && per_enemy.move_speed_bp > 0 {
             self.apply_ability_mod(

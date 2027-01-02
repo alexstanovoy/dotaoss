@@ -763,7 +763,6 @@ fn bear_at(s: &mut TestServer, druid: SeatHandle, at: dotaoss_proto::Vec2) -> Un
 
 /// Tooltip: each pulse heals allies. Dota heals every allied unit, two pulses of 95 in 0.7 s.
 #[test]
-#[ignore = "pv3 RED: Solar Guardian heals heroes alone"]
 fn solar_guardian_heals_allied_creeps_and_a_spirit_bear() {
     let (mut s, [dawn, druid]) = TestServer::arena([
         Seat::rad(HeroId::DAWNBREAKER)

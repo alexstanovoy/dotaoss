@@ -218,7 +218,6 @@ fn druid(east: i32) -> Seat {
 /// Afterburner pays for a hit on a Spirit Bear what it pays for a hero: a whole point of speed for
 /// each of 29 rockets, not half.
 #[test]
-#[ignore = "pv3 RED: Afterburner takes a Spirit Bear for a creep"]
 fn afterburner_counts_a_spirit_bear_as_a_hero() {
     let (mut s, [gyrocopter, druid]) = duel(
         Seat::rad(HeroId::GYROCOPTER)

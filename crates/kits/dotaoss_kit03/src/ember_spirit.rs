@@ -188,11 +188,7 @@ impl World {
                 };
                 self.place_unit(caster, slash_from, RelocationCause::Blink);
             }
-            let bonus = if self.matches_hero(victim, dotaoss_core::HeroTest::Shaped) {
-                bonus_hero
-            } else {
-                0
-            };
+            let bonus = if self.is_hero(victim) { bonus_hero } else { 0 };
             if !self.sleight_disarmed(caster) {
                 self.perform_instant_attack(InstantAttackSpec {
                     roll_damage: true,

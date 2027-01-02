@@ -763,7 +763,6 @@ fn warlock() -> Seat {
 
 /// Live: the golem is carried 700 units and takes 310.
 #[test]
-#[ignore = "pv3 RED: Skewer carries a creep-hero (live a golem dragged 700; dotaoss passes it by)"]
 fn skewer_drags_and_hurts_a_golem() {
     let (mut s, [magnus, warlock]) = TestServer::arena([
         Seat::rad(HeroId::MAGNATAUR).level(18).learn(Ab::SKEWER, 4),

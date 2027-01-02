@@ -928,7 +928,7 @@ impl World {
             // Grant allies Rum along ship's path.
             let allies = self.allies_in_radius(ship.owner, next, ship.width, true);
             for ally in allies {
-                if self.is_hero(ally) && !ship.rum_granted.contains(&ally) {
+                if self.is_real_hero(ally) && !ship.rum_granted.contains(&ally) {
                     ship.rum_granted.push(ally);
                     self.apply_rum_absorb(
                         ship.owner,

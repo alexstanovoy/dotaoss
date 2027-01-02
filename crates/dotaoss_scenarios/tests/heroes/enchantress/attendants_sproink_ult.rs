@@ -897,7 +897,6 @@ fn little_friends_beside_a_bear() -> (TestServer, UnitHandle, UnitHandle, SeatHa
 
 /// Little Friends calls creeps, and a creep-hero is none of them.
 #[test]
-#[ignore = "pv3 RED: Little Friends does not call a Spirit Bear (live no frenzy; dotaoss frenzies it)"]
 fn little_friends_does_not_call_a_spirit_bear() {
     let (s, bear, creep, _foe) = little_friends_beside_a_bear();
     s.observe(creep)
@@ -910,7 +909,6 @@ fn little_friends_does_not_call_a_spirit_bear() {
 
 /// The root lasts 2 s and half a second for every creep called: 2.5 s for the one creep here.
 #[test]
-#[ignore = "pv3 RED: a Spirit Bear does not lengthen Little Friends' root (live 2.5 s; dotaoss 3 s)"]
 fn little_friends_root_is_not_lengthened_by_a_spirit_bear() {
     let (mut s, _bear, _creep, foe) = little_friends_beside_a_bear();
     s.advance(2.1.s());

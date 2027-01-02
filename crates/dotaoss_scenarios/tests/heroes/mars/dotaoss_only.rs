@@ -110,7 +110,6 @@ fn told_name(unit: UnitSnap<'_>, effect: Ef) -> Option<&'static str> {
 }
 
 #[test]
-#[ignore = "pv3 RED: The Arena of Blood regeneration talent passes allied creeps by"]
 fn arena_of_blood_regeneration_reaches_an_allied_lane_creep() {
     let (mut s, [mars, _foe]) = TestServer::arena([
         Seat::rad(HeroId::MARS)
@@ -151,7 +150,6 @@ fn scepter_arena_over_a_bear() -> (TestServer, SeatHandle, UnitHandle) {
 }
 
 #[test]
-#[ignore = "pv3 RED: The fall of a Spirit Bear in the Scepter's Arena feeds nobody"]
 fn arena_of_blood_scepter_feeds_mars_when_a_spirit_bear_falls_inside() {
     let (mut s, mars, bear) = scepter_arena_over_a_bear();
     s.kill_unit_attributed(mars, bear);

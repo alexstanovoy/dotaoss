@@ -381,7 +381,7 @@ impl World {
 
     fn on_attack_shard_wild_axes(&mut self, by: Entity, on: Entity) {
         let level = self.carried_level(by, AbilityId::WILD_AXES);
-        if level == 0 || self.wears_illusion(by) || !self.is_hero(on) {
+        if level == 0 || self.wears_illusion(by) || !self.is_hero_or_creep_hero(on) {
             return;
         }
         let index = usize::from(level - 1);

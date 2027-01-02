@@ -39,7 +39,7 @@ impl World {
         let mut hero_count = 0i32;
         let mut unit_count = 0i32;
         for &e in enemies {
-            if self.is_non_illusion_hero(e) {
+            if self.is_non_illusion_hero(e) && !self.is_spirit_bear(e) {
                 hero_count += 1;
             } else {
                 unit_count += 1;
@@ -120,7 +120,7 @@ impl World {
                 &LEGION_COMMANDER_OVERWHELMING_ODDS_V.shield_counts_non_hero_damage,
                 usize::from(lvl - 1),
             ) > 0;
-            if !count_non_hero && !self.is_non_illusion_hero(hit.target) {
+            if !count_non_hero && !self.is_real_hero(hit.target) {
                 continue;
             }
             let dealt = hit.mitigated.health();

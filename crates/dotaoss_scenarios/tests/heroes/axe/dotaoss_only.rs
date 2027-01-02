@@ -62,7 +62,7 @@ fn battle_hunger_haste_counts_the_hungry_enemies() {
     assert!(s.view(axe).has_effect(Ef::BATTLE_HUNGER_SELF_MOVESPEED));
     assert_eq!(
         s.view(axe).effect_stacks(Ef::BATTLE_HUNGER_SELF_MOVESPEED),
-        Some(2)
+        Some(4)
     );
 }
 

@@ -320,7 +320,6 @@ fn manta_image(s: &mut TestServer, owner: SeatHandle, at: i32) -> UnitHandle {
 
 /// A creep-hero counts as a hero: the cast lays two stacks on it, short of the five that root.
 #[test]
-#[ignore = "pv3 RED: Entangle roots a creep-hero on the cast instead of giving it two stacks"]
 fn entangle_cast_gives_a_creep_hero_two_stacks_and_no_root() {
     let (mut s, [druid, warlock]) = arena_passive([
         rad(HeroId::LONE_DRUID, 18, &[(Ab::LONE_DRUID_ENTANGLE, 4)]),
@@ -341,7 +340,6 @@ fn entangle_cast_gives_a_creep_hero_two_stacks_and_no_root() {
 
 /// An illusion of a hero takes the two stacks a hero does.
 #[test]
-#[ignore = "pv3 RED: Entangle roots a hero's illusion on the cast instead of giving it two stacks"]
 fn entangle_cast_gives_an_illusion_two_stacks_and_no_root() {
     let (mut s, [druid, axe]) = arena_passive([
         rad(HeroId::LONE_DRUID, 18, &[(Ab::LONE_DRUID_ENTANGLE, 4)]),

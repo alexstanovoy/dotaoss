@@ -380,8 +380,10 @@ impl World {
             .iter()
             .filter_map(|entity| {
                 let unit = self.earth_spirit_unit(caster, AbilityId::BOULDER_SMASH, entity)?;
-                (!unit.petrified && self.within_reach(caster, entity, reach))
-                    .then_some((self.pos(entity)?.distance_squared(aim), entity))
+                (!unit.petrified
+                    && !self.is_ancient(entity)
+                    && self.within_reach(caster, entity, reach))
+                .then_some((self.pos(entity)?.distance_squared(aim), entity))
             })
             .min()
             .map(|(_, entity)| entity)
@@ -438,7 +440,12 @@ impl World {
             .iter()
             .filter(|m| m.source == caster && m.unit != caster)
             .map(|m| m.unit)
-            .filter(|&e| e != victim && self.alive(e) && self.is_magnetized_by(e, caster))
+            .filter(|&e| {
+                e != victim
+                    && self.is_real_hero(e)
+                    && self.alive(e)
+                    && self.is_magnetized_by(e, caster)
+            })
             .collect();
         for other in others {
             self.lay_stat_mod(other, kind, caster, ability, ticks);
@@ -1105,7 +1112,7 @@ impl World {
                 AbilityId::ROLLING_BOULDER,
                 roll.stun_ticks,
             );
-            if self.is_hero(enemy) {
+            if self.is_real_hero(enemy) {
                 return Some(enemy);
             }
         }

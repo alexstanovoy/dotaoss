@@ -877,6 +877,9 @@ impl World {
             let radius = self.lv_int(carrier, &CHEN_DIVINE_FAVOR_V.aura_radius, level);
             let regen = self.laid_mod(EffectId::DIVINE_FAVOR_AURA, carrier, level);
             for ally in self.allies_in_radius(carrier, from, radius, true) {
+                if !self.is_hero(ally) && !self.controls_unit(carrier, ally) {
+                    continue;
+                }
                 self.hold_chen_buff(
                     ally,
                     carrier,
@@ -954,16 +957,23 @@ impl World {
             .entities
             .iter()
             .filter(|&unit| {
-                self.alive(unit)
-                    && self.team.get(unit).copied() == side
-                    && self.is_non_illusion_hero(unit)
+                self.alive(unit) && self.team.get(unit).copied() == side && self.is_real_hero(unit)
             })
             .map(|unit| (unit, unit == caster))
             .collect();
         if let Some(seat) = seat {
+            let images = self.seat_bodies(
+                seat,
+                dotaoss_sim::game::BodyFilter {
+                    illusions: true,
+                    ..Default::default()
+                },
+            );
             targets.extend(
-                self.controlled_units(seat)
+                images
                     .into_iter()
+                    .filter(|&image| self.alive(image))
+                    .chain(self.controlled_units(seat))
                     .map(|unit| (unit, true)),
             );
         }

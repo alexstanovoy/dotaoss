@@ -765,7 +765,6 @@ fn golem_keeper(east: i32) -> Seat {
 /// Stroke of Fate takes a creep-hero for a creep: what a Warlock Golem adds to the blow on the hero
 /// behind it is a creep's share, not a hero's.
 #[test]
-#[ignore = "pv3 RED: Stroke of Fate counts a creep-hero as a hero"]
 fn stroke_of_fate_counts_a_creep_hero_as_a_creep() {
     let (mut s, [grimstroke, warlock]) = duel(
         Seat::rad(HeroId::GRIMSTROKE)

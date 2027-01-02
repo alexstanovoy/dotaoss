@@ -1230,7 +1230,6 @@ fn hero_and_bear(hero: SeatSpec) -> (TestServer, SeatHandle, UnitHandle) {
 }
 
 #[test]
-#[ignore = "pv3 RED: The Madness of Bex passes a Spirit Bear by"]
 fn blows_of_bex_drive_a_spirit_bear_mad() {
     let (mut s, bex, bear) =
         hero_and_bear(Seat::rad(HeroId::BEX).level(20).item("item_moon_shard"));

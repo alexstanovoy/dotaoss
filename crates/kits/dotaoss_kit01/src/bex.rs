@@ -160,7 +160,7 @@ impl World {
     pub fn apply_bex_madness(&mut self, c: Entity, v: Entity, amt_milli: i32, from_mad: bool) {
         if amt_milli <= 0
             || !self.alive(v)
-            || self.kind.get(v) != Some(&UnitKind::Hero)
+            || !self.is_hero(v)
             || self.is_debuff_immune(v)
             || self.has_ability_or_innate(v, Ab::BEX_MADNESS)
             || (!from_mad && (!self.passive_active(c, Ab::BEX_MADNESS) || self.wears_illusion(c)))
@@ -1265,7 +1265,7 @@ impl World {
                 u != v
                     && self.alive(u)
                     && self.team.get(u) == Some(&team)
-                    && self.kind.get(u) == Some(&UnitKind::Hero)
+                    && self.is_hero(u)
                     && !self.is_out_of_world(u)
                     && !self.stats.get(u).is_some_and(|s| s.invulnerable)
                     && !self.attack_immune(u)

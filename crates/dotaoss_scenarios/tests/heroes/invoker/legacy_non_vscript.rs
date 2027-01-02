@@ -802,7 +802,6 @@ fn invoker_with(orbs: [Ab; 3], foe: SeatSpec) -> (TestServer, [SeatHandle; 2]) {
 }
 
 #[test]
-#[ignore = "pv3 RED: Tornado lifts Roshan into the air"]
 fn tornado_does_not_lift_roshan() {
     let lion = Seat::dire(HeroId::LION).east(700);
     let (mut s, [invoker, _]) = invoker_with([Ab::WEX, Ab::WEX, Ab::QUAS], lion);

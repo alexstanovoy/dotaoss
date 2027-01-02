@@ -176,7 +176,6 @@ fn chaos_strike_illusions_inherit_crit_and_lifesteal() {
 /// A creep-hero counts as a hero for lifesteal: the critical strike heals 60% of its damage, not
 /// the 36% of a creep.
 #[test]
-#[ignore = "pv3 RED: Chaos Strike steals off a Spirit Bear at the rate of a creep"]
 fn chaos_strike_steals_its_full_share_off_a_spirit_bear() {
     let (mut s, [knight, druid]) = TestServer::arena([
         Seat::rad(HeroId::CHAOS_KNIGHT)

@@ -504,13 +504,11 @@ fn roshan_takes_nothing_from(spell: Ab) {
 /// Live: three beats of Firefly over Roshan, and Flamebreak on the spot he stood on, did nothing to
 /// him, while an ancient dragon took both.
 #[test]
-#[ignore = "pv3 RED: Firefly burns Roshan"]
 fn firefly_does_not_burn_roshan() {
     roshan_takes_nothing_from(Ab::FIREFLY);
 }
 
 #[test]
-#[ignore = "pv3 RED: Flamebreak hits Roshan"]
 fn flamebreak_does_not_touch_roshan() {
     roshan_takes_nothing_from(Ab::FLAMEBREAK);
 }

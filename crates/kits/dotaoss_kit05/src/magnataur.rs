@@ -685,7 +685,7 @@ impl World {
             .iter()
             .filter(|&e| {
                 e != skewer.owner
-                    && self.is_hero(e)
+                    && self.is_hero_or_creep_hero(e)
                     && self.valid_area_enemy(skewer.team, e, true)
                     && !skewer.passengers.contains(&e)
                     && !skewer.brushed.contains(&e)

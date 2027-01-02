@@ -1473,7 +1473,6 @@ fn finger_of_death_grace_is_not_shortened_by_status_resistance() {
 /// "Most spells interact with the Spirit Bear in the same way as they do with heroes": its death by
 /// Finger of Death is worth the 20 a hero's is.
 #[test]
-#[ignore = "pv3 RED: Finger of Death gains nothing from a Spirit Bear it kills"]
 fn finger_of_death_gains_from_a_spirit_bear() {
     let (mut s, [lion, druid, pudge]) = arena_passive([
         rad(HeroId::LION, 18, &[(Ab::FINGER_OF_DEATH, 3)]),

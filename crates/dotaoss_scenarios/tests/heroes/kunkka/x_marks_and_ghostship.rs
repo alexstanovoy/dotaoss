@@ -511,7 +511,6 @@ fn ghostship_rum_reaches_an_allied_spirit_bear() {
 
 /// Live an illusion the ship sails over gets no rum, its hero does.
 #[test]
-#[ignore = "pv3 RED: Ghostship's rum is given to illusions"]
 fn ghostship_rum_is_not_given_to_an_illusion() {
     let (mut s, [kunkka, sven, _]) = TestServer::arena([
         Seat::rad(HeroId::KUNKKA).level(18).learn(Ab::GHOSTSHIP, 1),

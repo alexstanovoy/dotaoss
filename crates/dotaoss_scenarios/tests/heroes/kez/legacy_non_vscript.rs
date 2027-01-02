@@ -291,7 +291,6 @@ fn kez_and_lion(east: i32, skills: &[(Ab, u8)]) -> (TestServer, [SeatHandle; 2])
 }
 
 #[test]
-#[ignore = "pv3 RED: Raptor Dance takes its share of max health from Roshan too"]
 fn raptor_dance_takes_no_share_of_roshans_health() {
     let (mut s, [kez, _]) = kez_and_lion(700, &[(Ab::RAPTOR_DANCE, 3)]);
     let (roshan, at) = s.find_roshan_in_pit(kez);

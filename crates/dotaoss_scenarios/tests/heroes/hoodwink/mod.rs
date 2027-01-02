@@ -2272,7 +2272,6 @@ fn golem_keeper(east: i32) -> Seat {
 /// Sharpshooter takes a creep-hero for a creep: the bolt goes through a Warlock Golem for half its
 /// damage and strikes the hero behind it in full.
 #[test]
-#[ignore = "pv3 RED: the bolt of Sharpshooter stops at a creep-hero"]
 fn sharpshooter_flies_through_a_creep_hero() {
     let (mut s, [hoodwink, warlock]) = duel(
         Seat::rad(Hero::HOODWINK)

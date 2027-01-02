@@ -296,7 +296,11 @@ impl World {
         let victims = self.enemy_area_targets(owner, at, Radius::Widened(radius), true);
         for &victim in victims.iter() {
             let max_hp = self.stats.get(victim).map_or(0, |s| s.max_hp.to_int());
-            let share = i64::from(max_hp) * i64::from(milli_pct) / 100_000;
+            let share = if self.kind.get(victim) == Some(&dotaoss_proto::UnitKind::Roshan) {
+                0
+            } else {
+                i64::from(max_hp) * i64::from(milli_pct) / 100_000
+            };
             let mut slash = dotaoss_sim::game::systems::strike::InstantAttackSpec::with_procs(
                 owner,
                 victim,
@@ -563,15 +567,15 @@ impl World {
         let toward = from - at;
         let dot = i64::from(ahead.x.raw) * i64::from(toward.x.raw)
             + i64::from(ahead.y.raw) * i64::from(toward.y.raw);
-        self.has_effect(kez, Ef::SHODO_SAI_PARRY)
-            && self.is_non_illusion_hero(attacker)
-            && self.foes(kez, attacker)
-            && dot >= 0
+        self.has_effect(kez, Ef::SHODO_SAI_PARRY) && self.foes(kez, attacker) && dot >= 0
     }
 
     /// A parried attacker is stunned and marked; with Aghanim's Shard Kez's next strike on it
     /// crits harder.
     fn riposte(&mut self, kez: Entity, attacker: Entity) {
+        if !self.is_non_illusion_hero(attacker) {
+            return;
+        }
         let data = &d::KEZ_SHODO_SAI_V;
         let level = dotaoss_core::Rank::learned(self.carried_level(kez, Ab::SHODO_SAI))
             .map_or(0, dotaoss_core::Rank::index);

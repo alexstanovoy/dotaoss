@@ -402,7 +402,6 @@ fn overwhelming_odds_shard_barrier_counts_full_damage_on_killing_blow() {
 /// Stonehall Plate is half of what Overwhelming Odds deals to heroes. Live a creep-hero is one of
 /// them: 150 on the Spirit Bear, 112 after its magic resistance, is a barrier of 56.
 #[test]
-#[ignore = "pv3 RED: Overwhelming Odds raises no barrier from the damage to a creep-hero"]
 fn overwhelming_odds_barrier_counts_the_damage_to_a_spirit_bear() {
     let (mut s, [legion, foe, druid]) = TestServer::arena([
         Seat::rad(HeroId::LEGION_COMMANDER)

@@ -436,7 +436,6 @@ fn leshrac_pulse_nova_continues_during_euls_and_l25_lightning_single_target_need
 /// "Lightning Storm hits a random enemy in Pulse Nova radius [...] Prioritizes heroes." Live a
 /// creep-hero is one of them: all four bolts of 8.5 s go to the bear and none to the catapults.
 #[test]
-#[ignore = "pv3 RED: Pulse Nova's lightning does not prefer a creep-hero to creeps"]
 fn pulse_nova_lightning_prefers_a_spirit_bear_to_creeps() {
     let (mut s, [leshrac, druid]) = TestServer::arena([
         Seat::rad(HeroId::LESHRAC)

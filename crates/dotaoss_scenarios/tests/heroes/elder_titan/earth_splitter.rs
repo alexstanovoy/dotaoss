@@ -411,7 +411,6 @@ fn cast_on_neutral(caster: Seat, spell: Ab, kind: NeutralKind, wait: u64) -> Tes
 }
 
 #[test]
-#[ignore = "pv3 RED: Earth Splitter leaves ancient creeps alone (live 0 damage and no slow; dotaoss 703)"]
 fn earth_splitter_leaves_an_ancient_creep_alone() {
     let titan = || {
         Seat::rad(HeroId::ELDER_TITAN)

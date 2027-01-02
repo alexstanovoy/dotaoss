@@ -714,7 +714,6 @@ fn manta_image(s: &mut TestServer, owner: SeatHandle, at: i32) -> UnitHandle {
 }
 
 #[test]
-#[ignore = "pv3 RED: the bear's claws give a creep-hero no stack"]
 fn entangling_claws_stack_on_a_creep_hero() {
     let (mut s, [druid, warlock]) = arena_passive([
         rad(HeroId::LONE_DRUID, 18, &[(Ab::LONE_DRUID_ENTANGLE, 4)]),
@@ -734,7 +733,6 @@ fn entangling_claws_stack_on_a_creep_hero() {
 }
 
 #[test]
-#[ignore = "pv3 RED: the bear's claws give a hero's illusion no stack"]
 fn entangling_claws_stack_on_an_illusion() {
     let (mut s, [druid, axe]) = arena_passive([
         rad(HeroId::LONE_DRUID, 18, &[(Ab::LONE_DRUID_ENTANGLE, 4)]),

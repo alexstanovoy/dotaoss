@@ -574,9 +574,6 @@ impl World {
         }
         let allies = self.allies_in_radius(g.owner, g.center, g.radius, true);
         for ally in allies {
-            if !self.is_hero(ally) {
-                continue;
-            }
             self.heal_from_ability(
                 g.owner,
                 ally,

@@ -663,7 +663,6 @@ fn normal_punch_strikes_a_spirit_bear() {
 
 /// Dota's wall slows and burns a Spirit Bear that stands in it: 55 on 25% magic resistance.
 #[test]
-#[ignore = "pv3 RED: Wall of Replica lets a Spirit Bear through"]
 fn wall_of_replica_slows_and_burns_a_spirit_bear() {
     let (mut s, [seer, druid]) = TestServer::arena([
         Seat::rad(HeroId::DARK_SEER)

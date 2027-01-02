@@ -1049,7 +1049,6 @@ fn invoker_with(orbs: [Ab; 3], foe: SeatSpec) -> (TestServer, [SeatHandle; 2]) {
 }
 
 #[test]
-#[ignore = "pv3 RED: Melting Strike strips the armor of a Warlock's golem"]
 fn melting_strike_leaves_a_golem_its_armor() {
     let warlock = Seat::dire(HeroId::WARLOCK)
         .east(600)

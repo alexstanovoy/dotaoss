@@ -292,7 +292,6 @@ fn natural_order_holds_a_target_for_a_tenth_past_its_second() {
 
 /// An ogre beside the ancient shows the aura at work.
 #[test]
-#[ignore = "pv3 RED: Natural Order leaves ancient creeps alone (live no effect; dotaoss strips their armor)"]
 fn natural_order_leaves_an_ancient_creep_alone() {
     let (mut s, [et, _foe]) = TestServer::arena([
         Seat::rad(HeroId::ELDER_TITAN)

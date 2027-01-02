@@ -447,8 +447,7 @@ impl World {
     }
 
     fn apply_ice_blast_debuff(&mut self, hail: &IceBlastHail, victim: Entity) {
-        // Dota 7.42a (build 7029): the blast wounds an illusion and leaves no frostbite on it.
-        if self.wears_illusion(victim) {
+        if !self.matches_hero(victim, dotaoss_core::HeroTest::Considered) {
             return;
         }
         self.lay_stat_mod(

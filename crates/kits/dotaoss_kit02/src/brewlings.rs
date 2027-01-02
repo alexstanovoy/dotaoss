@@ -172,7 +172,7 @@ impl World {
     pub fn cast_storm_cyclone(&mut self, cast: CastCx) -> CastResult {
         let (caster, level) = (cast.caster, cast.level);
         let aimed = self.unit_aimed(cast)?;
-        let duration = if self.is_hero(aimed.target) {
+        let duration = if self.is_hero_or_creep_hero(aimed.target) {
             &BREWMASTER_STORM_CYCLONE_V.duration_hero
         } else {
             &BREWMASTER_STORM_CYCLONE_V.duration_unit

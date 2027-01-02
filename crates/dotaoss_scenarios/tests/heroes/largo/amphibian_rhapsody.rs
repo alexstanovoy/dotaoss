@@ -623,7 +623,6 @@ fn largo_fight_song_attack_bonus_damage_is_unattributed_to_ability() {
 
 /// Live Island Elixir heals an allied creep-hero like a hero, and no lane creep.
 #[test]
-#[ignore = "pv3 RED: Island Elixir passes an allied creep-hero by"]
 fn island_elixir_heals_an_allied_spirit_bear() {
     let (mut s, [largo, druid, _]) = TestServer::arena([
         Seat::rad(HeroId::LARGO)
@@ -652,7 +651,6 @@ fn island_elixir_heals_an_allied_spirit_bear() {
 
 /// Live Bullbelly Blitz gives its spell amplification and magic damage to an allied creep-hero.
 #[test]
-#[ignore = "pv3 RED: Bullbelly Blitz passes an allied creep-hero by"]
 fn bullbelly_blitz_empowers_an_allied_spirit_bear() {
     let (mut s, [largo, druid, _]) = TestServer::arena([
         Seat::rad(HeroId::LARGO)
@@ -720,7 +718,6 @@ fn bullbelly_blitz_adds_nothing_to_the_attack_of_an_illusion() {
 /// The level 20 talent shares half of Groovin' armor. Live heroes and creep-heroes have it, and a
 /// lane creep beside them does not.
 #[test]
-#[ignore = "pv3 RED: Groovin' armor is shared with lane creeps"]
 fn groovin_armor_is_not_shared_with_lane_creeps() {
     let (mut s, [largo, ally, _]) = TestServer::arena([
         Seat::rad(HeroId::LARGO)

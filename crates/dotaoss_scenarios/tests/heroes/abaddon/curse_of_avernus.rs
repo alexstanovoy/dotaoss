@@ -374,7 +374,6 @@ fn curse_of_avernus_as_buff_requires_landed_hit_not_windrun_miss() {
 }
 
 #[test]
-#[ignore = "pv3 RED: allied creeps gain the Curse of Avernus attack speed"]
 fn curse_of_avernus_gives_no_attack_speed_to_an_allied_creep() {
     let (mut s, [abaddon, foe]) = TestServer::arena([
         Seat::rad(HeroId::ABADDON)

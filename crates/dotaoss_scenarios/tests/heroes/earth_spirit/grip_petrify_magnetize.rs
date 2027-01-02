@@ -741,7 +741,6 @@ fn enchanted_stone_remnant_shatters_after_its_duration() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Magnetize hands a silence on to creeps"]
 fn magnetized_creep_does_not_share_the_silence_of_a_hero() {
     let (mut s, [spirit, sharer, gripped]) = TestServer::arena([
         Seat::rad(HeroId::EARTH_SPIRIT)

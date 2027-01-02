@@ -352,7 +352,6 @@ fn sleight_of_fist_deals_zero_attack_damage_while_disarmed() {
 /// Sleight of Fist adds 160 to its blow on a hero at rank 4. Without it Ember Spirit deals the
 /// bear about 60.
 #[test]
-#[ignore = "pv3 RED: Sleight of Fist deals its hero bonus to a Spirit Bear (live 143 to 153; dotaoss 54)"]
 fn sleight_of_fist_deals_its_hero_bonus_to_a_spirit_bear() {
     let (mut s, [ember, druid]) = TestServer::arena([
         Seat::rad(HeroId::EMBER_SPIRIT)

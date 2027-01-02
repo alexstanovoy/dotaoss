@@ -1726,7 +1726,6 @@ fn summon_bear(s: &mut TestServer, druid: SeatHandle, at: i32) -> UnitHandle {
 
 /// A Spirit Bear's life is a hero's to Feast: ten health, not a creep's one.
 #[test]
-#[ignore = "pv3 RED: Feast counts a fallen Spirit Bear as a creep"]
 fn feast_gains_a_heros_health_from_a_spirit_bear() {
     let (mut s, [naix, druid]) = arena_passive([
         rad(Hero::LIFE_STEALER, 18, &[(Ab::FEAST, 4)]),

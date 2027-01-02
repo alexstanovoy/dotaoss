@@ -461,7 +461,6 @@ fn druid(east: i32) -> Seat {
 /// The extra damage a treant deals heroes reaches a Spirit Bear: 65 raw a blow, not 45, past his
 /// armor and his 16 of block.
 #[test]
-#[ignore = "pv3 RED: a treant deals a Spirit Bear no hero damage"]
 fn a_treants_hero_damage_counts_a_spirit_bear() {
     let (mut s, [prophet, druid]) = duel(
         Seat::rad(HeroId::FURION)

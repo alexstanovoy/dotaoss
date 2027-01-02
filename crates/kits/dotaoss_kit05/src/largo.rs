@@ -854,7 +854,7 @@ impl World {
             .delta;
         let dur = self.lv_ticks(caster, &LARGO_SONG_FIGHT_SONG_V.battle_burst_duration, lvl);
         for ally in self.allies_in_radius(caster, pos, radius, true) {
-            if self.kind.get(ally) != Some(&UnitKind::Hero) {
+            if !self.is_hero(ally) {
                 continue;
             }
             self.put_stat_modifier(
@@ -924,7 +924,7 @@ impl World {
     fn apply_good_vibrations(&mut self, caster: Entity, pos: Vec2, radius: i32, lvl: usize) {
         let heal_amt = self.lv_int(caster, &LARGO_SONG_GOOD_VIBRATIONS_V.heal_burst, lvl);
         for ally in self.allies_in_radius(caster, pos, radius, true) {
-            if self.kind.get(ally) != Some(&UnitKind::Hero) {
+            if !self.is_hero(ally) {
                 continue;
             }
             self.heal_from_ability(
@@ -1069,6 +1069,9 @@ impl World {
         };
         let radius = self.lv_int(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.radius, lvl);
         for ally in self.allies_in_radius(caster, pos, radius, false) {
+            if !self.is_hero(ally) {
+                continue;
+            }
             self.lay_stat_mod(
                 ally,
                 ModifierKind::stat_mod(

@@ -753,6 +753,9 @@ impl World {
         // release before tick 36.
         let aura_tick_align_ticks = 2;
         for enemy in self.nearby_spirit_enemies(caster, origin, radius, true) {
+            if self.is_ancient(enemy) {
+                continue;
+            }
             self.put_stat_modifier(
                 enemy,
                 Modifier::new(
@@ -812,7 +815,11 @@ impl World {
             },
             ModFlags::NONE,
         );
-        for enemy in enemies {
+        for enemy in enemies
+            .into_iter()
+            .filter(|&enemy| !self.is_ancient(enemy))
+            .collect::<Vec<_>>()
+        {
             if let Some(epos) = self.pos(enemy)
                 && self.stats.get(enemy).is_some_and(|s| !s.forced_move_immune)
             {

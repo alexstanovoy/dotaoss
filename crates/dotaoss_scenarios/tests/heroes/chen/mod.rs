@@ -2328,7 +2328,6 @@ fn chen_against(foe: Seat, skills: &[(Ab, u8)], item: Item) -> (TestServer, [Sea
 /// "Heals all allied heroes on the map as well as all units under Chen's control": his own
 /// illusions are such units, an ally's are not.
 #[test]
-#[ignore = "pv3 RED: Hand of God passes over Chen's own illusions"]
 fn hand_of_god_heals_chens_own_illusions() {
     let (mut s, [chen, _]) = chen_against(
         Seat::dire(Hero::SVEN).east(1500),
@@ -2505,7 +2504,6 @@ fn hand_of_god_heals_an_allys_spirit_bear() {
 
 /// Live, the aura reaches allied heroes and what Chen controls, not the lane's creeps.
 #[test]
-#[ignore = "pv3 RED: Divine Favor's aura mends allied lane creeps"]
 fn divine_favors_aura_leaves_lane_creeps_alone() {
     let (mut s, chen, _) = chen_beside_a_bear();
     let creep = s.spawn_demo_melee_creep(chen, Team::Radiant, arena_offset(200, 200));

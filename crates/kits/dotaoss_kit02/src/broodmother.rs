@@ -536,6 +536,7 @@ impl World {
         if !self.alive(holder)
             || !self.passive_active(holder, AbilityId::SPIDERS_MILK)
             || self.wears_illusion(holder)
+            || self.wears_illusion(fallen)
             || !self.foes(holder, fallen)
             || self.carried_level(holder, AbilityId::SPIDERS_MILK) == 0
             || !self.controls_unit(holder, killer)
@@ -562,7 +563,7 @@ impl World {
             .get(fallen)
             .map_or(dotaoss_proto::Fixed::ZERO, |s| s.max_hp);
         let pct_milli = self.lv(holder, &data.kill_heal_heroes, 0).0;
-        let keep = if self.is_hero(fallen) {
+        let keep = if self.is_hero_or_creep_hero(fallen) {
             100
         } else {
             100 - self.lv_int(holder, &data.kill_creeps_penalty, 0)
@@ -830,7 +831,10 @@ impl World {
             self.for_each_seat_body(
                 seat.slot,
                 seat.unit,
-                dotaoss_sim::game::BodyFilter::HEROES,
+                dotaoss_sim::game::BodyFilter {
+                    bear: true,
+                    ..dotaoss_sim::game::BodyFilter::HEROES
+                },
                 |unit| {
                     if !self.wears_illusion(unit)
                         && self.team.get(unit) != Some(&snare.team)

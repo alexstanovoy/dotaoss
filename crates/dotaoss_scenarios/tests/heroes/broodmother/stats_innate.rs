@@ -448,7 +448,6 @@ fn broodmother_spiders_milk_beats_do_not_drop_their_fraction() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Spider's Milk takes an illusion for a hero"]
 fn spiders_milk_is_not_drawn_off_an_illusion() {
     let (mut s, [brood, sven]) = TestServer::arena([
         Seat::rad(HeroId::BROODMOTHER)

@@ -1188,7 +1188,7 @@ impl World {
             )
         });
         for victim in contacts {
-            if self.is_hero_or_creep_hero(victim) {
+            if self.is_hero(victim) {
                 self.apply_sharpshooter_hit(bolt, victim, bolt.damage);
                 return false;
             }

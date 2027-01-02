@@ -542,7 +542,6 @@ fn arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
 /// Live: the Shard puts its stack on a Warlock Golem, a Familiar and a Spirit Bear as
 /// on a hero, and none on a lane creep.
 #[test]
-#[ignore = "pv3 RED: attacks with the Shard do not mark creep-heroes"]
 fn shard_attack_marks_a_warlock_golem_with_wild_axes() {
     let (mut s, [beastmaster, warlock]) = arena([
         Seat::rad(HeroId::BEASTMASTER)

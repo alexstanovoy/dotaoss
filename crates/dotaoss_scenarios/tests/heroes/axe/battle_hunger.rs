@@ -425,7 +425,6 @@ fn neutral(s: &mut TestServer, seat: SeatHandle, kind: NeutralKind, at: Vec2) ->
 /// Live: 12.6 movement speed of Axe's 315 for a creep or a golem that hungers, 25.2 for a hero.
 /// "Gives half speed when used on creeps".
 #[test]
-#[ignore = "pv3 RED: a hungering creep hastens Axe as much as a hero does"]
 fn battle_hunger_on_a_creep_hastens_axe_half_as_much() {
     let (mut s, [axe, foe]) = arena([
         Seat::rad(HeroId::AXE)

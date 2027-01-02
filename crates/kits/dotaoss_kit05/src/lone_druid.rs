@@ -630,9 +630,7 @@ impl World {
     }
 
     fn stacks_from_attacks(&self, target: Entity) -> bool {
-        self.is_non_illusion_hero(target)
-            || self.bear_druid(target).is_some()
-            || self.kind.get(target) == Some(&UnitKind::Roshan)
+        self.is_hero_or_creep_hero(target) || self.kind.get(target) == Some(&UnitKind::Roshan)
     }
 
     /// Puts `count` stacks on `target`; a full set roots it. A unit already rooted gains none

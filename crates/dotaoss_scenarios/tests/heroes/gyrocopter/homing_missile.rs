@@ -438,7 +438,6 @@ fn homing_missile_retargets_nearest_enemy_when_target_dies_mid_flight() {
 /// A Homing Missile whose target has died turns to an enemy hero in its reach before any creep,
 /// however much nearer the creep stands.
 #[test]
-#[ignore = "pv3 RED: a Homing Missile that lost its target turns to the nearest unit, a creep before a hero"]
 fn homing_missile_turns_to_a_hero_before_a_nearer_creep() {
     let (mut s, [gyro, first, next]) = arena_passive([
         Seat::rad(HeroId::GYROCOPTER)

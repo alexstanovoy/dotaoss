@@ -540,7 +540,7 @@ impl World {
         let damage = wave.base_damage
             + i32::from(wave.heroes_hit) * wave.bonus_hero
             + i32::from(wave.creeps_hit) * wave.bonus_creep;
-        if self.is_non_illusion_hero(victim) || self.is_creep_hero(victim) {
+        if self.is_real_hero(victim) {
             wave.heroes_hit += 1;
         } else {
             wave.creeps_hit += 1;
@@ -794,7 +794,7 @@ impl World {
         if !lost_buff && sw.next_tick_in == 0 {
             let interval = self.lv_ticks(sw.caster, &d.tick_rate, lvl).max(1);
             sw.next_tick_in = interval as u16;
-            if enemies.iter().any(|&victim| self.is_hero(victim)) {
+            if enemies.iter().any(|&victim| self.is_real_hero(victim)) {
                 sw.charge_ticks = (sw.charge_ticks + interval).min(threshold);
             }
             for &victim in &enemies {

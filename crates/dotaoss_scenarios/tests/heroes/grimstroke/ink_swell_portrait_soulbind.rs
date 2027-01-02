@@ -1096,7 +1096,6 @@ fn dark_portrait_survives_a_meat_hook() {
 /// hero to it: beside Pudge's Manta image alone the tendrils go on, and the buff ends without a
 /// burst. Dota: the image is at full health and free to act after the buff has run out.
 #[test]
-#[ignore = "pv3 RED: an enemy illusion charges the burst and the stun of Ink Swell"]
 fn ink_swell_is_not_charged_by_an_enemy_illusion() {
     let (mut s, [grim, foe]) = duel(
         Seat::rad(HeroId::GRIMSTROKE)
@@ -1275,7 +1274,6 @@ fn soulbind_can_be_cast_on_a_spirit_bear() {
 
 /// Dark Portrait can be cast on a Spirit Bear: it is spent on him, and leaves an image of him.
 #[test]
-#[ignore = "pv3 RED: Dark Portrait cannot be cast on a Spirit Bear"]
 fn dark_portrait_can_be_cast_on_a_spirit_bear() {
     let (mut s, [grimstroke, druid]) = duel(
         Seat::rad(HeroId::GRIMSTROKE).level(18).scepter(),

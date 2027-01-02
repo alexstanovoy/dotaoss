@@ -506,7 +506,6 @@ fn cast_on_neutral(caster: Seat, spell: Ab, kind: NeutralKind, wait: u64) -> Tes
 }
 
 #[test]
-#[ignore = "pv3 RED: Midnight Pulse leaves ancient creeps alone (live 0; dotaoss 152 in two pulses)"]
 fn midnight_pulse_leaves_an_ancient_creep_alone() {
     let enigma = || {
         Seat::rad(HeroId::ENIGMA)

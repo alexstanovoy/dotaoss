@@ -795,7 +795,6 @@ fn shodo_sai_parries_an_illusion_and_marks_it() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shodo Sai lets the attacks of creeps through"]
 fn shodo_sai_parries_the_attacks_of_creeps() {
     // "Parry attacks and attack effects from the targeted direction"; only the stun and the mark
     // are for heroes.

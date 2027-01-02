@@ -376,11 +376,7 @@ impl World {
         }
         // Global Dota 7.42a lifesteal rule: 40% penalty (60% efficacy) against creeps,
         // routed through restoration::lifesteal so Holy Locket / outgoing heal amp do not apply.
-        let creep_pct = if target_kind == UnitKind::Hero {
-            100
-        } else {
-            60
-        };
+        let creep_pct = if self.is_considered_hero(on) { 100 } else { 60 };
         let heal = blow
             .stolen_damage
             .ratio(i64::from(ls_pct) * i64::from(creep_pct), 10_000)

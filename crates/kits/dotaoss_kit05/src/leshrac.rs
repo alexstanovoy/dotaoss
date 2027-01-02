@@ -5,9 +5,7 @@ use dotaoss_core::heroes::leshrac::data::{
     LESHRAC_SPLIT_EARTH_V as SPLIT_EARTH_V,
 };
 use dotaoss_core::{ModFlags, ModifierKind as Mk, StatDelta, kind_def, percent_to_bp, rules};
-use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Target, UnitKind, Vec2,
-};
+use dotaoss_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Target, Vec2};
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::{
     AreaQuery, CastCx, CastOrigin, CastResult, DiabolicEdict, Dispel, DispelPower,
@@ -526,7 +524,7 @@ impl World {
                         dotaoss_sim::game::Radius::aoe(radius),
                         true,
                     );
-                    let hero = |e: &Entity| self.kind.get(*e) == Some(&UnitKind::Hero);
+                    let hero = |e: &Entity| self.is_hero(*e);
                     if candidates.iter().any(hero) {
                         candidates.retain(hero);
                     }

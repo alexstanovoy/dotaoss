@@ -223,7 +223,7 @@ impl World {
     /// Checks if any allied hero with active Bulwark redirects an incoming enemy ranged attack
     /// projectile aimed at `target`. Returns the (possibly redirected) target entity.
     pub fn try_bulwark_redirect(&mut self, attacker: Entity, target: Entity) -> Entity {
-        if !self.is_hero(target) || !self.foes(attacker, target) {
+        if !self.is_combat_unit_non_building(target) || !self.foes(attacker, target) {
             return target;
         }
         // No active Bulwark anywhere: skip the scan of every entity.
@@ -705,7 +705,7 @@ impl World {
         for e in self.entities.iter() {
             if self.alive(e)
                 && self.team.get(e) == Some(&arena.team)
-                && self.is_hero(e)
+                && self.is_combat_unit_non_building(e)
                 && self
                     .pos(e)
                     .is_some_and(|p| p.within(arena.center, arena.radius))
@@ -895,10 +895,10 @@ impl World {
     /// stacking 20s +45% attack damage buff.
     #[inline(never)]
     pub fn on_unit_death_mars(&mut self, fall: &dotaoss_sim::game::FallenBody) {
-        if !self.is_primary_hero(fall.root) {
+        let fallen = fall.body;
+        if !self.is_primary_hero(fall.root) && !self.is_spirit_bear(fallen) {
             return;
         }
-        let fallen = fall.body;
         let (Some(fpos), Some(fteam)) = (self.pos(fallen), self.team.get(fallen).copied()) else {
             return;
         };
@@ -989,7 +989,7 @@ impl World {
                     let enemies = self
                         .enemy_area_targets(unit, pos, dotaoss_sim::game::Radius::aoe(radius), true)
                         .into_iter()
-                        .filter(|&e| self.is_non_illusion_hero(e))
+                        .filter(|&e| self.matches_hero(e, dotaoss_core::HeroTest::Considered))
                         .count();
                     enemies.saturating_sub(1)
                 });

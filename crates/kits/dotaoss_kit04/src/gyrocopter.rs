@@ -2,7 +2,7 @@ use dotaoss_core::{
     Buff, ItemPotency, ModifierKind as Mk, kind_def, move_towards, per_tick, point_along,
     rules as r,
 };
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, Inflictor, UnitKind, Vec2};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, Inflictor, Vec2};
 use dotaoss_sim::engine::Entity;
 use dotaoss_sim::game::systems::cadence::{beats, period_of};
 use dotaoss_sim::game::systems::gyrocopter::{MAX_AFTERBURNER, MISSILE_VIS_RAD, dist_sq};
@@ -238,9 +238,10 @@ impl World {
         let radius = r::units(r::HOMING_MISSILE_RANGE);
         let candidates = self
             .area_targets(AreaQuery::enemies(m.team, pos, radius, Pierce::NoBkb).seen_by(m.team));
-        let next_target = candidates
-            .into_iter()
-            .min_by_key(|&e| (self.pos(e).map_or(i64::MAX, |p| dist_sq(p, pos)), e.index()))?;
+        let next_target = candidates.into_iter().min_by_key(|&e| {
+            let far = self.pos(e).map_or(i64::MAX, |p| dist_sq(p, pos));
+            (!self.is_hero(e), far, e.index())
+        })?;
         let next_pos = self.pos(next_target)?;
         m.target = next_target;
         let mark = dotaoss_sim::game::StatBuff {
@@ -398,7 +399,7 @@ impl World {
             {
                 continue;
             }
-            let val = if self.kind.get(b.target) == Some(&UnitKind::Hero) {
+            let val = if self.is_hero(b.target) {
                 r::AFTERBURNER_HERO_MS_VALUE
             } else {
                 r::AFTERBURNER_CREEP_MS_VALUE

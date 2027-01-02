@@ -499,6 +499,7 @@ impl World {
             .filter(|&u| {
                 u != uc.target
                     && self.alive(u)
+                    && !self.is_creep_hero(u)
                     && self.kind.get(u).is_some_and(|&k| {
                         kind_def(k).creep && !matches!(k, UnitKind::Roshan | UnitKind::Tormentor)
                     })

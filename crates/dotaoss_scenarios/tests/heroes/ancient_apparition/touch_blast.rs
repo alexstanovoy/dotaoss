@@ -531,7 +531,6 @@ fn ice_blast_lands(s: &mut TestServer, apparition: SeatHandle, victim: SeatHandl
 }
 
 #[test]
-#[ignore = "pv3 RED: Ice Blast leaves its frostbite on creeps"]
 fn ice_blast_leaves_no_frostbite_on_a_creep() {
     let (mut s, [apparition, foe]) = TestServer::arena([
         Seat::rad(HeroId::ANCIENT_APPARITION)

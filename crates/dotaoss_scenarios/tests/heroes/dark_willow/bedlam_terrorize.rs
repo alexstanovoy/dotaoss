@@ -553,7 +553,6 @@ fn bedlams_first_strike_comes_with_the_cast() {
 /// Jex strikes any enemy hero or creep in reach. Heroes do not come first: with both always in
 /// reach, live Dota spent 12 of 21 strikes on the creep.
 #[test]
-#[ignore = "pv3 RED: Bedlam strikes creeps and heroes alike (live 12 of 21 strikes on the creep; dotaoss all on the hero)"]
 fn bedlam_strikes_a_creep_beside_a_hero_too() {
     let (mut s, [d, foe]) = TestServer::arena([
         Seat::rad(HeroId::DARK_WILLOW)

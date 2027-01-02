@@ -31,6 +31,7 @@ impl World {
         let hp_pct = i64::from(zone.modifier_ticks);
         for unit in candidates.iter().copied() {
             if !self.valid_area_enemy(zone.team, unit, true)
+                || self.is_ancient(unit)
                 || self.modifiers.get(unit).is_some_and(|mods| {
                     mods.active()
                         .any(|m| m.kind.effect_id() == Ef::ENIGMA_MIDNIGHT_PULSE)
