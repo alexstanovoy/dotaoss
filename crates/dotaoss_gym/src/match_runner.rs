@@ -11,8 +11,8 @@ use dotaoss_bot_sdk::{
 };
 use dotaoss_client_sdk::{AckPolicy, IssuedOrder, MatchStatic, SessionOptions};
 use dotaoss_proto::{
-    AbortReason, Cheat, CheatGold, FullRecord, Line, MatchAction, MatchInfo, MatchStats, Order,
-    OutgoingOrder, RejectReason, ReplayRecord, SeatOrder, ServerMsg, SlotId, SlotOrder, Team, Tick,
+    AbortReason, Cheat, CheatGold, Line, MatchAction, MatchInfo, MatchStats, Order, OutgoingOrder,
+    RejectReason, ReplayRecord, SeatOrder, ServerMsg, SlotId, SlotOrder, Team, Tick, Ticks,
 };
 use dotaoss_replay::meta::Meta;
 use dotaoss_world::Event;
@@ -23,6 +23,9 @@ use crate::{
     MatchSpec, Player, Privileged, Progress, SetupCheat, seat_seed,
 };
 
+/// Maximum non-fatal faults retained in [`Report::faults`] per match.
+const MAX_FAULTS: usize = 1024;
+
 /// How a [`Match`] begins.
 #[derive(Clone)]
 pub enum Start {
@@ -32,6 +35,10 @@ pub enum Start {
     /// leaving match-level cheats enabled (`info.cheats` remains `spec.cheats`).
     Late(Vec<SetupCheat>),
     /// Resume from an immutable [`Checkpoint`] captured from a [`Match<Privileged>`].
+    ///
+    /// `spec` must match the checkpoint's match terms (`seed`, `map`, `picks`, `tick_limit`,
+    /// effective `rules`, `catalogue`, `neutral_items`, and `cheats`); mismatches are rejected
+    /// with [`GymError::Config`].
     From(Arc<Checkpoint>),
 }
 
@@ -127,6 +134,9 @@ pub struct Report {
     pub refusals: Refusals,
     pub faults: Vec<Fault>,
     pub digest: u64,
+    /// Recorded match metadata when `spec.record_meta = true` on a `Privileged` match finalized
+    /// via [`Envs::step`](crate::Envs::step) or [`Match::stop`].
+    pub meta: Option<Meta>,
 }
 
 /// Sink receiving authoritative [`ReplayRecord`] frames from [`Match<Privileged>::record`].
@@ -378,22 +388,25 @@ impl<A: Access> Match<A> {
                 let (game, opening) = Game::<A>::new_late(spec, &setup)?;
                 Self::open(game, opening, spec.seed).map(|(m, _)| m)
             }
-            Start::From(checkpoint) => Ok(Self {
-                game: checkpoint.game.clone_for_access::<A>(),
-                sessions: checkpoint.sessions.clone(),
-                orders: checkpoint.orders.clone(),
-                lines: checkpoint.lines.clone(),
-                seed: checkpoint.seed,
-                controllers: checkpoint.controllers.clone(),
-                seen_refusals: checkpoint.seen_refusals.clone(),
-                refusals: checkpoint.refusals.clone(),
-                faults: checkpoint.faults.clone(),
-                digest: checkpoint.digest,
-                stopped: checkpoint.stopped,
-                poisoned: checkpoint.poisoned,
-                replay_sink: None,
-                replay_closed: false,
-            }),
+            Start::From(checkpoint) => {
+                validate_checkpoint_spec(spec, &checkpoint)?;
+                Ok(Self {
+                    game: checkpoint.game.clone_for_access::<A>(),
+                    sessions: checkpoint.sessions.clone(),
+                    orders: checkpoint.orders.clone(),
+                    lines: checkpoint.lines.clone(),
+                    seed: checkpoint.seed,
+                    controllers: checkpoint.controllers.clone(),
+                    seen_refusals: checkpoint.seen_refusals.clone(),
+                    refusals: checkpoint.refusals.clone(),
+                    faults: checkpoint.faults.clone(),
+                    digest: checkpoint.digest,
+                    stopped: checkpoint.stopped,
+                    poisoned: checkpoint.poisoned,
+                    replay_sink: None,
+                    replay_closed: false,
+                })
+            }
         }
     }
 
@@ -567,6 +580,9 @@ impl<A: Access> Match<A> {
         if self.poisoned {
             return Err(GymError::Poisoned);
         }
+        if self.stopped {
+            return Err(GymError::Stopped);
+        }
         if self.game.is_over() {
             return Err(GymError::MatchOver);
         }
@@ -592,23 +608,25 @@ impl<A: Access> Match<A> {
         self.controllers[controller_idx].ask(bot, &self.sessions, tick)
     }
 
-    /// Stages the orders, chat lines, and match actions from `commands` for the next tick.
+    /// Stages the orders, chat lines, and match actions from `commands` for the next tick,
+    /// returning the number of orders queued after repeat suppression.
     ///
     /// Bot orders pass through the shared repeat-suppression delivery rule (`delivery`), while
-    /// match actions (such as `MatchAction::DebugPause`) apply immediately.
-    pub fn give(&mut self, commands: &Commands) -> Result<(), GymError> {
+    /// match actions (such as `MatchAction::DebugPause`) apply immediately. Refused match actions
+    /// are recorded in [`Match::faults`] and [`Report::faults`].
+    pub fn give(&mut self, commands: &Commands) -> Result<usize, GymError> {
         self.ready()?;
         self.give_inner(commands, true)
     }
 
     /// Like [`Match::give`], submitting every order in `commands` directly without repeat
     /// suppression (for external batched policies in [`crate::Envs`]).
-    pub(crate) fn give_direct(&mut self, commands: &Commands) -> Result<(), GymError> {
+    pub(crate) fn give_direct(&mut self, commands: &Commands) -> Result<usize, GymError> {
         self.ready()?;
         self.give_inner(commands, false)
     }
 
-    fn give_inner(&mut self, commands: &Commands, filter_repeats: bool) -> Result<(), GymError> {
+    fn give_inner(&mut self, commands: &Commands, filter_repeats: bool) -> Result<usize, GymError> {
         // Validate every slot and batch bound before mutating any session ledger.
         let mut add_orders = [0usize; MAX_SEATS];
         let mut add_lines = [0usize; MAX_SEATS];
@@ -640,6 +658,7 @@ impl<A: Access> Match<A> {
             let seat = self.position(slot)?;
             self.lines[seat].push(line.clone());
         }
+        let mut queued = 0usize;
         for (slot, order) in commands.iter() {
             let seat = self.position(slot)?;
             let session = &mut self.sessions[seat];
@@ -653,6 +672,7 @@ impl<A: Access> Match<A> {
                         Ok::<_, core::convert::Infallible>(())
                     })
                     .map_err(|e| session_error(seat, e))?;
+                queued += 1;
             }
         }
         let mut actions = Vec::new();
@@ -660,18 +680,32 @@ impl<A: Access> Match<A> {
             actions.push((slot, *action));
         }
         for (slot, action) in actions {
-            if let Ok(streams) = self.game.match_action(slot, action) {
-                for (seat, (session, stream)) in self.sessions.iter_mut().zip(streams).enumerate() {
-                    for message in stream {
-                        session
-                            .ingest(message, &mut ())
-                            .map_err(|error| session_error(seat, error))?;
+            let seat = self.position(slot)?;
+            match self.game.match_action(slot, action) {
+                Ok(streams) => {
+                    for (seat_idx, (session, stream)) in
+                        self.sessions.iter_mut().zip(streams).enumerate()
+                    {
+                        for message in stream {
+                            session
+                                .ingest(message, &mut ())
+                                .map_err(|error| session_error(seat_idx, error))?;
+                        }
+                    }
+                }
+                Err(error) => {
+                    if self.faults.len() < MAX_FAULTS {
+                        self.faults.push(Fault {
+                            tick: self.tick(),
+                            seat,
+                            message: format!("match action {action:?} refused: {error}"),
+                        });
                     }
                 }
             }
         }
         self.harvest_refusals();
-        Ok(())
+        Ok(queued)
     }
 
     /// Directly issues a single order for `slot` on the next tick and returns its sequence number.
@@ -704,6 +738,9 @@ impl<A: Access> Match<A> {
         if self.poisoned {
             return Err(GymError::Poisoned);
         }
+        if self.stopped {
+            return Err(GymError::Stopped);
+        }
         if self.game.is_over() {
             return Err(GymError::MatchOver);
         }
@@ -720,9 +757,14 @@ impl<A: Access> Match<A> {
     }
 
     /// Resumes a match paused by `MatchAction::DebugPause`.
+    ///
+    /// Has no effect if the match was permanently stopped (for example when [`Match::play_bots`]
+    /// returned an [`End::Stopped`] report).
     pub fn resume_debug_pause(&mut self) {
+        if self.stopped {
+            return;
+        }
         self.game.resume_debug_pause();
-        self.stopped = false;
     }
 
     /// Advances the match up to `ticks` ticks (`1..=MAX_ADVANCE_TICKS`), applying staged orders
@@ -740,7 +782,6 @@ impl<A: Access> Match<A> {
             self.ready()?;
             self.refuse_paused_orders();
             self.harvest_refusals();
-            self.stopped = true;
             return Ok(Progress {
                 ticks: 0,
                 end: None,
@@ -754,51 +795,53 @@ impl<A: Access> Match<A> {
         let lines: [&[Line]; MAX_SEATS] =
             std::array::from_fn(|i| self.lines.get(i).map_or(&[][..], Vec::as_slice));
         let mut digest = self.digest;
-        let has_sink = self.replay_sink.is_some();
-        let is_recorded = self.game.is_recorded();
-        let mut captured_replay: Vec<ReplayRecord> = Vec::new();
+        let buffer_replay = self.game.buffer_replay();
+        let mut pre_sink_buffer: Vec<ReplayRecord> = Vec::new();
+        let replay_sink = &mut self.replay_sink;
+        let replay_closed = &mut self.replay_closed;
         let result = self.game.advance_ticks(
             &batches[..seats],
             &lines[..seats],
             ticks,
-            |step, local, _info| {
+            |step, records, end, local, _info| {
                 digest.record_orders(local.tick(), &step.orders);
                 on_step(&step, &step.streams);
-                if has_sink && !is_recorded {
-                    let tick = Tick::new(local.tick());
-                    if !step.orders.is_empty() {
-                        captured_replay.push(ReplayRecord::Orders {
-                            tick,
-                            orders: step.orders.clone(),
-                        });
+                fold_tick(&mut self.sessions, step.streams, local)?;
+                if let Some(sink) = replay_sink.as_mut() {
+                    for record in &records {
+                        sink.push(record).map_err(GymError::Meta)?;
                     }
-                    let events = step.events.iter().map(Event::kind).collect();
-                    captured_replay.push(ReplayRecord::Msg(ServerMsg::Spectate(Box::new(
-                        FullRecord {
-                            tick,
-                            view: local.full_view(),
-                            events,
-                        },
-                    ))));
-                    if let Some(winner) = local.victor() {
-                        captured_replay.push(ReplayRecord::Msg(ServerMsg::MatchOver {
-                            winner,
-                            stats: local.stats(),
-                        }));
+                    if let Some(end_kind) = end {
+                        if matches!(end_kind, End::Cut | End::Stopped) {
+                            let reason = if end_kind == End::Cut {
+                                AbortReason::TimeLimit
+                            } else {
+                                AbortReason::Stopped
+                            };
+                            sink.push(&ReplayRecord::Msg(ServerMsg::MatchAborted {
+                                reason,
+                                stats: Some(local.stats()),
+                            }))
+                            .map_err(GymError::Meta)?;
+                        }
+                        let mut owned = replay_sink.take().expect("sink present");
+                        *replay_closed = true;
+                        owned.finish().map_err(GymError::Meta)?;
                     }
+                } else if buffer_replay {
+                    pre_sink_buffer.extend(records);
                 }
-                fold_tick(&mut self.sessions, step.streams, local)
+                Ok(())
             },
         );
         self.digest = digest;
+        if !pre_sink_buffer.is_empty() {
+            self.game.push_buffered_records(pre_sink_buffer);
+        }
         self.orders.iter_mut().for_each(Vec::clear);
         self.lines.iter_mut().for_each(Vec::clear);
         self.harvest_refusals();
-        let progress = result?;
-        if has_sink {
-            self.flush_replay_records(captured_replay, progress.end)?;
-        }
-        Ok(progress)
+        result
     }
 
     /// Asks all `bots`, submits their commands, and advances one tick.
@@ -812,7 +855,6 @@ impl<A: Access> Match<A> {
         if self.game.is_paused() {
             self.refuse_paused_orders();
             self.harvest_refusals();
-            self.stopped = true;
             return Ok(Progress {
                 ticks: 0,
                 end: None,
@@ -862,6 +904,10 @@ impl<A: Access> Match<A> {
 
     /// Plays this match to completion (`Won`, `Draw`, `Cut`, or `Stopped`) using `bots`, which may
     /// split the seats in any valid single-team partition (two teams, ten single seats, or a mix).
+    ///
+    /// If a bot triggers `MatchAction::DebugPause`, the match is permanently stopped before
+    /// returning an [`End::Stopped`] [`Report`], so it cannot be resumed after statistics are
+    /// disclosed.
     pub fn play_bots(&mut self, bots: &mut [&mut dyn Bot]) -> Result<Report, GymError> {
         self.validate_bot_set(bots)?;
         let covered: usize = bots.iter().map(|bot| bot.seats().len()).sum();
@@ -871,18 +917,18 @@ impl<A: Access> Match<A> {
         for _ in 0..=crate::MAX_TICK_LIMIT {
             match self.ready() {
                 Ok(()) => {}
-                Err(GymError::TickLimit { .. }) | Err(GymError::MatchOver) => {
-                    return Ok(self.report());
+                Err(GymError::TickLimit { .. } | GymError::MatchOver | GymError::Stopped) => {
+                    return Ok(self.report().expect("terminal match has a report"));
                 }
                 Err(error) => return Err(error),
             }
             let progress = self.step_bots(bots)?;
             if progress.paused {
                 self.stopped = true;
-                return Ok(self.report());
+                return Ok(self.report().expect("stopped match has a report"));
             }
             if progress.done() {
-                return Ok(self.report());
+                return Ok(self.report().expect("finished match has a report"));
             }
         }
         Err(GymError::TickLimit {
@@ -891,16 +937,51 @@ impl<A: Access> Match<A> {
         })
     }
 
-    /// Builds a [`Report`] for the match's current or final state.
+    /// Returns the final [`Report`] once the match has ended (`MatchOver`, reached its configured
+    /// `tick_limit`, or been permanently stopped by [`Match::play_bots`]).
+    ///
+    /// Returns `None` while the match is still running, including while paused via
+    /// `MatchAction::DebugPause` or `MatchAction::Pause`, so a `Match<Player>` caller cannot read
+    /// hidden scoreboard statistics and keep playing. To end a match early and collect its
+    /// [`Report`], consume it with [`Match::stop`].
+    ///
+    /// Once a match reaches `tick_limit`, it cannot advance further (`End::Cut`) and
+    /// `Report::stats` carries the final scoreboard statistics at the cutoff tick.
     #[must_use]
-    pub fn report(&self) -> Report {
-        let ticks = self.tick();
+    pub fn report(&self) -> Option<Report> {
         let (end, stats) = match self.game.result() {
             Some((Team::Neutral, stats)) => (End::Draw, stats.clone()),
             Some((team, stats)) => (End::Won(team), stats.clone()),
-            None if self.stopped || self.game.is_paused() => (End::Stopped, self.game.stats()),
-            None => (End::Cut, self.game.stats()),
+            None if self.game.is_limited() => (End::Cut, self.game.stats()),
+            None if self.stopped => (End::Stopped, self.game.stats()),
+            None => return None,
         };
+        Some(self.build_report(end, stats, None))
+    }
+
+    /// Consumes the match and returns its final [`Report`].
+    ///
+    /// Reports [`End::Won`] / [`End::Draw`] if the match already ended natively, [`End::Cut`] if
+    /// it reached its configured `tick_limit`, or [`End::Stopped`] if stopped early before the
+    /// limit. Consuming `self` ensures a `Match<Player>` caller cannot inspect hidden scoreboard
+    /// statistics and continue playing.
+    ///
+    /// For a `Match<Privileged>` with `spec.record_meta = true` whose metadata has not already
+    /// been taken via [`Match::finish_meta`], populates [`Report::meta`].
+    #[must_use]
+    pub fn stop(mut self) -> Report {
+        let meta = A::take_meta(&mut self.game).ok().flatten();
+        let (end, stats) = match self.game.result() {
+            Some((Team::Neutral, stats)) => (End::Draw, stats.clone()),
+            Some((team, stats)) => (End::Won(team), stats.clone()),
+            None if self.game.is_limited() => (End::Cut, self.game.stats()),
+            None => (End::Stopped, self.game.stats()),
+        };
+        self.build_report(end, stats, meta)
+    }
+
+    fn build_report(&self, end: End, stats: MatchStats, meta: Option<Meta>) -> Report {
+        let ticks = self.tick();
         let digest = self.digest.finish(end, ticks, &stats);
         Report {
             end,
@@ -909,6 +990,7 @@ impl<A: Access> Match<A> {
             refusals: self.refusals.clone(),
             faults: self.faults.clone(),
             digest,
+            meta,
         }
     }
 
@@ -990,44 +1072,6 @@ impl<A: Access> Match<A> {
         }
         Ok(())
     }
-
-    fn flush_replay_records(
-        &mut self,
-        captured: Vec<ReplayRecord>,
-        end: Option<End>,
-    ) -> Result<(), GymError> {
-        let records = if self.game.is_recorded() {
-            self.game.drain_buffered_records()
-        } else {
-            captured
-        };
-        let stats = matches!(end, Some(End::Cut | End::Stopped)).then(|| self.game.stats());
-        let Some(sink) = self.replay_sink.as_mut() else {
-            return Ok(());
-        };
-        for record in &records {
-            sink.push(record).map_err(GymError::Meta)?;
-        }
-        if let Some(end_kind) = end
-            && !self.replay_closed
-        {
-            if let Some(stats) = stats {
-                let reason = match end_kind {
-                    End::Cut => AbortReason::TimeLimit,
-                    End::Stopped => AbortReason::Stopped,
-                    End::Won(_) | End::Draw => AbortReason::Internal,
-                };
-                sink.push(&ReplayRecord::Msg(ServerMsg::MatchAborted {
-                    reason,
-                    stats: Some(stats),
-                }))
-                .map_err(GymError::Meta)?;
-            }
-            sink.finish().map_err(GymError::Meta)?;
-            self.replay_closed = true;
-        }
-        Ok(())
-    }
 }
 
 impl Match<Privileged> {
@@ -1062,56 +1106,63 @@ impl Match<Privileged> {
         self.game.finish()
     }
 
-    /// Attaches a [`ReplaySink`] to record the match from its opening `MatchStart` through its
-    /// final `MatchOver` or `MatchAborted`.
+    /// Attaches a [`ReplaySink`] to stream authoritative [`ReplayRecord`] frames from the
+    /// underlying match tape (`MatchStart`, opening tick, every stepped tick, and `MatchOver` or
+    /// `MatchAborted`).
+    ///
+    /// Requires [`MatchSpec::record_replay`] to be enabled when the match was created, and may
+    /// only be attached once.
     pub fn record(&mut self, mut sink: impl ReplaySink + 'static) -> Result<(), GymError> {
+        if !self.game.replay_enabled() {
+            return Err(GymError::Config(
+                "Match::record requires MatchSpec::record_replay = true",
+            ));
+        }
+        if self.replay_sink.is_some() || self.replay_closed {
+            return Err(GymError::Config(
+                "replay recording is already attached or finished",
+            ));
+        }
         let start_msg = ReplayRecord::Msg(ServerMsg::MatchStart {
             info: Box::new(self.game.info().clone()),
         });
         sink.push(&start_msg).map_err(GymError::Meta)?;
-        if self.game.is_recorded() {
-            for record in self.game.drain_buffered_records() {
-                sink.push(&record).map_err(GymError::Meta)?;
-            }
-        } else {
-            let opening_view = ReplayRecord::Msg(ServerMsg::Spectate(Box::new(FullRecord {
-                tick: Tick::new(self.tick()),
-                view: self.game.full_view_for_replay(),
-                events: Vec::new(),
-            })));
-            sink.push(&opening_view).map_err(GymError::Meta)?;
+        for record in self.game.drain_buffered_records() {
+            sink.push(&record).map_err(GymError::Meta)?;
         }
+        self.game.set_buffer_replay(false);
         self.replay_sink = Some(Box::new(sink));
-        self.replay_closed = false;
         Ok(())
     }
 
-    /// Finalizes an attached [`ReplaySink`], emitting `MatchAborted` if the match has not ended
-    /// natively.
+    /// Finalizes and drops an attached [`ReplaySink`], emitting `MatchAborted` if the match has
+    /// not ended natively (`AbortReason::TimeLimit` only when `tick >= tick_limit`, otherwise
+    /// `AbortReason::Stopped`). Subsequent ticks never push to or buffer for the closed sink.
     pub fn finish_recording(&mut self) -> Result<(), GymError> {
+        self.game.set_buffer_replay(false);
+        let _ = self.game.drain_buffered_records();
         if self.replay_closed {
             return Ok(());
         }
-        let end = if self.game.is_over() {
-            None
-        } else if self.stopped || self.game.is_paused() {
-            Some(AbortReason::Stopped)
-        } else {
-            Some(AbortReason::TimeLimit)
-        };
-        let stats = end.map(|_| self.game.stats());
-        if let Some(sink) = self.replay_sink.as_mut() {
-            if let (Some(reason), Some(stats)) = (end, stats) {
-                sink.push(&ReplayRecord::Msg(ServerMsg::MatchAborted {
-                    reason,
-                    stats: Some(stats),
-                }))
-                .map_err(GymError::Meta)?;
-            }
-            sink.finish().map_err(GymError::Meta)?;
-        }
         self.replay_closed = true;
-        Ok(())
+        let Some(mut sink) = self.replay_sink.take() else {
+            return Ok(());
+        };
+        let abort_reason = if self.game.is_over() {
+            None
+        } else if self.game.is_limited() {
+            Some(AbortReason::TimeLimit)
+        } else {
+            Some(AbortReason::Stopped)
+        };
+        if let Some(reason) = abort_reason {
+            sink.push(&ReplayRecord::Msg(ServerMsg::MatchAborted {
+                reason,
+                stats: Some(self.game.stats()),
+            }))
+            .map_err(GymError::Meta)?;
+        }
+        sink.finish().map_err(GymError::Meta)
     }
 
     /// Steps up to `ticks` ticks while reporting each tick's released orders, authoritative
@@ -1136,7 +1187,14 @@ impl Match<Privileged> {
     /// Applies an atomically validated batch of privileged per-seat setup cheats and restates all
     /// seat sessions.
     pub fn apply_setup_cheats(&mut self, cheats: &[(SlotId, Cheat)]) -> Result<(), GymError> {
-        self.game.apply_setup_cheats(cheats)?;
+        let records = self.game.apply_setup_cheats_with_records(cheats)?;
+        if let Some(sink) = self.replay_sink.as_mut() {
+            for record in &records {
+                sink.push(record).map_err(GymError::Meta)?;
+            }
+        } else if self.game.buffer_replay() {
+            self.game.push_buffered_records(records);
+        }
         let restated = self.game.restate();
         for (seat, (session, stream)) in self.sessions.iter_mut().zip(restated).enumerate() {
             for message in stream {
@@ -1170,6 +1228,60 @@ impl Match<Privileged> {
         }
         Ok(())
     }
+}
+
+fn validate_checkpoint_spec(spec: &MatchSpec, checkpoint: &Checkpoint) -> Result<(), GymError> {
+    let info = checkpoint.game.info();
+    if spec.seed != checkpoint.seed {
+        return Err(GymError::Config(
+            "Start::From spec seed does not match checkpoint",
+        ));
+    }
+    if spec.map != info.map {
+        return Err(GymError::Config(
+            "Start::From spec map does not match checkpoint",
+        ));
+    }
+    if spec.tick_limit != checkpoint.game.tick_limit() {
+        return Err(GymError::Config(
+            "Start::From spec tick_limit does not match checkpoint",
+        ));
+    }
+    let mut expected_picks = spec.picks.clone();
+    expected_picks.sort_unstable_by_key(|pick| pick.slot.index());
+    if expected_picks != info.picks {
+        return Err(GymError::Config(
+            "Start::From spec picks do not match checkpoint",
+        ));
+    }
+    let mut expected_rules = spec.rules;
+    if let Some(limit) = spec.death_limit_override {
+        expected_rules.death_limit = limit;
+    }
+    if let Some(respawn) = spec.fixed_respawn_override {
+        expected_rules.fixed_respawn_ticks = Some(Ticks::new(respawn));
+    }
+    if expected_rules != info.rules {
+        return Err(GymError::Config(
+            "Start::From spec rules do not match checkpoint",
+        ));
+    }
+    if spec.catalogue.items() != info.catalogue {
+        return Err(GymError::Config(
+            "Start::From spec catalogue does not match checkpoint",
+        ));
+    }
+    if spec.neutral_items != info.neutral_items {
+        return Err(GymError::Config(
+            "Start::From spec neutral_items does not match checkpoint",
+        ));
+    }
+    if (spec.cheats || !spec.setup.is_empty()) != info.cheats {
+        return Err(GymError::Config(
+            "Start::From spec cheats do not match checkpoint",
+        ));
+    }
+    Ok(())
 }
 
 fn fold_tick(
@@ -1328,7 +1440,8 @@ mod tests {
 
     #[test]
     fn start_late_and_checkpoint_and_replay_sink_work_end_to_end() {
-        let spec = solo_spec(7, 40);
+        let mut spec = solo_spec(7, 40);
+        spec.record_replay = true;
         let mut late = Match::<Privileged>::start(
             &spec,
             Start::Late(vec![SetupCheat {
@@ -1347,6 +1460,10 @@ mod tests {
         let cp = Arc::new(late.checkpoint());
         let mut resumed = Match::<Player>::start(&spec, Start::From(cp)).expect("from checkpoint");
         assert_eq!(resumed.tick(), late.tick());
+        assert!(
+            resumed.report().is_none(),
+            "running Player match has no report"
+        );
 
         // Attach a ReplaySink and advance to cutoff, verifying MatchStart + ticks + MatchAborted.
         let records = Arc::new(Mutex::new(Vec::<ReplayRecord>::new()));
@@ -1367,7 +1484,7 @@ mod tests {
         .expect("issue unaffordable buy");
         let prog = late.advance(50).expect("advance to cutoff");
         assert_eq!(prog.end, Some(End::Cut));
-        let report = late.report();
+        let report = late.report().expect("cut match has report");
         assert_eq!(report.end, End::Cut);
         assert_eq!(report.refusals.total(), 1);
         assert_eq!(report.refusals.count("Buy", RejectReason::NotEnoughGold), 1);
@@ -1388,5 +1505,124 @@ mod tests {
         // Player resume advances identically to tick limit.
         let resumed_prog = resumed.advance(50).expect("resumed advance");
         assert_eq!(resumed_prog.end, Some(End::Cut));
+        assert_eq!(resumed.report().expect("resumed cut report").end, End::Cut);
+    }
+
+    #[test]
+    fn local_view_fanout_keeps_only_the_current_and_previous_team_frames() {
+        let picks = (0..10)
+            .map(|slot| Pick {
+                slot: SlotId::new(slot).expect("slot"),
+                team: if slot < 5 { Team::Radiant } else { Team::Dire },
+                hero: HeroId::PUDGE,
+            })
+            .collect();
+        let spec = MatchSpec::solo_mid(picks, 13, 60);
+        let (mut game, opening) = Game::<Player>::new_shared(&spec).expect("shared game");
+        let Some(ServerMsg::MatchStart { info }) = opening[0][0].as_wire() else {
+            panic!("expected opening match terms");
+        };
+        let statics = MatchStatic::new(info).expect("statics");
+        let mut sessions: Vec<_> = info
+            .picks
+            .iter()
+            .map(|pick| {
+                BotSession::seat(statics.clone(), pick.slot, None, SessionOptions::default())
+                    .expect("session")
+            })
+            .collect();
+        let mut history = Vec::new();
+        let mut buffers = Vec::new();
+        let mut tick = 0;
+        game.advance_ticks(
+            &[&[][..]; 10],
+            &[],
+            8,
+            |step, _records, _end, local, _info| {
+                let views = [0, 5].map(|seat| {
+                    let LocalMessage::Tick(record) = &step.streams[seat][0] else {
+                        panic!("idle seat received a Tick record");
+                    };
+                    assert!(!record.view.units.is_empty());
+                    (Arc::downgrade(record), record.view.units.as_ptr())
+                });
+                fold_tick(&mut sessions, step.streams, local)?;
+                let pointers = views.each_ref().map(|(_, ptr)| *ptr);
+                if tick >= 3 {
+                    assert_eq!(pointers, buffers[tick - 3]);
+                }
+                buffers.push(pointers);
+                for (view, _) in views {
+                    // 5 per-seat ClientSession::current references + 1 shared TeamMemory::record.
+                    assert_eq!(view.strong_count(), 6);
+                    history.push((tick, view));
+                }
+                for side in [0..5, 5..10] {
+                    let first_mem = sessions[side.start].team_memory().expect("team memory");
+                    for seat in side {
+                        assert!(Arc::ptr_eq(
+                            first_mem,
+                            sessions[seat].team_memory().expect("team memory")
+                        ));
+                    }
+                }
+                assert!(history.iter().all(|(at, view)| {
+                    let expected = if *at == tick {
+                        6
+                    } else if *at + 1 == tick {
+                        5
+                    } else {
+                        0
+                    };
+                    view.strong_count() == expected
+                }));
+                tick += 1;
+                Ok::<_, GymError>(())
+            },
+        )
+        .expect("advance ticks");
+        drop(sessions);
+        assert!(history.iter().all(|(_, view)| view.upgrade().is_none()));
+    }
+
+    #[test]
+    fn recorded_match_sink_and_player_fork_keep_buffers_and_tape_empty() {
+        // 1. Player fork of a recorded checkpoint drains and discards LocalMatch's tape.
+        let mut spec = solo_spec(19, 10_000);
+        spec.record_meta = true;
+        spec.record_replay = true;
+        let m = Match::<Privileged>::new(&spec).expect("recorded match");
+        let cp = Arc::new(m.checkpoint());
+        drop(m);
+
+        let mut fork = Match::<Player>::start(&spec, Start::From(cp)).expect("player fork");
+        assert_eq!(fork.game.buffered_records_len(), 0);
+        assert!(fork.game.local_tape_empty());
+        fork.advance(1_500).expect("1500 ticks");
+        assert_eq!(fork.game.buffered_records_len(), 0);
+        assert!(fork.game.local_tape_empty());
+
+        // 2. Attached ReplaySink streams per-tick without buffering, and post-finish ticks stay empty.
+        let mut long_spec = solo_spec(29, 20_000);
+        long_spec.record_replay = true;
+        let mut recorded = Match::<Privileged>::new(&long_spec).expect("long match");
+        let count = Arc::new(Mutex::new(0usize));
+        let sink_count = Arc::clone(&count);
+        recorded
+            .record(move |_rec: &ReplayRecord| {
+                *sink_count.lock().expect("lock") += 1;
+                Ok(())
+            })
+            .expect("attach sink");
+        assert_eq!(recorded.game.buffered_records_len(), 0);
+        recorded.advance(500).expect("advance 500");
+        assert_eq!(recorded.game.buffered_records_len(), 0);
+        assert!(recorded.game.local_tape_empty());
+        recorded.finish_recording().expect("finish recording");
+        let at_close = *count.lock().expect("lock");
+        recorded.advance(20).expect("post-finish ticks");
+        assert_eq!(*count.lock().expect("lock"), at_close);
+        assert_eq!(recorded.game.buffered_records_len(), 0);
+        assert!(recorded.game.local_tape_empty());
     }
 }

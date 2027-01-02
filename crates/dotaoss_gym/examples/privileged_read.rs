@@ -63,7 +63,7 @@ fn main() {
         game.give(&cmds).expect("give orders");
         let progress = game.advance(3).expect("a step");
         if progress.done() {
-            let report = game.report();
+            let report = game.report().expect("done match has report");
             println!(
                 "game over at tick {}: {decisions} decisions, the enemy hero hidden from seat 0 \
                  in {hidden} of them; the critic knew its health all along (mean {} hp while \

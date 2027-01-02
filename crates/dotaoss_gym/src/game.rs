@@ -18,7 +18,7 @@
 //! # }
 //! ```
 //!
-//! ```compile_fail,E0599
+//! ```compile_fail,E0308
 //! # fn fork(game: &dotaoss_gym::Game) {
 //! let _: dotaoss_gym::Game = game.clone(); // a fork knows the future: privileged only
 //! # }
@@ -42,7 +42,7 @@
 //! # }
 //! ```
 //!
-//! ```compile_fail,E0277
+//! ```compile_fail,E0308
 //! # fn leak(critic: dotaoss_gym::CriticView<'_>) -> dotaoss_proto::WorldView {
 //! dotaoss_proto::WorldView::from(critic) // CriticView does not convert into WorldView
 //! # }
@@ -54,15 +54,21 @@
 //! # }
 //! ```
 //!
-//! ```compile_fail,E0277
+//! ```compile_fail,E0308
 //! # fn leak(critic: dotaoss_gym::CriticView<'_>) -> dotaoss_bot_sdk::SeatView<'_> {
 //! dotaoss_bot_sdk::SeatView::from(critic) // CriticView cannot pass as SeatView
 //! # }
 //! ```
 //!
-//! ```compile_fail,E0277
+//! ```compile_fail,E0308
 //! # fn leak<'a>(seat: dotaoss_bot_sdk::SeatView<'a>) -> dotaoss_gym::CriticView<'a> {
 //! dotaoss_gym::CriticView::from(seat) // SeatView cannot pass as CriticView
+//! # }
+//! ```
+//!
+//! ```compile_fail,E0599
+//! # fn leak(critic: dotaoss_gym::CriticView<'_>, statics: &dotaoss_client_sdk::MatchStatic) {
+//! let _ = critic.omniscient().facts_for(dotaoss_proto::SlotId::of::<0>(), statics);
 //! # }
 //! ```
 //!
@@ -112,7 +118,6 @@ use dotaoss_bot_sdk::OmniscientView;
 use dotaoss_proto::{
     Cheat, CheatGold, EntityId, Fixed, Line, MatchInfo, MatchRules, MatchStats, OutgoingOrder,
     RecordedOrder, ReplayRecord, ServerMsg, SlotId, SlotOrder, Team, Tick, TickMode, Vec2,
-    WorldView,
 };
 use dotaoss_replay::meta::{Meta, Recorder};
 use dotaoss_world::LocalMatchKits as _;
@@ -241,6 +246,7 @@ impl Progress {
 struct CompletedTick {
     step: LocalSharedStep,
     winner: Option<Team>,
+    records: Vec<ReplayRecord>,
 }
 
 /// One in-process lockstep match with shared per-team tick snapshots.
@@ -252,10 +258,15 @@ pub struct Game<A: Access = Player> {
     result: Option<(Team, MatchStats)>,
     /// Whether the match is currently paused (e.g. via `MatchAction::DebugPause`).
     paused: bool,
-    /// Whether `LocalMatch` keeps full replay records, which must be drained every tick.
+    /// Whether `LocalMatch` keeps an authoritative replay tape, which must be drained every tick
+    /// even after `finish()` or on a `Player` fork so the tape never grows unboundedly.
     recorded: bool,
+    /// Whether `MatchSpec::record_replay` was requested for `Match::record`.
+    replay_enabled: bool,
+    /// Whether pre-sink replay records should be buffered until `Match::record` attaches a sink.
+    buffer_replay: bool,
     recorder: Option<Recorder>,
-    /// Buffered replay records emitted on opening/setup ticks when `recorded` is true.
+    /// Buffered authoritative replay records emitted before `Match::record` attaches a sink.
     buffered_records: Vec<ReplayRecord>,
     access: PhantomData<A>,
 }
@@ -286,6 +297,8 @@ impl<A: Access> Game<A> {
             local: local.with_tick_limit(Some(limit)),
             info,
             recorded: false,
+            replay_enabled: false,
+            buffer_replay: false,
             result: None,
             paused: false,
             recorder: None,
@@ -309,10 +322,15 @@ impl<A: Access> Game<A> {
                 "record_meta reads the whole map: only a Game<Privileged> records",
             ));
         }
+        if spec.record_replay && !A::PRIVILEGED {
+            return Err(GymError::Config(
+                "record_replay reads the whole map: only a Game<Privileged> records",
+            ));
+        }
+        let recorded = spec.record_meta || spec.record_replay;
         let config = match_config(spec);
         let (local, mut opening) =
-            LocalMatch::new_shared(&config, &spec.order_delays, spec.record_meta)
-                .map_err(local_error)?;
+            LocalMatch::new_shared(&config, &spec.order_delays, recorded).map_err(local_error)?;
         let info = opening_match_info(&opening)?;
         let mut recorder = spec
             .record_meta
@@ -341,12 +359,14 @@ impl<A: Access> Game<A> {
             info,
             result: None,
             paused: false,
-            recorded: spec.record_meta,
+            recorded,
+            replay_enabled: spec.record_replay,
+            buffer_replay: spec.record_replay,
             recorder,
             buffered_records: Vec::new(),
             access: PhantomData,
         };
-        game.drain_records();
+        game.drain_records_to_buffer();
         for (seat, stream) in opening.iter().enumerate() {
             if !matches!(
                 stream.first().and_then(LocalMessage::as_wire),
@@ -401,7 +421,7 @@ impl<A: Access> Game<A> {
         game.local
             .apply_setup_cheats(&pairs)
             .map_err(|error| setup_cheat_error(&game.local, game.seats, &pairs, error))?;
-        game.drain_records();
+        game.drain_records_to_buffer();
         if game.local.victor().is_some() {
             return Err(GymError::SetupEnded);
         }
@@ -450,7 +470,7 @@ impl<A: Access> Game<A> {
                 .step_shared(&slices, &[])
                 .map_err(local_error)?
                 .streams;
-            self.drain_records();
+            self.drain_records_to_buffer();
             let views: Vec<&[LocalMessage]> = streams.iter().map(Vec::as_slice).collect();
             if validate_tick(&views)?.is_some() {
                 return Err(GymError::SetupEnded);
@@ -524,11 +544,16 @@ impl<A: Access> Game<A> {
         ticks: u32,
         mut each_tick: impl FnMut(&mut [Vec<LocalMessage>]) -> Result<(), E>,
     ) -> Result<Progress, E> {
-        self.advance_ticks(orders, lines, ticks, |mut step, local, _info| {
-            let told = each_tick(&mut step.streams);
-            local.recycle_streams(step.streams);
-            told
-        })
+        self.advance_ticks(
+            orders,
+            lines,
+            ticks,
+            |mut step, _records, _end, local, _info| {
+                let told = each_tick(&mut step.streams);
+                local.recycle_streams(step.streams);
+                told
+            },
+        )
     }
 
     fn step_told(
@@ -557,7 +582,7 @@ impl<A: Access> Game<A> {
         }
         let step = self.local.step_shared(orders, lines).map_err(local_error)?;
         let streams = &step.streams;
-        self.drain_records();
+        let records = self.take_and_record();
         let views: [&[LocalMessage]; MAX_SEATS] =
             core::array::from_fn(|seat| streams.get(seat).map_or(&[][..], Vec::as_slice));
         let winner = validate_tick(&views[..self.seats])?;
@@ -570,7 +595,11 @@ impl<A: Access> Game<A> {
                 });
             self.result = Some((winner, stats.expect("a validated ending tells MatchOver")));
         }
-        Ok(CompletedTick { step, winner })
+        Ok(CompletedTick {
+            step,
+            winner,
+            records,
+        })
     }
 
     pub(crate) fn advance_ticks<E: From<GymError>>(
@@ -578,7 +607,13 @@ impl<A: Access> Game<A> {
         orders: &[&[OutgoingOrder]],
         lines: &[&[Line]],
         ticks: u32,
-        mut each_tick: impl FnMut(LocalSharedStep, &mut LocalMatch, &MatchInfo) -> Result<(), E>,
+        mut each_tick: impl FnMut(
+            LocalSharedStep,
+            Vec<ReplayRecord>,
+            Option<End>,
+            &mut LocalMatch,
+            &MatchInfo,
+        ) -> Result<(), E>,
     ) -> Result<Progress, E> {
         if !(1..=MAX_ADVANCE_TICKS).contains(&ticks) {
             return Err(GymError::Config("advance ticks must be 1..=MAX_ADVANCE_TICKS").into());
@@ -592,12 +627,16 @@ impl<A: Access> Game<A> {
             } else {
                 (&none[..orders.len().min(MAX_SEATS)], &[][..])
             };
-            let CompletedTick { step, winner } = self.step_told(orders, lines)?;
+            let CompletedTick {
+                step,
+                winner,
+                records,
+            } = self.step_told(orders, lines)?;
             stepped += 1;
             let limited = self.local.is_limited();
             end = End::from_outcome(winner, limited, false);
             let info = Arc::clone(&self.info);
-            each_tick(step, &mut self.local, &info)?;
+            each_tick(step, records, end, &mut self.local, &info)?;
             if end.is_some() {
                 break;
             }
@@ -624,6 +663,12 @@ impl<A: Access> Game<A> {
         self.local.tick_limit()
     }
 
+    /// Whether the match reached its configured tick limit without ending natively.
+    #[must_use]
+    pub fn is_limited(&self) -> bool {
+        self.local.is_limited()
+    }
+
     /// Whether the match sent `MatchOver`.
     #[must_use]
     pub const fn is_over(&self) -> bool {
@@ -641,25 +686,56 @@ impl<A: Access> Game<A> {
         self.local.stats()
     }
 
-    pub(crate) fn is_recorded(&self) -> bool {
-        self.recorded
+    pub(crate) const fn replay_enabled(&self) -> bool {
+        self.replay_enabled
+    }
+
+    pub(crate) const fn buffer_replay(&self) -> bool {
+        self.buffer_replay
+    }
+
+    pub(crate) fn set_buffer_replay(&mut self, buffer: bool) {
+        self.buffer_replay = buffer;
+    }
+
+    pub(crate) fn push_buffered_records(&mut self, records: Vec<ReplayRecord>) {
+        if self.buffer_replay {
+            self.buffered_records.extend(records);
+        }
     }
 
     pub(crate) fn drain_buffered_records(&mut self) -> Vec<ReplayRecord> {
         std::mem::take(&mut self.buffered_records)
     }
 
-    fn drain_records(&mut self) {
+    #[cfg(test)]
+    pub(crate) fn buffered_records_len(&self) -> usize {
+        self.buffered_records.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn local_tape_empty(&mut self) -> bool {
+        self.local.take_records().is_empty()
+    }
+
+    fn take_and_record(&mut self) -> Vec<ReplayRecord> {
         if !self.recorded {
-            return;
+            return Vec::new();
         }
+        // Always drain LocalMatch's tape even after `finish()` or on a `Player` fork:
+        // a finished or unprivileged match must not let the underlying tape grow unboundedly.
         let records = self.local.take_records();
         if let Some(recorder) = &mut self.recorder {
             for record in &records {
                 recorder.push(record);
             }
         }
-        if A::PRIVILEGED {
+        records
+    }
+
+    fn drain_records_to_buffer(&mut self) {
+        let records = self.take_and_record();
+        if A::PRIVILEGED && self.buffer_replay {
             self.buffered_records.extend(records);
         }
     }
@@ -674,7 +750,11 @@ impl Game<Privileged> {
             seats: self.seats,
             result: self.result.clone(),
             paused: self.paused,
-            recorded: B::PRIVILEGED && self.recorded,
+            // Keep `recorded: self.recorded` even for `Player` forks so `take_and_record`
+            // keeps draining and discarding `LocalMatch`'s tape instead of leaking it.
+            recorded: self.recorded,
+            replay_enabled: B::PRIVILEGED && self.replay_enabled,
+            buffer_replay: false,
             recorder: if B::PRIVILEGED {
                 self.recorder.clone()
             } else {
@@ -685,24 +765,31 @@ impl Game<Privileged> {
         }
     }
 
-    pub(crate) fn full_view_for_replay(&self) -> WorldView {
-        self.local.full_view()
-    }
-
     /// Applies an atomically validated batch of privileged per-seat setup cheats without turning on
     /// match-level cheats, advancing one trusted tick so items combine and state settles.
     pub fn apply_setup_cheats(&mut self, cheats: &[(SlotId, Cheat)]) -> Result<(), GymError> {
+        let records = self.apply_setup_cheats_with_records(cheats)?;
+        if self.buffer_replay {
+            self.buffered_records.extend(records);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn apply_setup_cheats_with_records(
+        &mut self,
+        cheats: &[(SlotId, Cheat)],
+    ) -> Result<Vec<ReplayRecord>, GymError> {
         if cheats.len() > MAX_SETUP_CHEATS {
             return Err(GymError::Config("at most MAX_SETUP_CHEATS setup cheats"));
         }
         self.local
             .apply_setup_cheats(cheats)
             .map_err(|error| setup_cheat_error(&self.local, self.seats, cheats, error))?;
-        self.drain_records();
+        let records = self.take_and_record();
         if self.local.victor().is_some() {
             return Err(GymError::SetupEnded);
         }
-        Ok(())
+        Ok(records)
     }
 
     /// Applies a single privileged cheat to `seat` without advancing the tick or enabling
@@ -740,16 +827,21 @@ impl Game<Privileged> {
             &[SlotOrder],
         ) -> Result<(), E>,
     ) -> Result<Progress, E> {
-        self.advance_ticks(orders, lines, ticks, |mut step, local, info| {
-            let told = each_tick(
-                &mut step.streams,
-                CriticView { local, info },
-                &step.events,
-                &step.orders,
-            );
-            local.recycle_streams(step.streams);
-            told
-        })
+        self.advance_ticks(
+            orders,
+            lines,
+            ticks,
+            |mut step, _records, _end, local, info| {
+                let told = each_tick(
+                    &mut step.streams,
+                    CriticView { local, info },
+                    &step.events,
+                    &step.orders,
+                );
+                local.recycle_streams(step.streams);
+                told
+            },
+        )
     }
 
     /// The match metadata recorded so far, when the spec asked for it (`spec.record_meta = true`).
@@ -1214,6 +1306,53 @@ mod tests {
             Ok(())
         })
         .expect("a tick");
+    }
+
+    #[test]
+    fn recycled_streams_lend_their_snapshot_storage_to_the_next_tick() {
+        let (mut game, _) = Game::<Player>::new_shared(&five_on_five(
+            dotaoss_core::DOTA_ID,
+            dotaoss_proto::RulePreset::SoloMid,
+            5,
+        ))
+        .expect("a game");
+        let players = |streams: &[Vec<LocalMessage>]| {
+            [0, 5].map(|seat| snapshot(&streams[seat]).view.players.as_ptr())
+        };
+        let mut seen = Vec::new();
+        game.advance::<GymError>(&NONE, &[], 2, |streams| {
+            seen.push(players(streams));
+            Ok(())
+        })
+        .expect("two ticks");
+        assert_eq!(seen.len(), 2);
+        assert_eq!(seen[1], seen[0]);
+    }
+
+    #[test]
+    fn recorded_meta_game_never_buffers_replay_records_before_or_after_finish() {
+        let mut spec = five_on_five(
+            dotaoss_core::DOTA_ID,
+            dotaoss_proto::RulePreset::Default,
+            11,
+        );
+        spec.record_meta = true;
+        let (mut game, _) = Game::<Privileged>::new(&spec).expect("recorded game");
+        assert_eq!(game.buffered_records_len(), 0);
+        assert!(game.local_tape_empty());
+
+        game.advance::<GymError>(&NONE, &[], 1_500, |_| Ok(()))
+            .expect("1500 ticks");
+        assert_eq!(game.buffered_records_len(), 0);
+        assert!(game.local_tape_empty());
+
+        let meta = game.finish().expect("finish").expect("meta recorded");
+        assert!(!meta.records.is_empty());
+
+        game.advance::<GymError>(&NONE, &[], 1_500, |_| Ok(()))
+            .expect("post-finish ticks");
+        assert_eq!(game.buffered_records_len(), 0);
+        assert!(game.local_tape_empty());
     }
 
     #[test]

@@ -621,7 +621,7 @@ fn match_shared_step_matches_wire_rejections_and_match_over() {
     m.give(&cmds).expect("give");
     let prog = m.advance(1).expect("shared tick");
     assert!(prog.done());
-    let report = m.report();
+    let report = m.report().expect("done match has report");
     let (winner, stats) = wire_game.result().expect("wire match over");
     assert_eq!(winner, Team::Dire);
     assert_eq!(report.end, End::Won(winner));

@@ -49,10 +49,11 @@ impl HeroPool {
     /// Draws one lineup for Radiant and one for Dire deterministically from `seed`.
     ///
     /// Radiant receives slots `0..n` and Dire receives slots `5..5 + n` (for `n = positions()`).
-    /// Within a match, draws avoid repeating an already-picked hero on the same side first, and
-    /// across both sides whenever another candidate in that position remains; if all candidates in
-    /// a position are already taken (for example a single-hero pool), the position draws from its
-    /// full candidate list so drawing never fails.
+    /// Within each side, draws maximize distinct heroes across all positions (guaranteeing zero
+    /// same-side duplicates whenever any duplicate-free assignment exists). As a secondary
+    /// preference, Dire avoids heroes already picked by Radiant whenever that does not reduce
+    /// same-side distinctness. If a position has no unused candidate left (for example a
+    /// single-hero pool), it falls back to its full candidate list so drawing never fails.
     #[must_use]
     pub fn draw(&self, seed: u64) -> Vec<Pick> {
         let mut rng = SplitMix64::new(seed);
@@ -62,7 +63,13 @@ impl HeroPool {
         let mut dire_used = Vec::with_capacity(n);
 
         for (index, candidates) in self.positions.iter().enumerate() {
-            let hero = pick_candidate(&mut rng, candidates, &radiant_used, &[]);
+            let hero = pick_candidate(
+                &mut rng,
+                candidates,
+                &self.positions[index + 1..],
+                &radiant_used,
+                &[],
+            );
             radiant_used.push(hero);
             picks.push(Pick {
                 slot: SlotId::new(index as u8).expect("position below 5"),
@@ -71,7 +78,13 @@ impl HeroPool {
             });
         }
         for (index, candidates) in self.positions.iter().enumerate() {
-            let hero = pick_candidate(&mut rng, candidates, &dire_used, &radiant_used);
+            let hero = pick_candidate(
+                &mut rng,
+                candidates,
+                &self.positions[index + 1..],
+                &dire_used,
+                &radiant_used,
+            );
             dire_used.push(hero);
             picks.push(Pick {
                 slot: SlotId::new((5 + index) as u8).expect("dire slot below 10"),
@@ -83,9 +96,65 @@ impl HeroPool {
     }
 }
 
+/// Maximum number of distinct heroes that can be matched to `remaining` positions
+/// (`len <= MAX_POOL_POSITIONS`) without using any hero in `forbidden`.
+fn max_matching(remaining: &[Vec<HeroId>], forbidden: &[HeroId]) -> usize {
+    let k = remaining.len();
+    if k == 0 {
+        return 0;
+    }
+    // Each position only needs at most `k` distinct non-forbidden candidates: any matching of
+    // the other `k - 1` positions leaves at least one of those `k` free.
+    let mut adj: [Vec<HeroId>; MAX_POOL_POSITIONS] = Default::default();
+    for (slot, candidates) in remaining.iter().enumerate() {
+        for &hero in candidates {
+            if !forbidden.contains(&hero) && !adj[slot].contains(&hero) {
+                adj[slot].push(hero);
+                if adj[slot].len() == k {
+                    break;
+                }
+            }
+        }
+    }
+    let mut assigned: Vec<(HeroId, usize)> = Vec::with_capacity(k);
+    fn augment(
+        u: usize,
+        adj: &[Vec<HeroId>; MAX_POOL_POSITIONS],
+        assigned: &mut Vec<(HeroId, usize)>,
+        visited: &mut [bool; MAX_POOL_POSITIONS],
+    ) -> bool {
+        if visited[u] {
+            return false;
+        }
+        visited[u] = true;
+        for &hero in &adj[u] {
+            if let Some(pos) = assigned.iter().position(|&(h, _)| h == hero) {
+                let prev = assigned[pos].1;
+                if augment(prev, adj, assigned, visited) {
+                    assigned[pos].1 = u;
+                    return true;
+                }
+            } else {
+                assigned.push((hero, u));
+                return true;
+            }
+        }
+        false
+    }
+    let mut matched = 0;
+    for u in 0..k {
+        let mut visited = [false; MAX_POOL_POSITIONS];
+        if augment(u, &adj, &mut assigned, &mut visited) {
+            matched += 1;
+        }
+    }
+    matched
+}
+
 fn pick_candidate(
     rng: &mut SplitMix64,
     candidates: &[HeroId],
+    remaining: &[Vec<HeroId>],
     same_side: &[HeroId],
     other_side: &[HeroId],
 ) -> HeroId {
@@ -96,25 +165,72 @@ fn pick_candidate(
         pool[idx]
     };
 
-    let mut fresh_all: Vec<HeroId> = candidates
+    let fresh_same: Vec<HeroId> = candidates
         .iter()
         .copied()
-        .filter(|hero| !same_side.contains(hero) && !other_side.contains(hero))
+        .filter(|hero| !same_side.contains(hero))
         .collect();
-    if !fresh_all.is_empty() {
-        return pick_from(rng, &fresh_all);
-    }
-    fresh_all.clear();
-    fresh_all.extend(
-        candidates
+
+    if fresh_same.is_empty() {
+        let fresh_other: Vec<HeroId> = candidates
             .iter()
             .copied()
-            .filter(|hero| !same_side.contains(hero)),
-    );
-    if !fresh_all.is_empty() {
-        return pick_from(rng, &fresh_all);
+            .filter(|hero| !other_side.contains(hero))
+            .collect();
+        return if !fresh_other.is_empty() {
+            pick_from(rng, &fresh_other)
+        } else {
+            pick_from(rng, candidates)
+        };
     }
-    pick_from(rng, candidates)
+
+    // Primary goal: preserve maximum same-side distinctness across all remaining positions.
+    let mut best_same_score = 0usize;
+    let mut best_same = Vec::with_capacity(fresh_same.len());
+    let mut used = Vec::with_capacity(same_side.len() + 1);
+    for &hero in &fresh_same {
+        used.clear();
+        used.extend_from_slice(same_side);
+        used.push(hero);
+        let score = max_matching(remaining, &used);
+        if best_same.is_empty() || score > best_same_score {
+            best_same_score = score;
+            best_same.clear();
+            best_same.push(hero);
+        } else if score == best_same_score {
+            best_same.push(hero);
+        }
+    }
+
+    if other_side.is_empty() {
+        return pick_from(rng, &best_same);
+    }
+
+    // Secondary goal: avoid repeating opposing-side heroes without sacrificing same-side distinctness.
+    let mut best_other_score = 0usize;
+    let mut best_other = Vec::with_capacity(best_same.len());
+    let mut both = Vec::with_capacity(same_side.len() + other_side.len() + 1);
+    for &hero in &best_same {
+        if other_side.contains(&hero) {
+            continue;
+        }
+        both.clear();
+        both.extend_from_slice(same_side);
+        both.extend_from_slice(other_side);
+        both.push(hero);
+        let score = max_matching(remaining, &both);
+        if best_other.is_empty() || score > best_other_score {
+            best_other_score = score;
+            best_other.clear();
+            best_other.push(hero);
+        } else if score == best_other_score {
+            best_other.push(hero);
+        }
+    }
+    if !best_other.is_empty() {
+        return pick_from(rng, &best_other);
+    }
+    pick_from(rng, &best_same)
 }
 
 fn parse_hero(raw: &str) -> Option<HeroId> {
@@ -213,5 +329,39 @@ mod tests {
                 .parse::<HeroPool>()
                 .is_err()
         );
+    }
+
+    #[test]
+    fn hero_pool_avoids_same_side_duplicates_when_valid_distinct_lineup_exists() {
+        let pool: HeroPool = "pudge,lina/pudge".parse().expect("valid pool");
+        for seed in 0..1_000 {
+            let picks = pool.draw(seed);
+            assert_ne!(
+                picks[0].hero, picks[1].hero,
+                "Radiant repeated a hero on seed {seed}: {picks:?}"
+            );
+            assert_ne!(
+                picks[2].hero, picks[3].hero,
+                "Dire repeated a hero on seed {seed}: {picks:?}"
+            );
+        }
+
+        // Tighter 3-position Hall constraint: only axe -> lina -> pudge is duplicate-free.
+        let hall: HeroPool = "pudge,lina,axe/pudge,lina/pudge"
+            .parse()
+            .expect("valid Hall pool");
+        for seed in 0..200 {
+            let picks = hall.draw(seed);
+            assert_eq!(
+                [picks[0].hero, picks[1].hero, picks[2].hero],
+                [HeroId::AXE, HeroId::LINA, HeroId::PUDGE],
+                "Radiant failed to find unique matching on seed {seed}"
+            );
+            assert_eq!(
+                [picks[3].hero, picks[4].hero, picks[5].hero],
+                [HeroId::AXE, HeroId::LINA, HeroId::PUDGE],
+                "Dire failed to find unique matching on seed {seed}"
+            );
+        }
     }
 }

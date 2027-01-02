@@ -74,6 +74,10 @@ pub struct MatchSpec {
     /// returned by [`Game::finish`](crate::Game::finish). It records the whole map every tick,
     /// so it costs simulation time: for evaluation, not for training.
     pub record_meta: bool,
+    /// Keep the authoritative replay tape (`ReplayRecord` frames) for
+    /// [`Match::record`](crate::Match::record). Only `Privileged` matches may enable this; it
+    /// records the whole map every tick, so it costs simulation time.
+    pub record_replay: bool,
 }
 
 impl MatchSpec {
@@ -114,6 +118,7 @@ impl MatchSpec {
             cheats: false,
             tick_limit: tick_limit.into(),
             record_meta: false,
+            record_replay: false,
         }
     }
 

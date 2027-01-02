@@ -162,7 +162,7 @@ impl Episode for MatchEpisode {
         if !prog.done() {
             return Ok(None);
         }
-        let report = self.game.report();
+        let report = self.game.report().expect("done match has report");
         Ok(Some((self.seed, report.ticks, report.end, report.digest)))
     }
 
@@ -417,7 +417,7 @@ fn recorded_metadata_agrees_with_the_scoreboard() {
             break;
         }
     }
-    let report = m.report();
+    let report = m.report().expect("finished match has report");
     assert!(
         matches!(report.end, End::Won(_) | End::Draw),
         "the duel is decided before its tick limit (ended at tick {} as {:?})",
@@ -480,16 +480,24 @@ fn a_player_game_refuses_to_record_the_whole_map() {
 }
 
 #[test]
-fn a_cut_player_match_reports_cut_with_stats() {
+fn a_cut_player_match_reports_none_while_running_and_cut_with_stats_at_limit() {
     let mut m = Match::<Player>::start(&duel(1, 1), Start::Fresh).expect("a match");
+    assert!(
+        m.report().is_none(),
+        "a running Player match must not leak scoreboard stats via report()"
+    );
     let prog = loop {
         let prog = m.advance(3).expect("a step");
         if prog.done() {
             break prog;
         }
+        assert!(
+            m.report().is_none(),
+            "report() must remain None on every running tick before tick_limit"
+        );
     };
     assert!(prog.limited());
-    let report = m.report();
+    let report = m.report().expect("cut match at tick_limit has a report");
     assert_eq!(report.end, End::Cut);
     assert_eq!(report.stats.slots.len(), 2);
 }
@@ -1653,4 +1661,257 @@ fn critic_owned_net_worth_matches_alchemist_gifted_scepter_and_clockwerk_eaten_c
     );
     assert_eq!(m.critic().owned_net_worth(0), 1100);
     assert_eq!(snap.seats[0].owned_net_worth, 1100);
+}
+
+#[test]
+fn replay_sink_matches_local_match_authoritative_tape_record_for_record() {
+    use dotaoss_proto::{Audience, Body, Ping, PingAt, PingKind, ReplayRecord};
+    use dotaoss_world::{LocalMatchKits as _, OrderDelay};
+    use std::sync::Mutex;
+
+    let picks = (0..10u8)
+        .map(|slot| Pick {
+            slot: SlotId::new(slot).expect("slot"),
+            team: if slot < 5 { Team::Radiant } else { Team::Dire },
+            hero: [HeroId::SHADOW_FIEND, HeroId::PUDGE, HeroId::LINA][usize::from(slot) % 3],
+        })
+        .collect::<Vec<_>>();
+    let mut spec = MatchSpec::new(dotaoss_core::DOTA_ID, picks.clone(), 47, 120);
+    spec.record_replay = true;
+    spec.order_delays = vec![OrderDelay { base: 2, jitter: 2 }];
+
+    let secrets = dotaoss_world::MatchSecrets::seeded(spec.seed);
+    let cfg = dotaoss_world::MatchConfig {
+        match_id: secrets.match_id,
+        master_key: secrets.master_key,
+        stream: secrets.stream,
+        picks,
+        map: spec.map,
+        mode: dotaoss_proto::TickMode::Lockstep,
+        ack_timeout_ticks: 150,
+        cheats: false,
+        spawn_modifiers: Vec::new(),
+        immortal_structures: false,
+        immortal_heroes: false,
+        neutral_items: spec.neutral_items,
+        death_limit_override: None,
+        fixed_respawn_override: None,
+        skip_fountain_linger: false,
+        starting_gold_lost: Vec::new(),
+        rules: spec.rules,
+        catalogue: spec.catalogue,
+        economy_events: Vec::new(),
+    };
+    let (mut raw, opening) =
+        dotaoss_world::local::LocalMatch::new_recorded(&cfg, &spec.order_delays).expect("raw");
+    let mut reference = Vec::new();
+    reference.push(ReplayRecord::Msg(opening[0][0].clone()));
+    reference.extend(raw.take_records());
+
+    let mut m = Match::<Privileged>::new(&spec).expect("gym match");
+    let captured = Arc::new(Mutex::new(Vec::<ReplayRecord>::new()));
+    let sink_buf = Arc::clone(&captured);
+    m.record(move |rec: &ReplayRecord| {
+        sink_buf.lock().expect("lock").push(rec.clone());
+        Ok(())
+    })
+    .expect("attach sink");
+
+    let ping = Line {
+        to: Audience::Team,
+        body: Body::Ping(Ping {
+            kind: PingKind::Danger,
+            at: PingAt::Spot(Vec2::from_ints(5_000, 5_000)),
+        }),
+    };
+    let move_order = dotaoss_client_sdk::IssuedOrder::hero(Order::Move {
+        target: NavTarget::Pos(Vec2::from_ints(6_000, 6_000)),
+    });
+
+    for step in 0..119 {
+        let mut raw_orders: Vec<Vec<OutgoingOrder>> = vec![Vec::new(); 10];
+        let mut raw_lines: Vec<Vec<Line>> = vec![Vec::new(); 10];
+        if step == 10 {
+            let seq = m
+                .issue(SlotId::of::<0>(), move_order.clone())
+                .expect("issue move");
+            let seen = Tick::new(m.tick());
+            raw_orders[0].push(OutgoingOrder {
+                seq,
+                order: RecordedOrder::Unit {
+                    unit: None,
+                    order: Order::Move {
+                        target: NavTarget::Pos(Vec2::from_ints(6_000, 6_000)),
+                    },
+                    queue: dotaoss_proto::QueueMode::Now,
+                },
+                seen,
+                layout: None,
+            });
+            let mut cmds = m.commands();
+            cmds.say(SlotId::of::<0>(), ping.clone()).expect("say");
+            m.give(&cmds).expect("give ping");
+            raw_lines[0].push(ping.clone());
+        }
+        let o_slices: Vec<&[OutgoingOrder]> = raw_orders.iter().map(Vec::as_slice).collect();
+        let l_slices: Vec<&[Line]> = raw_lines.iter().map(Vec::as_slice).collect();
+        raw.step_with_lines(&o_slices, &l_slices).expect("raw step");
+        reference.extend(raw.take_records());
+        let prog = m.advance(1).expect("gym step");
+        if prog.done() {
+            break;
+        }
+    }
+    reference.push(ReplayRecord::Msg(ServerMsg::MatchAborted {
+        reason: dotaoss_proto::AbortReason::TimeLimit,
+        stats: Some(raw.stats()),
+    }));
+
+    let got = captured.lock().expect("lock").clone();
+    assert_eq!(got.len(), reference.len());
+    assert_eq!(got, reference);
+    assert!(
+        got.iter().any(|r| matches!(r, ReplayRecord::Heard(_))),
+        "must contain Heard record"
+    );
+    let opening_spectate = got
+        .iter()
+        .find_map(|r| match r {
+            ReplayRecord::Msg(ServerMsg::Spectate(frame)) if frame.tick == Tick::new(1) => {
+                Some(frame)
+            }
+            _ => None,
+        })
+        .expect("opening Spectate frame on tick 1");
+    assert!(
+        !opening_spectate.events.is_empty(),
+        "opening tick must carry authoritative events"
+    );
+}
+
+#[test]
+fn replay_sink_requires_record_replay_and_finish_recording_closes_with_stopped() {
+    use dotaoss_proto::{AbortReason, ReplayRecord};
+    use std::sync::Mutex;
+
+    let mut no_replay = duel(21, 100);
+    no_replay.record_meta = true;
+    let mut m = Match::<Privileged>::new(&no_replay).expect("match");
+    assert!(matches!(
+        m.record(|_: &ReplayRecord| Ok(())),
+        Err(GymError::Config(_))
+    ));
+
+    let mut player_replay = duel(21, 100);
+    player_replay.record_replay = true;
+    assert!(matches!(
+        Match::<Player>::new(&player_replay),
+        Err(GymError::Config(_))
+    ));
+
+    let mut long_spec = duel(29, 20_000);
+    long_spec.record_replay = true;
+    let mut m = Match::<Privileged>::new(&long_spec).expect("long match");
+    let raw_records = Arc::new(Mutex::new(Vec::<ReplayRecord>::new()));
+    let sink_raw = Arc::clone(&raw_records);
+    m.record(move |rec: &ReplayRecord| {
+        sink_raw.lock().expect("lock").push(rec.clone());
+        Ok(())
+    })
+    .expect("attach sink");
+    m.advance(10).expect("advance 10");
+    m.finish_recording().expect("finish recording");
+    let closed_count = raw_records.lock().expect("lock").len();
+    assert!(matches!(
+        raw_records.lock().expect("lock").last(),
+        Some(ReplayRecord::Msg(ServerMsg::MatchAborted {
+            reason: AbortReason::Stopped,
+            stats: Some(_),
+        }))
+    ));
+    assert!(matches!(
+        m.record(|_: &ReplayRecord| Ok(())),
+        Err(GymError::Config(_))
+    ));
+    m.advance(20).expect("post-finish ticks");
+    assert_eq!(
+        raw_records.lock().expect("lock").len(),
+        closed_count,
+        "later ticks must never append records after finish_recording"
+    );
+}
+
+#[test]
+fn start_from_rejects_mismatched_spec_and_refused_match_actions_record_faults() {
+    use dotaoss_proto::MatchAction;
+
+    let spec = duel(11, 1_000);
+    let mut m = Match::<Privileged>::new(&spec).expect("match");
+    let cp = Arc::new(m.checkpoint());
+
+    let mut wrong_limit = spec.clone();
+    wrong_limit.tick_limit = Some(5_000);
+    assert!(matches!(
+        Match::<Player>::start(&wrong_limit, Start::From(Arc::clone(&cp))),
+        Err(GymError::Config(_))
+    ));
+
+    let mirrored = spec.mirrored();
+    assert!(matches!(
+        Match::<Player>::start(&mirrored, Start::From(Arc::clone(&cp))),
+        Err(GymError::Config(_))
+    ));
+
+    let mut wrong_seed = spec.clone();
+    wrong_seed.seed = 999;
+    assert!(matches!(
+        Match::<Player>::start(&wrong_seed, Start::From(Arc::clone(&cp))),
+        Err(GymError::Config(_))
+    ));
+
+    let mut wrong_cheats = spec.clone();
+    wrong_cheats.cheats = true;
+    assert!(matches!(
+        Match::<Player>::start(&wrong_cheats, Start::From(Arc::clone(&cp))),
+        Err(GymError::Config(_))
+    ));
+
+    let mut cmds = m.commands();
+    cmds.action(SlotId::of::<0>(), MatchAction::Unpause)
+        .expect("stage unpause");
+    assert_eq!(m.give(&cmds).expect("give"), 0);
+    assert_eq!(m.faults().len(), 1);
+    assert_eq!(m.faults()[0].tick, m.tick());
+    assert_eq!(m.faults()[0].seat, 0);
+    assert!(m.faults()[0].message.contains("Unpause"));
+    let report = m.stop();
+    assert_eq!(report.faults.len(), 1);
+    assert!(report.faults[0].message.contains("refused"));
+}
+
+#[test]
+fn envs_privileged_preserves_recorded_meta_on_finished_report() {
+    let mut envs = Envs::<Privileged>::new(worker_config(1, 1), 1, |_| {
+        let mut spec = MatchSpec::solo_mid(support::picks(), 7, 20);
+        spec.record_meta = true;
+        spec
+    })
+    .expect("envs");
+    for _ in 0..30 {
+        let cmds = vec![envs.games()[0].commands()];
+        let done = envs.step(&cmds).expect("step");
+        if let Some((id, report)) = done.into_iter().next() {
+            assert_eq!(id, GameId { slot: 0, game: 0 });
+            assert_eq!(report.end, End::Cut);
+            let meta = report
+                .meta
+                .expect("Envs<Privileged> must return recorded metadata");
+            assert!(
+                !meta.records.is_empty(),
+                "recorded metadata must contain records"
+            );
+            return;
+        }
+    }
+    panic!("expected game to finish within 30 ticks");
 }

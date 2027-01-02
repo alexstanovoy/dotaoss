@@ -1665,3 +1665,93 @@ fn courier_stash_swap_admission_matches_server_across_base_distances() {
     assert!(saw_legal, "expected courier inside fountain to succeed");
     assert!(saw_illegal, "expected courier outside fountain to fail");
 }
+
+#[test]
+fn running_and_paused_matches_return_none_from_report_and_stop_consumes_match() {
+    use dotaoss_proto::MatchAction;
+
+    let mut spec = match_spec();
+    spec.tick_limit = Some(300);
+    let mut player = Match::<Player>::new(&spec).expect("player match");
+    assert!(player.report().is_none());
+    player.advance(5).expect("advance 5");
+    assert!(player.report().is_none(), "running match must return None");
+
+    // DebugPause + advance while paused must NOT expose hidden stats via report().
+    player
+        .match_action(SlotId::of::<0>(), MatchAction::DebugPause)
+        .expect("debug pause");
+    assert!(player.is_paused());
+    assert!(player.report().is_none(), "paused match must return None");
+    let paused = player.advance(1).expect("paused advance");
+    assert!(paused.paused);
+    assert!(player.report().is_none());
+
+    // Resuming via resume_debug_pause clears pause and advances cleanly to End::Cut at tick_limit.
+    player.resume_debug_pause();
+    assert!(!player.is_paused());
+    assert!(
+        player.report().is_none(),
+        "resumed running match still returns None"
+    );
+    let progress = player.advance(1_000).expect("advance to limit");
+    assert_eq!(progress.end, Some(End::Cut));
+    let cut = player.report().expect("cut match has report");
+    assert_eq!(cut.end, End::Cut);
+    assert_eq!(cut.ticks, 300);
+
+    // Early stop() consumes self and reports End::Stopped (not End::Cut).
+    let mut early = Match::<Player>::new(&spec).expect("early match");
+    early.advance(10).expect("advance 10");
+    assert!(early.report().is_none());
+    let stopped = early.stop();
+    assert_eq!(stopped.end, End::Stopped);
+    assert_eq!(stopped.ticks, 11);
+
+    // play_bots stopped by DebugPause permanently stops the match so resume cannot reopen play.
+    struct PauseOnce([SlotId; 1], bool);
+    impl Bot for PauseOnce {
+        fn seats(&self) -> &[SlotId] {
+            &self.0
+        }
+        fn think(&mut self, _turn: Turn<'_>, out: &mut Commands) -> Result<(), BotError> {
+            if !self.1 {
+                self.1 = true;
+                out.action(self.0[0], MatchAction::DebugPause)
+                    .map_err(BotError::new)?;
+            }
+            Ok(())
+        }
+    }
+    let mut m = Match::<Player>::new(&spec).expect("play_bots match");
+    let mut p = PauseOnce([SlotId::of::<0>()], false);
+    let mut d = Probe::single(1);
+    let r = m.play_bots(&mut [&mut p, &mut d]).expect("play_bots");
+    assert_eq!(r.end, End::Stopped);
+    m.resume_debug_pause();
+    assert_eq!(m.advance(1).err(), Some(GymError::Stopped));
+    assert_eq!(
+        m.match_action(SlotId::of::<0>(), MatchAction::Unpause)
+            .err(),
+        Some(GymError::Stopped)
+    );
+}
+
+#[test]
+fn match_give_returns_exact_queued_count_with_repeat_suppression() {
+    let spec = match_spec();
+    let mut m = Match::<Player>::new(&spec).expect("match");
+    let dest = dotaoss_proto::Vec2::from_ints(6_000, 6_000);
+    let move_order = dotaoss_bot_sdk::move_to(dotaoss_proto::NavTarget::Pos(dest));
+
+    // Two identical move orders in one batch: the first updates the session ledger so the
+    // second is suppressed by delivery(), yielding queued == 1 (not 2).
+    let mut cmds = m.commands();
+    cmds.push(SlotId::of::<0>(), move_order).expect("first");
+    cmds.push(SlotId::of::<0>(), move_order).expect("second");
+    assert_eq!(m.give(&cmds).expect("give"), 1);
+
+    // Next tick with the same standing order is suppressed (queued == 0).
+    m.advance(1).expect("tick");
+    assert_eq!(m.give(&cmds).expect("repeat give"), 0);
+}

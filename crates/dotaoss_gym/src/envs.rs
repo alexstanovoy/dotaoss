@@ -344,7 +344,9 @@ fn run_job<A: Access>(job: EnvJob<A>, next: &NextFn, decision_ticks: u32) -> Env
             game.give_direct(&orders).map_err(EnvFailure::Error)?;
             let progress = game.advance(decision_ticks).map_err(EnvFailure::Error)?;
             if progress.done() || progress.paused {
-                let report = game.report();
+                let meta = A::take_meta(&mut game.game).map_err(EnvFailure::Error)?;
+                let mut report = game.stop();
+                report.meta = meta;
                 let next_id = id.next().map_err(EnvFailure::Error)?;
                 let (spec, start) = next(next_id);
                 let fresh = Match::<A>::start(&spec, start).map_err(EnvFailure::Error)?;

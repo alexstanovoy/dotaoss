@@ -12,7 +12,7 @@ categories.workspace = true
 
 [features]
 default = ["world"]
-# Matches themselves: Game, MatchSpec, Seated, SeatEpisode. Without it the crate is the
+# Matches themselves: Game, Match, Envs, MatchSpec, HeroPool. Without it the crate is the
 # simulator-free plumbing: seeding, opponent pools, workers, drivers and pinning.
 world = [
     "dep:dotaoss_bot_sdk",
